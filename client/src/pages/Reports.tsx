@@ -27,6 +27,27 @@ function formatWhen(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+// One report in a list: here and on the profile of the person it is about.
+// The whole card is the link, so the tap target is the card rather than a
+// word in it. Nothing else in here is interactive — Done lives on the
+// report's own page, where you have read the thing you are signing off.
+export function ReportCard({ report }: { report: Report }) {
+  return (
+    <Link to={`/reports/${report.id}`} className="admin-card">
+      <span className="admin-card-head">
+        <strong>{report.target}</strong>
+        <span className="admin-card-tag">{REASONS[report.reason] ?? report.reason}</span>
+        {report.handled_at !== null && <span className="admin-card-tag">{'Dealt with'}</span>}
+      </span>
+      {report.note && <span className="admin-card-note">{report.note}</span>}
+      {report.game_title && <span className="admin-card-note">{`Title: ${report.game_title}`}</span>}
+      <span className="admin-card-meta">
+        {`from ${report.reporter} · ${formatWhen(report.created_at)}`}
+      </span>
+    </Link>
+  );
+}
+
 function useReports() {
   const [reports, setReports] = useState<Report[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,21 +95,7 @@ function Reports() {
       <ul className="admin-cards">
         {open.map((report) => (
           <li key={report.id}>
-            {/* The whole card is the link, so the tap target is the card
-                rather than a word in it. Nothing else in here is
-                interactive — Done lives on the report's own page, where
-                you have read the thing you are signing off. */}
-            <Link to={`/reports/${report.id}`} className="admin-card">
-              <span className="admin-card-head">
-                <strong>{report.target}</strong>
-                <span className="admin-card-tag">{REASONS[report.reason] ?? report.reason}</span>
-              </span>
-              {report.note && <span className="admin-card-note">{report.note}</span>}
-              {report.game_title && <span className="admin-card-note">{`Title: ${report.game_title}`}</span>}
-              <span className="admin-card-meta">
-                {`from ${report.reporter} · ${formatWhen(report.created_at)}`}
-              </span>
-            </Link>
+            <ReportCard report={report} />
           </li>
         ))}
       </ul>

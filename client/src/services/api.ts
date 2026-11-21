@@ -44,6 +44,8 @@ export interface UserProfile {
   // GNU Go's own account, which is nobody's doing and so offers neither
   // blocking nor reporting. Optional, so an older server still decodes.
   isAi?: boolean;
+  // Only in the admin's view of somebody else: when they were suspended.
+  suspendedAt?: number | null;
 }
 
 // What a report can be about. Mirrors REPORT_REASONS in server.ts.
@@ -658,6 +660,11 @@ export function listReports(): Promise<Report[]> {
 // Taking somebody off the service, and putting them back. Admin only.
 export function suspendUser(id: string): Promise<void> {
   return fetch(`${API_BASE}/users/${id}/suspend`, { method: 'POST' }).then((res) => handleEmpty(res));
+}
+
+// Ends somebody's account without their password. Admin only.
+export function deleteUser(id: string): Promise<void> {
+  return fetch(`${API_BASE}/users/${id}`, { method: 'DELETE' }).then((res) => handleEmpty(res));
 }
 
 export function unsuspendUser(id: string): Promise<void> {

@@ -1810,6 +1810,13 @@ app.delete('/api/auth/me', (req, res) => {
     return;
   }
 
+  deleteAccountRecords(user.id);
+  res.json({ success: true });
+});
+
+// Ends an account — its own doing or an admin's, the cleanup is the same.
+// Reached only after whoever asked has been checked.
+function deleteAccountRecords(userId: string): void {
   const aiId = getAiUserId();
   const soloGames = db
     .prepare(
@@ -1818,7 +1825,7 @@ app.delete('/api/auth/me', (req, res) => {
            AND (black_user_id = white_user_id
                 OR black_user_id = ? OR white_user_id = ?)`,
     )
-    .all(user.id, user.id, aiId, aiId) as { id: string }[];
+    .all(userId, userId, aiId, aiId) as { id: string }[];
 
   const now = Date.now();
   db.transaction(() => {
@@ -1832,21 +1839,21 @@ app.delete('/api/auth/me', (req, res) => {
     }
 
     // Everything that was only ever this account's.
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
-    db.prepare('DELETE FROM device_tokens WHERE user_id = ?').run(user.id);
-    db.prepare('DELETE FROM user_tags WHERE user_id = ?').run(user.id);
-    db.prepare('DELETE FROM quick_game_presets WHERE user_id = ?').run(user.id);
-    db.prepare('DELETE FROM stars WHERE user_id = ?').run(user.id);
-    db.prepare('DELETE FROM vision_tokens WHERE created_by = ?').run(user.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM device_tokens WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM user_tags WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM quick_game_presets WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM stars WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM vision_tokens WHERE created_by = ?').run(userId);
     // Both directions: the list they kept, and everyone else's entry for
     // them. Whoever takes this username next starts unblocked by all.
-    db.prepare('DELETE FROM blocked_users WHERE blocker_id = ? OR blocked_id = ?').run(user.id, user.id);
+    db.prepare('DELETE FROM blocked_users WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId);
     // Their personal tags on games that remain. A shared tag stays: it was
     // put on the game for both players, and the other one still has it.
-    db.prepare('DELETE FROM game_tags WHERE user_id = ? AND is_public = 0').run(user.id);
+    db.prepare('DELETE FROM game_tags WHERE user_id = ? AND is_public = 0').run(userId);
     // An invitation nobody can accept any more.
     db.prepare("UPDATE games SET invited_user_id = NULL, invite_status = NULL WHERE invited_user_id = ? AND invite_status = 'pending'")
-      .run(user.id);
+      .run(userId);
 
     // What's left is a marker, and it is never an account again: no
     // password verifies against a hash that isn't one.
@@ -1855,12 +1862,11 @@ app.delete('/api/auth/me', (req, res) => {
           SET username = ?, password_hash = '', recovery_hash = NULL, recovery_set_at = NULL,
               accepts_invitations = 0, favourite_tag = NULL, deleted_at = ?
         WHERE id = ?`,
-    ).run(deletedUsername(user.id), now, user.id);
+    ).run(deletedUsername(userId), now, userId);
   })();
 
   broadcastGamesListUpdate();
-  res.json({ success: true });
-});
+}
 
 // The name a deleted account leaves behind: unmistakably not a person, and
 // derived from the id so two of them can't collide. The original username
@@ -1960,13 +1966,14 @@ app.get('/api/users/:id', (req, res) => {
     return;
   }
   const row = db
-    .prepare('SELECT id, username, created_at, accepts_invitations FROM users WHERE id = ?')
+    .prepare('SELECT id, username, created_at, accepts_invitations, suspended_at FROM users WHERE id = ?')
     .get(req.params.id) as
     | {
         id: string;
         username: string;
         created_at: number;
         accepts_invitations: number;
+        suspended_at: number | null;
       }
     | undefined;
   if (!row) {
@@ -1990,6 +1997,9 @@ app.get('/api/users/:id', (req, res) => {
     gamesPlayed: stats.played,
     gamesWon: stats.won,
     gamesLost: stats.lost,
+    // Whether this account is suspended is the admin's business, not anyone
+    // else's: for everybody else the field is simply absent.
+    ...(adminUsername && user.username === adminUsername ? { suspendedAt: row.suspended_at } : {}),
   });
 });
 
@@ -2201,9 +2211,10 @@ function suspendUser(userId: string): void {
 // Admin only, like the rest of the report queue. The refusals are plain
 // English rather than catalogue keys for the same reason the admin page is
 // untranslated: one reader, who is not the audience the catalogue is for.
-function requireSuspensionTarget(
+function requireAdminTarget(
   req: Request,
   res: Response,
+  action: 'suspend' | 'delete',
 ): { id: string; suspended_at: number | null } | null {
   const user = requireAuth(req, res);
   if (!user) {
@@ -2221,18 +2232,18 @@ function requireSuspensionTarget(
     return null;
   }
   if (target.id === user.id) {
-    res.status(400).json({ error: 'You cannot suspend yourself' });
+    res.status(400).json({ error: `You cannot ${action} yourself` });
     return null;
   }
   if (isAiUser(target.id)) {
-    res.status(400).json({ error: 'The computer opponent cannot be suspended' });
+    res.status(400).json({ error: `The computer opponent cannot be ${action === 'suspend' ? 'suspended' : 'deleted'}` });
     return null;
   }
   return target;
 }
 
 app.post('/api/users/:id/suspend', (req, res) => {
-  const target = requireSuspensionTarget(req, res);
+  const target = requireAdminTarget(req, res, 'suspend');
   if (!target) {
     return;
   }
@@ -2240,8 +2251,19 @@ app.post('/api/users/:id/suspend', (req, res) => {
   res.status(204).end();
 });
 
+// An admin ending somebody's account: the same cleanup as their deleting
+// their own, without their password.
+app.delete('/api/users/:id', (req, res) => {
+  const target = requireAdminTarget(req, res, 'delete');
+  if (!target) {
+    return;
+  }
+  deleteAccountRecords(target.id);
+  res.status(204).end();
+});
+
 app.post('/api/users/:id/unsuspend', (req, res) => {
-  const target = requireSuspensionTarget(req, res);
+  const target = requireAdminTarget(req, res, 'suspend');
   if (!target) {
     return;
   }
@@ -2249,8 +2271,6 @@ app.post('/api/users/:id/unsuspend', (req, res) => {
   res.status(204).end();
 });
 
-// The queue, for whoever has to act on it. Everything, handled included:
-// the page shows the open ones, and the rest is the record behind them.
 // Everybody with an account, newest first, for the admin's users page. Admin
 // only, like the reports it sits beside. Deleted accounts are gone from the
 // table's point of view (their name is free again), and the AI is not a
@@ -2275,6 +2295,8 @@ app.get('/api/users', (req, res) => {
   );
 });
 
+// The queue, for whoever has to act on it. Everything, handled included:
+// the page shows the open ones, and the rest is the record behind them.
 app.get('/api/reports', (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {

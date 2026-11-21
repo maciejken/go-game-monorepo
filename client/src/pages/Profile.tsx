@@ -1,19 +1,26 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   blockUser,
   changePassword,
   deleteAccount,
+  deleteUser,
   listBlockedUsers,
+  listReports,
   newRecoveryCode,
   getUser,
   reportUser,
   setAcceptsInvitations,
+  suspendUser,
   unblockUser,
+  unsuspendUser,
+  type Report,
   type ReportReason,
   type UserProfile,
 } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
+import { useDialog } from '../hooks/useDialog';
+import { ReportCard } from './Reports';
 import { t } from '../i18n';
 
 function formatJoinDate(ms: number): string {
@@ -230,6 +237,94 @@ function DeleteAccountForm() {
 }
 
 
+// What the admin sees on somebody else's profile instead of Block and Report:
+// the reports about them, then what can be done to the account. Not
+// translated, like the pages it links to.
+function AdminPanel({
+  profile,
+  onSuspendedChange,
+}: {
+  profile: UserProfile;
+  onSuspendedChange: (suspendedAt: number | null) => void;
+}) {
+  const navigate = useNavigate();
+  const { confirm: confirmDialog } = useDialog();
+  const [reports, setReports] = useState<Report[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    listReports()
+      .then((all) => setReports(all.filter((report) => report.target_id === profile.id)))
+      .catch((err: Error) => setError(err.message));
+  }, [profile.id]);
+
+  const suspended = (profile.suspendedAt ?? null) !== null;
+
+  const toggleSuspended = async () => {
+    if (
+      !suspended &&
+      !(await confirmDialog(`Suspend ${profile.username}? They are signed out at once and cannot log in.`, 'Suspend'))
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    (suspended ? unsuspendUser(profile.id) : suspendUser(profile.id))
+      .then(() => onSuspendedChange(suspended ? null : Date.now()))
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(false));
+  };
+
+  const remove = async () => {
+    if (
+      !(await confirmDialog(
+        `Delete ${profile.username}'s account? Their games against the computer are deleted, games against other players stay without their name. This cannot be undone.`,
+        'Delete',
+      ))
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    deleteUser(profile.id)
+      .then(() => navigate('/users'))
+      .catch((err: Error) => {
+        setError(err.message);
+        setBusy(false);
+      });
+  };
+
+  return (
+    <>
+      <h3>{'Reports'}</h3>
+      {!reports && !error && <p className="muted">{'Loading…'}</p>}
+      {reports && reports.length === 0 && <p className="muted">{'Nobody has reported them.'}</p>}
+      {reports && reports.length > 0 && (
+        <ul className="admin-cards">
+          {reports.map((report) => (
+            <li key={report.id}>
+              <ReportCard report={report} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted">{suspended ? `Suspended ${new Date(profile.suspendedAt as number).toLocaleString()}.` : 'Active.'}</p>
+      <p>
+        <button type="button" onClick={toggleSuspended} disabled={busy}>
+          {suspended ? 'Unsuspend' : 'Suspend'}
+        </button>
+      </p>
+      <p>
+        <button type="button" className="danger" onClick={remove} disabled={busy}>
+          {'Delete account'}
+        </button>
+      </p>
+      {error && <p className="error">{error}</p>}
+    </>
+  );
+}
+
 // Somebody else's profile: the one thing you can do to them, phrased as a
 // toggle of a state you can see, so it is obvious which way round it is
 // before you press anything.
@@ -397,7 +492,7 @@ function Profile() {
 }
 
 function ProfileView({ id }: { id: string | undefined }) {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -431,7 +526,15 @@ function ProfileView({ id }: { id: string | undefined }) {
       {/* Neither offered for GNU Go: the server named that account, it
           writes nothing, and blocking a computer opponent that never
           invites anybody would do nothing at all. */}
-      {profile && user && user.id !== profile.id && !profile.isAi && (
+      {profile && isAdmin && user && user.id !== profile.id && !profile.isAi && (
+        <AdminPanel
+          profile={profile}
+          onSuspendedChange={(suspendedAt) =>
+            setProfile((current) => (current ? { ...current, suspendedAt } : current))
+          }
+        />
+      )}
+      {profile && !isAdmin && user && user.id !== profile.id && !profile.isAi && (
         <>
           <BlockButton
             profile={profile}
