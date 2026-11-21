@@ -46,6 +46,7 @@ export function useGame(gameId: string) {
   const [scoringConfirmedBy, setScoringConfirmedBy] = useState<Color[] | null>(null);
   const [isAiOpponent, setIsAiOpponent] = useState(false);
   const [gnugoLevel, setGnugoLevel] = useState<number | null>(null);
+  const [katagoRank, setKatagoRank] = useState<string | null>(null);
   const [aiCurrentLevel, setAiCurrentLevel] = useState<number | null>(null);
   const [aiStalled, setAiStalled] = useState(false);
   const [timeControl, setTimeControl] = useState<StoredTimeControl>(null);
@@ -92,6 +93,7 @@ export function useGame(gameId: string) {
         setScoringConfirmedBy(game.scoringConfirmedBy ?? null);
         setIsAiOpponent(game.isAiOpponent);
         setGnugoLevel(game.gnugoLevel);
+        setKatagoRank(game.katagoRank ?? null);
         setAiCurrentLevel(game.aiCurrentLevel);
         setAiStalled(game.aiStalled === true);
         setTimeControl(game.timeControl);
@@ -302,6 +304,7 @@ export function useGame(gameId: string) {
     confirmScoring,
     isAiOpponent,
     gnugoLevel,
+    katagoRank,
     aiCurrentLevel,
     aiStalled,
     timeControl,

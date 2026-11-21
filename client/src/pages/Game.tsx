@@ -277,6 +277,7 @@ function GameView({ gameId }: GameViewProps) {
     isAiOpponent,
     aiStalled,
     gnugoLevel,
+    katagoRank,
     aiCurrentLevel,
     timeControl,
     mainTimeSeconds,
@@ -641,13 +642,16 @@ function GameView({ gameId }: GameViewProps) {
   const plainResult = describeResult(shortResult);
   // Per-player setup details, shown under that player's name: GNU Go's
   // level under whichever side it played (it plays through one shared
-  // account literally named "gnugo"), the handicap stones under black, who
-  // receives them.
+  // account literally named "gnugo"; KataGo's rank goes under the account
+  // named "katago"), the handicap stones under black, who receives them.
   const playerDetails = (color: Color): string[] => {
     const details: string[] = [];
     const username = color === 'black' ? blackUsername : whiteUsername;
     if (isAiOpponent && gnugoLevel !== null && username === 'gnugo') {
       details.push(t('level %lld', gnugoLevel));
+    }
+    if (isAiOpponent && katagoRank && username === 'katago') {
+      details.push(t('rank %@', katagoRank));
     }
     if (color === 'black' && handicap > 0) {
       details.push(t('handicap %lld', handicap));
@@ -715,7 +719,7 @@ function GameView({ gameId }: GameViewProps) {
         )}
         {/* Where someone reviewing a finished game already is, which is
             the same place the chart's links send them back to. */}
-        {features.gnugoDebugPerformance && isAiOpponent && (
+        {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
           <Link className="modal-action" to={`/games/${gameId}/performance`} onClick={() => setResultOpen(false)}>
             GNU Go performance
           </Link>
@@ -1022,12 +1026,12 @@ function GameView({ gameId }: GameViewProps) {
                     handleRecomputeAiMove();
                   }}
                 >
-                  {t("Recompute GNU Go's move")}
+                  {katagoRank ? t("Recompute KataGo's move") : t("Recompute GNU Go's move")}
                 </button>
               )}
               {/* Only where the server is measuring, and only for games
                   against GNU Go — there is nothing to report otherwise. */}
-              {features.gnugoDebugPerformance && isAiOpponent && (
+              {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
                 <Link to={`/games/${gameId}/performance`} onClick={() => setMenuOpen(false)}>
                   GNU Go performance
                 </Link>
@@ -1092,7 +1096,7 @@ function GameView({ gameId }: GameViewProps) {
           GameBoardView.swift's aiStalledNotice. */}
       {aiStalled && isAiTurn && (
         <div className="ai-stalled">
-          <p>{t("GNU Go didn't answer in time.")}</p>
+          <p>{katagoRank ? t("KataGo didn't answer in time.") : t("GNU Go didn't answer in time.")}</p>
           <button type="button" onClick={handleRecomputeAiMove}>
             {t('Try again')}
           </button>

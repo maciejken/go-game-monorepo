@@ -101,6 +101,8 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   scoringConfirmedBy?: Color[] | null;
   isAiOpponent: boolean;
   gnugoLevel: number | null;
+  // Optional: a server that predates KataGo games never sends it.
+  katagoRank?: string | null;
   aiCurrentLevel: number | null;
   // GNU Go ran out of time on this position and the server stopped
   // waiting. Optional: a server that predates the field simply never
@@ -133,6 +135,7 @@ export interface GameSummary {
   myColor: MyColor;
   isAiOpponent: boolean;
   gnugoLevel: number | null;
+  katagoRank?: string | null;
   timeControl: StoredTimeControl;
   starred: boolean;
 }
@@ -308,22 +311,26 @@ export async function listGames(
 export interface RecentGameVsOpponent {
   handicap: number;
   gnugoLevel: number | null;
+  katagoRank?: string | null;
 }
 
 // Backs the new-game form's handicap/level auto-fill — the most recent
 // past game against this opponent (a human by username, or the computer
-// via `ai: true`), or null if there isn't one.
+// via `ai: 'gnugo' | 'katago'`), or null if there isn't one.
 export function recentGameVs(
-  opponent: { username: string } | { ai: true },
+  opponent: { username: string } | { ai: 'gnugo' | 'katago' },
 ): Promise<RecentGameVsOpponent | null> {
   const params =
-    'ai' in opponent ? new URLSearchParams({ ai: '1' }) : new URLSearchParams({ opponentUsername: opponent.username });
+    'ai' in opponent ? new URLSearchParams({ ai: opponent.ai }) : new URLSearchParams({ opponentUsername: opponent.username });
   return fetch(`${API_BASE}/games/recent-vs?${params}`).then((res) => handle<RecentGameVsOpponent | null>(res));
 }
 
 export interface UsernameSearchResult {
   username: string;
   isAi: boolean;
+  // Which computer opponent this is. Optional: a server that predates
+  // KataGo only has the one.
+  engine?: 'gnugo' | 'katago' | null;
 }
 
 // Backs the new-game form's opponent autocomplete. The server returns []
@@ -359,11 +366,13 @@ export interface CreateGameOptions {
   handicap?: number;
   komi?: number;
   title?: string;
-  mode?: 'local' | 'remote' | 'gnugo';
+  mode?: 'local' | 'remote' | 'gnugo' | 'katago';
   timeControl?: TimeControlName;
   color?: Color | 'random';
   opponentUsername?: string;
   level?: number;
+  // One of the ranks KataGo can play like ('5k', '1d'), for mode 'katago'.
+  rank?: string;
 }
 
 export function createGame(options: CreateGameOptions = {}): Promise<GameResponse> {
@@ -558,6 +567,9 @@ export async function logout(): Promise<void> {
 // rides along with the launch call that asks who is signed in.
 export interface ServerFeatures {
   gnugo: boolean;
+  // Whether this server can reach a KataGo to play against right now.
+  // Optional: a server that predates it has none.
+  katago?: boolean;
   // Whether this server times GNU Go moves — if it doesn't, there is no
   // report to offer and the link stays hidden.
   gnugoDebugPerformance?: boolean;
