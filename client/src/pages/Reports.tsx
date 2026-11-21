@@ -45,7 +45,7 @@ function Reports() {
 
   if (error) {
     return (
-      <div className="reports-page">
+      <div className="admin-page">
         <h2>{'Reports'}</h2>
         <p className="error">{error}</p>
         <Link to="/">{'Back to games'}</Link>
@@ -54,14 +54,14 @@ function Reports() {
   }
 
   if (!reports) {
-    return <div className="reports-page">{'Loading…'}</div>;
+    return <div className="admin-page">{'Loading…'}</div>;
   }
 
   const open = reports.filter((report) => report.handled_at === null);
   const handled = reports.length - open.length;
 
   return (
-    <div className="reports-page">
+    <div className="admin-page">
       <h2>{'Reports'}</h2>
       <p className="muted">
         {reports.length === 0
@@ -71,21 +71,21 @@ function Reports() {
             : `${open.length} to deal with${handled > 0 ? `, ${handled} already done` : ''}.`}
       </p>
 
-      <ul className="report-cards">
+      <ul className="admin-cards">
         {open.map((report) => (
           <li key={report.id}>
             {/* The whole card is the link, so the tap target is the card
                 rather than a word in it. Nothing else in here is
                 interactive — Done lives on the report's own page, where
                 you have read the thing you are signing off. */}
-            <Link to={`/reports/${report.id}`} className="report-card">
-              <span className="report-card-head">
+            <Link to={`/reports/${report.id}`} className="admin-card">
+              <span className="admin-card-head">
                 <strong>{report.target}</strong>
-                <span className="report-card-reason">{REASONS[report.reason] ?? report.reason}</span>
+                <span className="admin-card-tag">{REASONS[report.reason] ?? report.reason}</span>
               </span>
-              {report.note && <span className="report-card-note">{report.note}</span>}
-              {report.game_title && <span className="report-card-note">{`Title: ${report.game_title}`}</span>}
-              <span className="report-card-meta">
+              {report.note && <span className="admin-card-note">{report.note}</span>}
+              {report.game_title && <span className="admin-card-note">{`Title: ${report.game_title}`}</span>}
+              <span className="admin-card-meta">
                 {`from ${report.reporter} · ${formatWhen(report.created_at)}`}
               </span>
             </Link>
@@ -93,7 +93,7 @@ function Reports() {
         ))}
       </ul>
 
-      <p className="report-back">
+      <p className="admin-back">
         <Link to="/">{'Back to games'}</Link>
       </p>
     </div>
@@ -154,7 +154,7 @@ export function ReportDetails() {
   };
 
   return (
-    <div className="reports-page">
+    <div className="admin-page">
       <h2>{'Report'}</h2>
       {error && <p className="error">{error}</p>}
       {!reports && !error && <p>{'Loading…'}</p>}
@@ -221,7 +221,7 @@ export function ReportDetails() {
         </>
       )}
 
-      <p className="report-back">
+      <p className="admin-back">
         <Link to="/reports">{'Back to reports'}</Link>
       </p>
     </div>

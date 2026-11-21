@@ -2251,6 +2251,30 @@ app.post('/api/users/:id/unsuspend', (req, res) => {
 
 // The queue, for whoever has to act on it. Everything, handled included:
 // the page shows the open ones, and the rest is the record behind them.
+// Everybody with an account, newest first, for the admin's users page. Admin
+// only, like the reports it sits beside. Deleted accounts are gone from the
+// table's point of view (their name is free again), and the AI is not a
+// person to look after.
+app.get('/api/users', (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  if (!adminUsername || user.username !== adminUsername) {
+    fail(res, 403, 'Not allowed');
+    return;
+  }
+
+  const rows = db
+    .prepare('SELECT id, username, created_at, suspended_at FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC')
+    .all() as { id: string; username: string; created_at: number; suspended_at: number | null }[];
+  res.json(
+    rows
+      .filter((row) => !isAiUser(row.id))
+      .map((row) => ({ id: row.id, username: row.username, createdAt: row.created_at, suspendedAt: row.suspended_at })),
+  );
+});
+
 app.get('/api/reports', (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {

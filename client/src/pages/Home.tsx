@@ -582,6 +582,8 @@ function Home() {
           <>
             {' · '}
             <Link to="/reports">Reports</Link>
+            {' · '}
+            <Link to="/users">Users</Link>
           </>
         )}
       </footer>

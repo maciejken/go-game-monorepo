@@ -1732,9 +1732,10 @@ button.danger {
   font-weight: 500;
 }
 
-/* Reports: a column of cards that stacks the same way at any width, so a
-   phone needs no horizontal scroll and no separate layout to maintain. */
-.reports-page {
+/* The admin pages (reports, users): a column of cards that stacks the same
+   way at any width, so a phone needs no horizontal scroll and no separate
+   layout to maintain. */
+.admin-page {
   max-width: 720px;
   margin: 0 auto;
   padding: 16px;
@@ -1743,11 +1744,11 @@ button.danger {
   text-align: left;
 }
 
-.reports-page h2 {
+.admin-page h2 {
   text-align: center;
 }
 
-.report-cards {
+.admin-cards {
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -1756,7 +1757,7 @@ button.danger {
   padding: 0;
 }
 
-.report-card {
+.admin-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1767,30 +1768,30 @@ button.danger {
   text-decoration: none;
 }
 
-.report-card:hover {
+.admin-card:hover {
   border-color: var(--accent-border);
   background: var(--accent-bg);
 }
 
-.report-card-head {
+.admin-card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 10px;
 }
 
-.report-card-reason {
+.admin-card-tag {
   font-size: 13px;
   color: var(--text);
 }
 
-.report-card-note,
+.admin-card-note,
 .report-note {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.report-card-note {
+.admin-card-note {
   /* Two lines of it on the card; the rest is a tap away. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1798,7 +1799,7 @@ button.danger {
   overflow: hidden;
 }
 
-.report-card-meta {
+.admin-card-meta {
   font-size: 13px;
   color: var(--text);
 }
@@ -1843,7 +1844,7 @@ button.danger {
   font-size: 16px;
 }
 
-.report-back {
+.admin-back {
   margin-top: 32px;
   text-align: center;
 }

@@ -639,6 +639,18 @@ export interface Report {
   handled_at: number | null;
 }
 
+// Everybody with an account, newest first. Admin only, like the reports.
+export interface ListedUser {
+  id: string;
+  username: string;
+  createdAt: number;
+  suspendedAt: number | null;
+}
+
+export function listUsers(): Promise<ListedUser[]> {
+  return fetch(`${API_BASE}/users`).then((res) => handle<ListedUser[]>(res));
+}
+
 export function listReports(): Promise<Report[]> {
   return fetch(`${API_BASE}/reports`).then((res) => handle<Report[]>(res));
 }
