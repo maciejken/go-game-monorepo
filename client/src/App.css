@@ -564,6 +564,70 @@
   user-select: all;
 }
 
+/* The design system's three buttons (see .claude/skills/design-system): one
+   box for all of them — 12px/16px padding, 12px radius, 1.5px border — so a
+   column of mixed variants lines up and nothing shifts when one changes
+   variant. Primary is the affirmative action: yellow, ink label. Secondary
+   is the alternative that still deserves an edge: transparent, bordered.
+   Ghost is glass — no colour of its own, just the surface behind it blurred
+   and lifted — for what should be findable but not inviting, every
+   destructive action first; add .btn-destructive for the red label. */
+.btn {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.btn:active:not(:disabled) {
+  opacity: 0.75;
+}
+
+/* Dims the whole button rather than greying it: a grey disabled state
+   vanished against the light background once already. */
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--igo5-yellow);
+  color: var(--igo5-ink);
+}
+
+.btn-secondary {
+  background: transparent;
+  border-color: var(--igo5-outline);
+  color: var(--igo5-outline);
+}
+
+.btn-ghost {
+  background: color-mix(in srgb, var(--text-h) 8%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-h);
+}
+
+.btn-destructive {
+  color: var(--igo5-destructive);
+}
+
+/* A column of full-width buttons that stops growing on a wide screen. */
+.btn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 320px;
+  margin: 16px auto;
+}
+
 button.danger {
   background: #d1242f;
   border-color: #d1242f;

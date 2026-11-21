@@ -8,6 +8,13 @@
   --accent-bg: rgba(170, 59, 255, 0.1);
   --accent-border: rgba(170, 59, 255, 0.5);
   --social-bg: rgba(244, 243, 236, 0.5);
+  /* The Igo5 button tokens, as in the iOS app's DesignSystem.swift: yellow
+     is a fill with ink on top (never text on white, where it is 1.4:1);
+     the secondary's edge and label change between themes. */
+  --igo5-yellow: #ffd43b;
+  --igo5-ink: #111111;
+  --igo5-outline: #111111;
+  --igo5-destructive: #d1242f;
   /* Chart series, in fixed order: queue wait, setup, replay, genmove.
      Validated for colour-blind separation against this surface rather
      than chosen by eye; the dark steps below are their own, not a flip. */
@@ -48,6 +55,8 @@
     --accent-bg: rgba(192, 132, 252, 0.15);
     --accent-border: rgba(192, 132, 252, 0.5);
     --social-bg: rgba(47, 48, 58, 0.5);
+    --igo5-outline: #ffd43b;
+    --igo5-destructive: #ff6b6b;
     --series-1: #3987e5;
     --series-2: #d95926;
     --series-3: #199e70;

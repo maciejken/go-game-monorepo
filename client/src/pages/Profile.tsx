@@ -310,16 +310,19 @@ function AdminPanel({
         </ul>
       )}
       <p className="muted">{suspended ? `Suspended ${new Date(profile.suspendedAt as number).toLocaleString()}.` : 'Active.'}</p>
-      <p>
-        <button type="button" onClick={toggleSuspended} disabled={busy}>
+      <div className="btn-stack">
+        <button
+          type="button"
+          className={`btn ${suspended ? 'btn-primary' : 'btn-ghost btn-destructive'}`}
+          onClick={toggleSuspended}
+          disabled={busy}
+        >
           {suspended ? 'Unsuspend' : 'Suspend'}
         </button>
-      </p>
-      <p>
-        <button type="button" className="danger" onClick={remove} disabled={busy}>
+        <button type="button" className="btn btn-ghost btn-destructive" onClick={remove} disabled={busy}>
           {'Delete account'}
         </button>
-      </p>
+      </div>
       {error && <p className="error">{error}</p>}
     </>
   );
