@@ -15,6 +15,9 @@ struct GameRowView: View {
         if game.isAiOpponent, let level = game.gnugoLevel {
             parts.append(String(localized: "level %lld", defaultValue: "level \(level)"))
         }
+        if game.isAiOpponent, let rank = game.katagoRank {
+            parts.append(String(localized: "rank %@", defaultValue: "rank \(rank)"))
+        }
         if game.handicap > 0 {
             parts.append(String(localized: "handicap %lld", defaultValue: "handicap \(game.handicap)"))
         }

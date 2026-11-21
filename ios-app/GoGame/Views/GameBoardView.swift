@@ -278,7 +278,11 @@ struct GameBoardView: View {
                         Button {
                             Task { await recomputeAiMove() }
                         } label: {
-                            Label("Recompute GNU Go's move", systemImage: "arrow.clockwise")
+                            if game.katagoRank != nil {
+                                Label("Recompute KataGo's move", systemImage: "arrow.clockwise")
+                            } else {
+                                Label("Recompute GNU Go's move", systemImage: "arrow.clockwise")
+                            }
                         }
                     }
                     // Open to anyone: a spectator can't edit the title or
@@ -1527,8 +1531,14 @@ struct GameBoardView: View {
     private func aiStalledNotice(_ game: GameState) -> some View {
         if game.aiStalled == true, isAiTurn(game) {
             VStack(spacing: 8) {
-                Text("GNU Go didn't answer in time.")
-                    .font(.subheadline)
+                Group {
+                    if game.katagoRank != nil {
+                        Text("KataGo didn't answer in time.")
+                    } else {
+                        Text("GNU Go didn't answer in time.")
+                    }
+                }
+                .font(.subheadline)
                 Button("Try again") {
                     Task { await recomputeAiMove() }
                 }

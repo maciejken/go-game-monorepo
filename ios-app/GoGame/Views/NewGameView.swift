@@ -12,7 +12,7 @@ struct NewGameView: View {
     @Environment(QuickGameStore.self) private var quickGame
 
     @State private var title = ""
-    @State private var mode = "remote" // "offline" | "nearby" | "local" | "remote" | "gnugo"
+    @State private var mode = "remote" // "offline" | "nearby" | "local" | "remote" | "gnugo" | "katago"
     // Without an account there is nothing else to pick, and the picker
     // shows only these two.
     // Nearby games come in two halves: one device offers the game, the
@@ -26,6 +26,7 @@ struct NewGameView: View {
     @State private var opponentUsername = ""
     @State private var color = "black" // "black" | "white" | "random"
     @State private var gnugoLevel = 10
+    @State private var katagoRank = KataGo.defaultRank
     @State private var isCreating = false
     @State private var errorMessage: String?
     // A create-game failure specific to the opponent field (not found,
@@ -82,7 +83,12 @@ struct NewGameView: View {
                             // Only where there is a GNU Go to play: a
                             // server can have it switched off.
                             if session.features.gnugo {
-                                Text("Vs. Computer").tag("gnugo")
+                                Text("Vs. Computer (GNU Go)").tag("gnugo")
+                            }
+                            // Only while the machine that runs KataGo
+                            // answers: the server checks it again as it goes.
+                            if session.features.katago == true {
+                                Text("Vs. Computer (KataGo)").tag("katago")
                             }
                         }
                         Text("Offline").tag("offline")
@@ -98,7 +104,7 @@ struct NewGameView: View {
                             usernameSuggestions = []
                             opponentError = nil
                         }
-                        if newMode == "gnugo" {
+                        if newMode == "gnugo" || newMode == "katago" {
                             timeControl = "standard"
                             if handicap > 0 { color = "black" }
                             // Picking up where the last game against the
@@ -108,16 +114,28 @@ struct NewGameView: View {
                             // unlike the web version, which has to route
                             // through its handleHandicapChange explicitly.
                             Task {
-                                guard let recent = await recentGameVsAIQuiet() else { return }
+                                guard let recent = await recentGameVsAIQuiet(engine: newMode) else { return }
                                 handicap = recent.handicap
-                                if let level = recent.gnugoLevel {
+                                // Each engine keeps its own setting from the
+                                // last game it played.
+                                if newMode == "gnugo", let level = recent.gnugoLevel {
                                     gnugoLevel = level
+                                }
+                                if newMode == "katago", let rank = recent.katagoRank {
+                                    katagoRank = rank
                                 }
                             }
                         }
                     }
                     if mode == "gnugo" {
                         Stepper("GNU Go level: \(gnugoLevel)", value: $gnugoLevel, in: 1...10)
+                    }
+                    if mode == "katago" {
+                        Picker("KataGo rank", selection: $katagoRank) {
+                            ForEach(KataGo.ranks, id: \.self) { rank in
+                                Text(rank).tag(rank)
+                            }
+                        }
                     }
                     // Effectively only ever populated by a local/gnugo
                     // creation failure (see create()'s catch below) — GNU
@@ -185,7 +203,7 @@ struct NewGameView: View {
                     }
                 }
 
-                if mode == "remote" || mode == "gnugo" || (mode == "nearby" && nearbyRole == "host") {
+                if mode == "remote" || mode == "gnugo" || mode == "katago" || (mode == "nearby" && nearbyRole == "host") {
                     Section("Your color") {
                         Picker("Color", selection: $color) {
                             Text("Black").tag("black")
@@ -214,7 +232,7 @@ struct NewGameView: View {
                         }
                     }
                     .onChange(of: handicap) { _, newHandicap in
-                        if mode == "gnugo" && newHandicap > 0 { color = "black" }
+                        if (mode == "gnugo" || mode == "katago") && newHandicap > 0 { color = "black" }
                         if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
                     }
 
@@ -365,6 +383,7 @@ struct NewGameView: View {
             komi: komi,
             timeControl: timeControl == "unlimited" ? nil : timeControl,
             gnugoLevel: mode == "gnugo" ? gnugoLevel : nil,
+            katagoRank: mode == "katago" ? katagoRank : nil,
             color: color,
             opponentUsername: mode == "remote" ? opponent : nil,
             tags: tags,
@@ -393,8 +412,8 @@ struct NewGameView: View {
         try? await APIClient.recentGameVs(username: username)
     }
 
-    private func recentGameVsAIQuiet() async -> APIClient.RecentGameVsOpponent? {
-        try? await APIClient.recentGameVsAI()
+    private func recentGameVsAIQuiet(engine: String) async -> APIClient.RecentGameVsOpponent? {
+        try? await APIClient.recentGameVsAI(engine: engine)
     }
 
     // Selecting the computer's or your own username switches mode instead
@@ -407,7 +426,12 @@ struct NewGameView: View {
         opponentError = nil
         if suggestion.isAi {
             opponentUsername = ""
-            mode = "gnugo"
+            // Each computer opponent is its own account, so choosing one
+            // chooses its mode — unless this server cannot play it.
+            let engine = suggestion.engine ?? "gnugo"
+            if engine == "katago" ? session.features.katago == true : session.features.gnugo {
+                mode = engine
+            }
         } else if suggestion.username == session.currentUser?.username {
             opponentUsername = ""
             mode = "local"
@@ -478,9 +502,10 @@ struct NewGameView: View {
                 title: trimmedTitle.isEmpty ? nil : trimmedTitle,
                 mode: mode,
                 timeControl: timeControl,
-                color: (mode == "remote" || mode == "gnugo") ? color : nil,
+                color: (mode == "remote" || mode == "gnugo" || mode == "katago") ? color : nil,
                 opponentUsername: mode == "remote" ? trimmedOpponent : nil,
                 level: mode == "gnugo" ? gnugoLevel : nil,
+                rank: mode == "katago" ? katagoRank : nil,
                 tags: tags
             )
             if shakeToPlay {

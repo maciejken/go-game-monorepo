@@ -34,4 +34,9 @@ struct ServerFeatures: Codable {
     // Defaults to true for a server old enough not to say: that is how
     // every server behaved before there was anything to ask.
     var gnugo = true
+    // Optional, unlike the one above, because it is the newer: a server that
+    // predates it does not send the key, and a missing key in a non-optional
+    // property fails the decoding of the whole struct — which would be the
+    // sign-in call itself.
+    var katago: Bool?
 }

@@ -476,6 +476,7 @@ enum APIClient {
         color: String?,
         opponentUsername: String?,
         level: Int?,
+        rank: String? = nil,
         // Applied by the create endpoint itself, so a preset's tags land
         // with the game rather than in a follow-up request per tag.
         tags: [String] = []
@@ -490,6 +491,7 @@ enum APIClient {
             let color: String?
             let opponentUsername: String?
             let level: Int?
+            let rank: String?
             let tags: [String]
         }
         struct CreatedGame: Decodable { let id: String }
@@ -498,7 +500,7 @@ enum APIClient {
             body: Body(
                 size: size, handicap: handicap, komi: komi, title: title,
                 mode: mode, timeControl: timeControl,
-                color: color, opponentUsername: opponentUsername, level: level,
+                color: color, opponentUsername: opponentUsername, level: level, rank: rank,
                 tags: tags
             )
         )
@@ -511,6 +513,7 @@ enum APIClient {
     struct RecentGameVsOpponent: Decodable {
         let handicap: Int
         let gnugoLevel: Int?
+        let katagoRank: String?
     }
 
     static func recentGameVs(username: String) async throws -> RecentGameVsOpponent? {
@@ -518,8 +521,10 @@ enum APIClient {
         return try await get("api/games/recent-vs?opponentUsername=\(encoded)")
     }
 
-    static func recentGameVsAI() async throws -> RecentGameVsOpponent? {
-        try await get("api/games/recent-vs?ai=1")
+    // `engine` is "gnugo" or "katago": each computer opponent has its own
+    // account, and so its own history.
+    static func recentGameVsAI(engine: String) async throws -> RecentGameVsOpponent? {
+        try await get("api/games/recent-vs?ai=\(engine)")
     }
 
     // Backs the new-game form's opponent autocomplete. Mirrors
@@ -528,6 +533,9 @@ enum APIClient {
     struct UsernameSearchResult: Decodable {
         let username: String
         let isAi: Bool
+        // "gnugo" or "katago" for a computer opponent; nil for a person, and
+        // from a server that predates KataGo.
+        let engine: String?
     }
 
     static func searchUsernames(query: String) async throws -> [UsernameSearchResult] {
@@ -641,6 +649,7 @@ enum APIClient {
             color: preset.mode == "local" ? nil : preset.color,
             opponentUsername: preset.mode == "remote" ? preset.opponentUsername : nil,
             level: preset.mode == "gnugo" ? preset.gnugoLevel : nil,
+            rank: preset.mode == "katago" ? preset.katagoRank : nil,
             tags: preset.tags
         )
     }

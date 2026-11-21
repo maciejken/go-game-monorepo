@@ -62,6 +62,9 @@ struct GameState: Codable {
     // nil for a human game; the level GNU Go was created to play at
     // otherwise. Shown under GNU Go's name in the result sheet.
     let gnugoLevel: Int?
+    // The rank KataGo was created to play like; nil for any other game, and
+    // from a server that predates it.
+    var katagoRank: String?
     let komi: Double
     // Epoch milliseconds. Optional so the app still decodes against a
     // server that predates this field being added to GET /api/games/:id.

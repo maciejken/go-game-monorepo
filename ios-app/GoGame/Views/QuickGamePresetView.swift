@@ -53,11 +53,21 @@ struct QuickGamePresetView: View {
                     // so a server that has since switched GNU Go off shows
                     // what the preset actually says rather than a blank.
                     if session.features.gnugo || preset.mode == "gnugo" {
-                        Text("Vs. Computer").tag("gnugo")
+                        Text("Vs. Computer (GNU Go)").tag("gnugo")
+                    }
+                    if session.features.katago == true || preset.mode == "katago" {
+                        Text("Vs. Computer (KataGo)").tag("katago")
                     }
                 }
                 if preset.mode == "gnugo" {
                     Stepper("GNU Go level: \(preset.gnugoLevel ?? 5)", value: gnugoLevelBinding, in: 1...10)
+                }
+                if preset.mode == "katago" {
+                    Picker("KataGo rank", selection: katagoRankBinding) {
+                        ForEach(KataGo.ranks, id: \.self) { rank in
+                            Text(rank).tag(rank)
+                        }
+                    }
                 }
                 if preset.mode == "remote" {
                     TextField("Opponent username", text: opponentBinding)
@@ -188,6 +198,16 @@ struct QuickGamePresetView: View {
         )
     }
 
+    private var katagoRankBinding: Binding<String> {
+        Binding(
+            get: { preset.katagoRank ?? KataGo.defaultRank },
+            set: { newValue in
+                preset.katagoRank = newValue
+                save()
+            }
+        )
+    }
+
     private var timeControlBinding: Binding<String> {
         Binding(
             get: { preset.timeControlName },
@@ -209,7 +229,7 @@ struct QuickGamePresetView: View {
         if preset.handicap > 0 && !komiOptions.contains(preset.komi) {
             preset.komi = 0.5
         }
-        if preset.mode == "gnugo" && preset.handicap > 0 {
+        if (preset.mode == "gnugo" || preset.mode == "katago") && preset.handicap > 0 {
             preset.color = "black"
         }
         if preset.mode != "remote" {

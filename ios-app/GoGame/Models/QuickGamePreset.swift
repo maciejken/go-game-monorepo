@@ -1,5 +1,13 @@
 import Foundation
 
+// The ranks a KataGo opponent can play like, weakest first. The list that is
+// actually checked is KATAGO_RANKS in server/src/katago.ts; this is the same
+// list, for the pickers.
+enum KataGo {
+    static let ranks = (1...20).reversed().map { "\($0)k" } + (1...9).map { "\($0)d" }
+    static let defaultRank = "5k"
+}
+
 // The one saved new-game configuration behind the shake-to-play gesture,
 // stored server-side (see quick_game_presets) so it follows the account
 // rather than the device. Mirrors the fields the new-game form collects;
@@ -14,6 +22,8 @@ struct QuickGamePreset: Codable, Equatable {
     // without a clock, rather than a third string to keep in sync.
     var timeControl: String?
     var gnugoLevel: Int?
+    // The rank KataGo plays like, for the "katago" mode.
+    var katagoRank: String?
     var color: String
     var opponentUsername: String?
     // Stamped onto every game this preset starts, so quick games are
@@ -35,6 +45,7 @@ struct QuickGamePreset: Codable, Equatable {
         komi: 6.5,
         timeControl: "standard",
         gnugoLevel: 5,
+        katagoRank: nil,
         color: "black",
         opponentUsername: nil,
         tags: [],
