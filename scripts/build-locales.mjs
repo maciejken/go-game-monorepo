@@ -157,8 +157,19 @@ if (process.argv.includes('--check')) {
   process.exit(0);
 }
 
-const catalog = { sourceLanguage: SOURCE, strings: {}, version: '1.0' };
-for (const key of Object.keys(source).sort()) {
+const catalog = { sourceLanguage: SOURCE, strings: {}, version: '1.1' };
+// Xcode adds entries of its own as it builds — punctuation and numbers it
+// found in the code, with auto-generated comments — which no locale file
+// has. They are carried over as they stand, or the next build would put them
+// back and the file would never settle.
+const existing = fs.existsSync(catalogPath) ? JSON.parse(fs.readFileSync(catalogPath, 'utf8')).strings : {};
+const xcodeOwned = Object.keys(existing).filter((key) => !(key in source) && existing[key].extractionState !== 'manual');
+// Xcode orders the keys by locale, not by code unit.
+for (const key of [...Object.keys(source), ...xcodeOwned].sort((a, b) => a.localeCompare(b, 'en'))) {
+  if (!(key in source)) {
+    catalog.strings[key] = existing[key];
+    continue;
+  }
   const localizations = {};
   for (const lang of LANGUAGES) {
     const value = load(lang)[key];
@@ -167,5 +178,18 @@ for (const key of Object.keys(source).sort()) {
   catalog.strings[key] = { extractionState: 'manual', localizations };
 }
 
-fs.writeFileSync(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
+// Written the way Xcode writes it — `"key" : value`, keys alphabetical, no
+// trailing newline — because Xcode re-saves this file on every build, and
+// any other formatting turns each build into a diff of the whole catalogue.
+// `strings` keeps the order it was built in above.
+function xcodeJson(value, indent = '') {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  const inner = `${indent}  `;
+  const keys = Object.keys(value);
+  const ordered = indent === '  ' ? keys : keys.sort();
+  const body = ordered.map((key) => `${inner}${JSON.stringify(key)} : ${xcodeJson(value[key], inner)}`);
+  return `{\n${body.join(',\n')}\n${indent}}`;
+}
+
+fs.writeFileSync(catalogPath, xcodeJson(catalog));
 console.log(`wrote ${path.relative(root, catalogPath)}`);
