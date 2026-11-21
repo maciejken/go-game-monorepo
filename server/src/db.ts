@@ -217,6 +217,9 @@ const quickGamePresetColumns = new Set(
 if (!quickGamePresetColumns.has('tags')) {
   db.exec("ALTER TABLE quick_game_presets ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
 }
+if (!quickGamePresetColumns.has('katago_rank')) {
+  db.exec('ALTER TABLE quick_game_presets ADD COLUMN katago_rank TEXT');
+}
 
 // Migrate older `games` tables that predate the `size`/`result` columns
 const gamesColumns = new Set(
@@ -377,6 +380,12 @@ if (!gameTagColumns.has('user_id')) {
 // server's GNUGO_LEVEL default" (irrelevant for non-gnugo games).
 if (!gamesColumns.has('gnugo_level')) {
   db.exec('ALTER TABLE games ADD COLUMN gnugo_level INTEGER');
+}
+// The player a game against KataGo imitates ('5k', '1d'...). Its being set is
+// what makes the computer's moves come from KataGo rather than GNU Go: the
+// opponent is the same account either way, so the game has to say which.
+if (!gamesColumns.has('katago_rank')) {
+  db.exec('ALTER TABLE games ADD COLUMN katago_rank TEXT');
 }
 // Explicit per-game komi, chosen at creation time (6.5/5.5/0 for an even
 // game, 0.5 for a handicap game) — NULL means "predates this setting",

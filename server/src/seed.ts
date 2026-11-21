@@ -48,38 +48,56 @@ export function seedDefaultUser(): void {
     .run(defaultUser.id, defaultUser.id);
 }
 
-const AI_USERNAME = 'gnugo';
-let aiUserId: string | null = null;
+// One reserved account per computer opponent. Which engine plays a game is
+// who is on the other side of it, so each engine has to be somebody.
+const AI_USERNAMES = { gnugo: 'gnugo', katago: 'katago' } as const;
+export type AiEngine = keyof typeof AI_USERNAMES;
+const aiUserIds = new Map<AiEngine, string>();
 
-// A reserved account representing the GNU Go engine as an opponent — not a
-// real login (its password is a random value nobody is ever told), just a
-// stable user id so AI games can reuse the existing black_user_id/
-// white_user_id participant model without a schema change.
-export function seedAiUser(): string {
-  if (aiUserId) {
-    return aiUserId;
+// Reserved accounts representing the computer engines as opponents — not
+// real logins (each password is a random value nobody is ever told), just
+// stable user ids so AI games can reuse the existing black_user_id/
+// white_user_id participant model without a schema change. Both exist on
+// every server, whether or not it can run the engine: a name that is taken
+// cannot be registered by a person, which would otherwise be a way to pose
+// as the computer.
+export function seedAiUsers(): void {
+  for (const engine of Object.keys(AI_USERNAMES) as AiEngine[]) {
+    const username = AI_USERNAMES[engine];
+    let aiUser = db.prepare('SELECT id FROM users WHERE username = ?').get(username) as { id: string } | undefined;
+
+    if (!aiUser) {
+      const id = randomUUID();
+      db.prepare('INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)').run(
+        id,
+        username,
+        hashPassword(randomBytes(32).toString('hex')),
+        Date.now(),
+      );
+      aiUser = { id };
+    }
+    aiUserIds.set(engine, aiUser.id);
   }
-
-  let aiUser = db.prepare('SELECT id FROM users WHERE username = ?').get(AI_USERNAME) as { id: string } | undefined;
-
-  if (!aiUser) {
-    const id = randomUUID();
-    db.prepare('INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)').run(
-      id,
-      AI_USERNAME,
-      hashPassword(randomBytes(32).toString('hex')),
-      Date.now(),
-    );
-    aiUser = { id };
-  }
-
-  aiUserId = aiUser.id;
-  return aiUserId;
 }
 
-export function getAiUserId(): string {
-  if (!aiUserId) {
-    throw new Error('seedAiUser() must run before getAiUserId()');
+export function getAiUserId(engine: AiEngine): string {
+  const id = aiUserIds.get(engine);
+  if (!id) {
+    throw new Error('seedAiUsers() must run before getAiUserId()');
   }
-  return aiUserId;
+  return id;
+}
+
+export function getAiUserIds(): string[] {
+  return [...aiUserIds.values()];
+}
+
+// Which engine an account is, or null for a person.
+export function aiEngineOf(userId: string | null): AiEngine | null {
+  for (const [engine, id] of aiUserIds) {
+    if (id === userId) {
+      return engine;
+    }
+  }
+  return null;
 }

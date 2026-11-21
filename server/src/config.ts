@@ -66,6 +66,13 @@ export const registerLimit = Number(process.env.REGISTER_RATE_LIMIT) || 5;
 // checkers between them log in more often than that from one address.
 export const loginLimit = Number(process.env.LOGIN_RATE_LIMIT) || 5;
 
+// Games against a Human-SL KataGo, played by katago-service on a machine
+// big enough to hold its networks (this one is too small). Both must be set
+// for the mode to be offered; unset, nothing asks for it and nothing tries
+// to reach it. The token is what the service checks on every request.
+export const katagoUrl = process.env.KATAGO_URL;
+export const katagoToken = process.env.KATAGO_TOKEN;
+
 // Which of the two apple-app-site-association files this server publishes
 // — 'test' names the test app, anything else names the production one.
 // Unset, the choice falls to the Host header, which is right while one

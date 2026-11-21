@@ -8,6 +8,7 @@ WORK=$(mktemp -d)
 PORT=${FLOW_PORT:-3010}
 cleanup() {
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
+  [ -n "$KATAGO_PID" ] && { kill "$KATAGO_PID" 2>/dev/null; wait "$KATAGO_PID" 2>/dev/null; } || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -25,6 +26,15 @@ export ADMIN_USERNAME
 # is more attempts from one address than the real limit allows in 15 minutes.
 LOGIN_RATE_LIMIT=1000
 export LOGIN_RATE_LIMIT
+# A stand-in for katago-service, up before the server because the server
+# asks it whether it is there the moment anybody asks the server anything.
+KATAGO_PORT=$((PORT + 3))
+KATAGO_TOKEN=suitekatago
+export KATAGO_TOKEN
+node scripts/fake-katago-service.mjs "$KATAGO_PORT" > "$WORK/katago.log" 2>&1 &
+KATAGO_PID=$!
+KATAGO_URL="http://localhost:$KATAGO_PORT"
+export KATAGO_URL
 PORT="$PORT" npx tsx server/src/server.ts > "$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 
@@ -43,6 +53,7 @@ node scripts/check-server-tags.mjs "http://localhost:$PORT"
 node scripts/check-server-scoring.mjs "http://localhost:$PORT"
 node scripts/check-server-progress.mjs "http://localhost:$PORT"
 node scripts/check-server-reports.mjs "http://localhost:$PORT" "$ADMIN_USERNAME"
+node scripts/check-server-katago.mjs "http://localhost:$PORT" "$KATAGO_URL" "$KATAGO_TOKEN"
 # Starts two servers of its own: the flag is read at startup.
 node scripts/check-server-undo-flag.mjs "$((PORT + 1))" "$((PORT + 2))"
 # Takes the database file too: pruning stored boards is what it checks.
