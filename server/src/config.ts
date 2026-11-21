@@ -59,7 +59,7 @@ export const apnsHost = process.env.APNS_HOST;
 // number a household might plausibly need; it exists as a setting because
 // the rule checkers register a dozen accounts per run and have to be
 // runnable twice in an hour (scripts/check-server-rules.sh raises it).
-export const registerLimit = Number(process.env.REGISTER_RATE_LIMIT) || 10;
+export const registerLimit = Number(process.env.REGISTER_RATE_LIMIT) || 5;
 
 // How many login attempts one address may make per 15 minutes. Five is the
 // real limit; it is a setting for the same reason the one above is — the
