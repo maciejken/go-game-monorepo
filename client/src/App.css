@@ -628,12 +628,6 @@
   margin: 16px auto;
 }
 
-button.danger {
-  background: #d1242f;
-  border-color: #d1242f;
-  color: #fff;
-}
-
 .success {
   color: #1a7f37;
 }

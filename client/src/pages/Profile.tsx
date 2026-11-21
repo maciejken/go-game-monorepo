@@ -95,7 +95,7 @@ function ChangePasswordForm() {
         </label>
         {error && <p className="error">{error}</p>}
         {success && <p className="success">{t('Password changed.')}</p>}
-        <button type="submit" disabled={submitting}>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
           {t('Change password')}
         </button>
       </form>
@@ -179,7 +179,7 @@ function RecoveryCodeForm() {
             />
           </label>
           {error && <p className="error">{error}</p>}
-          <button type="submit" disabled={submitting || password.length === 0}>
+          <button type="submit" className="btn btn-secondary" disabled={submitting || password.length === 0}>
             {t('Get a new recovery code')}
           </button>
         </form>
@@ -228,7 +228,7 @@ function DeleteAccountForm() {
           />
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="danger" disabled={submitting || password.length === 0}>
+        <button type="submit" className="btn btn-ghost btn-destructive" disabled={submitting || password.length === 0}>
           {t('Delete account')}
         </button>
       </form>
@@ -352,11 +352,16 @@ function BlockButton({ profile, onChange }: { profile: UserProfile; onChange: (b
           ? t("They can't invite you to games. They aren't told.")
           : t("Blocking stops them inviting you to games. They aren't told.")}
       </p>
-      <p>
-        <button type="button" className={profile.blocked ? undefined : 'danger'} onClick={toggle} disabled={busy}>
+      <div className="btn-stack">
+        <button
+          type="button"
+          className={`btn ${profile.blocked ? 'btn-secondary' : 'btn-ghost btn-destructive'}`}
+          onClick={toggle}
+          disabled={busy}
+        >
           {profile.blocked ? t('Unblock') : t('Block')}
         </button>
-      </p>
+      </div>
       {error && <p className="error">{error}</p>}
     </>
   );
@@ -432,7 +437,7 @@ function ReportForm({ username, onBlocked }: { username: string; onBlocked: () =
           {t('Block them too')}
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={submitting}>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
           {t('Send')}
         </button>
       </form>
