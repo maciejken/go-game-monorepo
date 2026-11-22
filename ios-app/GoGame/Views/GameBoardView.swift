@@ -69,11 +69,16 @@ struct GameBoardView: View {
     // on, a first tap on a valid point just marks it; tapping that same
     // point again is what actually submits the move.
     @AppStorage("go-confirm-moves") private var confirmMovesEnabled = false
-    // A shake here opens Title & tags — the menu's first action — rather
-    // than starting a quick game, which is what a shake does everywhere
-    // else. Device-local like the setting above: it's about how this
-    // phone is held, not about the account.
-    @AppStorage("go-shake-title-tags") private var shakeOpensTitleTags = true
+    // What a shake does here instead of starting a quick game, which is
+    // what a shake does everywhere else. Device-local like the setting
+    // above: it's about how this phone is held, not about the account.
+    // Replaces the older on/off "go-shake-title-tags" — see
+    // migrateShakeAction.
+    @AppStorage("go-shake-action") private var shakeAction: ShakeAction = .openTitleTags
+    // Which side of the turn button the cancel button sits on while a move
+    // awaits confirmation: where "previous" is in a finished game, rather
+    // than where "next" is.
+    @AppStorage("go-cancel-button-left") private var cancelButtonOnLeft = false
     @State private var pendingMove: Point?
     // The board is hidden from VoiceOver, so typing a coordinate is the
     // way in for anyone it doesn't work for. On by default, since someone
@@ -265,9 +270,14 @@ struct GameBoardView: View {
         // still pushed on another tab shouldn't answer a shake meant for
         // whatever is actually on screen.
         .onShake {
-            guard shakeOpensTitleTags, quickGame.isBoardOpen else { return }
-            showTagsSheet = true
+            guard quickGame.isBoardOpen else { return }
+            switch shakeAction {
+            case .none: break
+            case .cancelMove: cancelPendingMove()
+            case .openTitleTags: showTagsSheet = true
+            }
         }
+        .onAppear(perform: migrateShakeAction)
         .refreshable { await load() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -372,7 +382,7 @@ struct GameBoardView: View {
         }
         .sheet(isPresented: $showSettingsSheet) {
             settingsSheetContent
-                .presentationDetents([.height(354)])
+                .fittedSheetHeight()
         }
         .sheet(isPresented: $showTagsSheet) {
             if let game {
@@ -685,19 +695,49 @@ struct GameBoardView: View {
         }
     }
 
+    private var shakeActionChoice: Binding<ShakeAction> {
+        Binding(
+            get: { shakeAction == .cancelMove && !confirmMovesEnabled ? .none : shakeAction },
+            set: { shakeAction = $0 }
+        )
+    }
+
     private var settingsSheetContent: some View {
         VStack(spacing: 16) {
             Text("Settings")
                 .font(.headline)
             Toggle("Confirm moves before playing them", isOn: $confirmMovesEnabled)
                 .onChange(of: confirmMovesEnabled) { _, _ in pendingMove = nil }
-            Toggle("Shake to open Title & tags", isOn: $shakeOpensTitleTags)
+            if confirmMovesEnabled {
+                Toggle("Cancel button on the left", isOn: $cancelButtonOnLeft)
+            }
+            // Label and menu on one line, like the toggles around it. Cancel
+            // move is only offered while there are moves to confirm; if the
+            // setting is turned off with it chosen, the menu shows Do nothing
+            // (the choice itself is kept for when it is turned back on).
+            HStack {
+                Text("Shake action")
+                Spacer()
+                Picker("Shake action", selection: shakeActionChoice) {
+                    Text("Do nothing").tag(ShakeAction.none)
+                    if confirmMovesEnabled {
+                        Text("Cancel move").tag(ShakeAction.cancelMove)
+                    }
+                    Text("Open Title & tags").tag(ShakeAction.openTitleTags)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
             // For anyone the board doesn't work for — VoiceOver skips it
             // entirely — or who would rather type the coordinate than tap.
             Toggle("Enter moves as coordinates", isOn: $coordinateEntryEnabled)
             Toggle("Keep the screen awake", isOn: $keepScreenAwake)
             Toggle("Haptic feedback", isOn: $hapticsEnabled)
         }
+        // Full height whatever the sheet is offered: measured while still
+        // small, the long toggle labels would be squeezed to one line and the
+        // sheet would settle on that.
+        .fixedSize(horizontal: false, vertical: true)
         .padding()
     }
 
@@ -1045,45 +1085,84 @@ struct GameBoardView: View {
             // "whose turn is it" unreadable. No .disabled(...) here,
             // matching the board's own stones: a spectator's tap is just
             // a no-op, not a dimmed control.
+            // With a move awaiting confirmation the button is that
+            // confirmation: a tick, like Finalize scoring's, and a small
+            // cancel button beside it.
+            let confirming = isAwaitingConfirmation(game)
             let action: () -> Void = {
-                if game.myColor != nil { showActionsSheet = true }
+                if confirming {
+                    Task { await confirmPendingMove() }
+                } else if game.myColor != nil {
+                    showActionsSheet = true
+                }
             }
             let tint: Color = game.currentColor == .black ? .black : .white
-            if #available(iOS 26.0, *) {
-                // Same glass style, tint and border shape as the
-                // short-result button below — the difference that mattered
-                // was never the style (the plain-.glass nav buttons down
-                // there respond too), it was the label. A glass button
-                // only animates under a press when it has real rendered
-                // content: Text for the result button, an Image for the
-                // nav buttons. Color.clear gives it none, with or without
-                // a contentShape, and the button sits inert.
-                //
-                // So the label is Text, exactly like the result button's —
-                // but a single "." drawn in clear. It's real content, so
-                // the glass responds to a press, while being both tiny and
-                // invisible: a same-tint circle was still given away by the
-                // glass's own highlights falling differently on it, and
-                // anything that large separates visibly when the shape
-                // stretches. A clear period has no edge to catch the light
-                // and nothing to see lagging behind.
-                Button(action: action) {
-                    Text(".")
-                        .foregroundStyle(.clear)
+            let cancelSlot = Color.clear
+                .frame(width: Igo5.compactCircleDiameter, height: Igo5.compactCircleDiameter)
+            let cancelButton = Button { cancelPendingMove() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: Igo5.compactCircleDiameter, height: Igo5.compactCircleDiameter)
+            }
+            .buttonStyle(.igo5GhostCircle)
+            .accessibilityLabel("Cancel move")
+            let tick = Image(systemName: "checkmark")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(game.currentColor == .black ? Color.white : Color.black)
+            // Spacing as between the result button and "next" in a finished
+            // game. An equal empty slot on the left keeps the turn button in
+            // the exact centre while the cancel button is there.
+            HStack(spacing: 8) {
+                if confirming {
+                    if cancelButtonOnLeft { cancelButton } else { cancelSlot }
+                }
+                if #available(iOS 26.0, *) {
+                    // Same glass style, tint and border shape as the
+                    // short-result button below — the difference that mattered
+                    // was never the style (the plain-.glass nav buttons down
+                    // there respond too), it was the label. A glass button
+                    // only animates under a press when it has real rendered
+                    // content: Text for the result button, an Image for the
+                    // nav buttons. Color.clear gives it none, with or without
+                    // a contentShape, and the button sits inert.
+                    //
+                    // So the label is Text, exactly like the result button's —
+                    // but a single "." drawn in clear. It's real content, so
+                    // the glass responds to a press, while being both tiny and
+                    // invisible: a same-tint circle was still given away by the
+                    // glass's own highlights falling differently on it, and
+                    // anything that large separates visibly when the shape
+                    // stretches. A clear period has no edge to catch the light
+                    // and nothing to see lagging behind.
+                    Button(action: action) {
+                        Group {
+                            if confirming {
+                                tick
+                            } else {
+                                Text(".").foregroundStyle(.clear)
+                            }
+                        }
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(tint)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel(confirming ? Text("Confirm move") : Text("."))
+                } else {
+                    Button(action: action) {
+                        Circle()
+                            .fill(tint)
+                            .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
+                            .overlay { if confirming { tick } }
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(confirming ? Text("Confirm move") : Text("."))
                 }
-                .buttonStyle(.glassProminent)
-                .tint(tint)
-                .buttonBorderShape(.circle)
-            } else {
-                Button(action: action) {
-                    Circle()
-                        .fill(tint)
-                        .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
-                        .frame(width: 44, height: 44)
+                if confirming {
+                    if cancelButtonOnLeft { cancelSlot } else { cancelButton }
                 }
-                .buttonStyle(.plain)
             }
         case "scoring":
             finalizeButton(game)
@@ -2132,6 +2211,36 @@ struct GameBoardView: View {
         }
     }
 
+    // A move is awaiting confirmation when confirm-moves is on and a point
+    // is marked on a board this player can move on.
+    private func isAwaitingConfirmation(_ game: GameState) -> Bool {
+        confirmMovesEnabled && pendingMove != nil && canAct(game)
+    }
+
+    private func confirmPendingMove() async {
+        guard let point = pendingMove else { return }
+        pendingMove = nil
+        coordinateText = ""
+        await makeMove(x: point.x, y: point.y)
+    }
+
+    // Drops the marked point, and the coordinate typed for it, if any.
+    private func cancelPendingMove() {
+        guard confirmMovesEnabled, pendingMove != nil else { return }
+        pendingMove = nil
+        coordinateText = ""
+    }
+
+    // The shake setting used to be an on/off switch that only ever opened
+    // Title & tags. Someone who had turned it off keeps it off.
+    private func migrateShakeAction() {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: "go-shake-action") == nil,
+              defaults.object(forKey: "go-shake-title-tags") as? Bool == false
+        else { return }
+        shakeAction = .none
+    }
+
     // With confirm-moves off, a tap plays immediately as before. With it on:
     // a first tap on a valid point just marks it (mirrors dead-marking's own
     // tap-to-toggle interaction); tapping that same marked point again is
@@ -2479,6 +2588,11 @@ struct GameBoardView: View {
 // Review navigation flanking the result button — 32pt, ~62% of that
 // button's 52pt. A tap steps one move; a press and hold runs to the end of
 // the game in that direction.
+// What a shake does on a board, chosen in the game settings.
+private enum ShakeAction: String {
+    case none, cancelMove, openTitleTags
+}
+
 private struct ReviewNavButton: View {
     let systemName: String
     let disabled: Bool
