@@ -31,6 +31,8 @@ export LOGIN_RATE_LIMIT
 KATAGO_PORT=$((PORT + 3))
 KATAGO_TOKEN=suitekatago
 export KATAGO_TOKEN
+KATAGO_ENABLED=true
+export KATAGO_ENABLED
 node scripts/fake-katago-service.mjs "$KATAGO_PORT" > "$WORK/katago.log" 2>&1 &
 KATAGO_PID=$!
 KATAGO_URL="http://localhost:$KATAGO_PORT"

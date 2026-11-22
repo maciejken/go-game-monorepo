@@ -70,6 +70,11 @@ export const loginLimit = Number(process.env.LOGIN_RATE_LIMIT) || 5;
 // big enough to hold its networks (this one is too small). Both must be set
 // for the mode to be offered; unset, nothing asks for it and nothing tries
 // to reach it. The token is what the service checks on every request.
+// And like GNU Go it is off unless asked for: KATAGO_ENABLED=true. Off, the
+// clients don't offer the mode, a game of it can't be started, the service
+// is never probed, and a move a game of it is waiting for is not asked for
+// (the game waits, as when the service does not answer).
+export const katagoEnabled = process.env.KATAGO_ENABLED === 'true';
 export const katagoUrl = process.env.KATAGO_URL;
 export const katagoToken = process.env.KATAGO_TOKEN;
 

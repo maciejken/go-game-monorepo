@@ -1,4 +1,4 @@
-import { katagoToken, katagoUrl } from './config.js';
+import { katagoEnabled, katagoToken, katagoUrl } from './config.js';
 import { pointToVertex, vertexToPoint, type AiMoveResult, type ReplayMove } from './gtp.js';
 import type { Color } from 'shared';
 
@@ -28,7 +28,7 @@ const MOVE_TIMEOUT_MS = 60000;
 // about the board. Serialising the requests is the
 // service's job, since it is the one holding the engine.
 export async function generateKatagoMove(request: KatagoMoveRequest): Promise<AiMoveResult> {
-  if (!katagoUrl || !katagoToken) {
+  if (!katagoEnabled || !katagoUrl || !katagoToken) {
     throw new Error('KataGo is not set up on this server');
   }
   const res = await fetch(`${katagoUrl}/move`, {
@@ -86,7 +86,7 @@ function probe(): Promise<boolean> {
 }
 
 export async function isKatagoAvailable(): Promise<boolean> {
-  if (!katagoUrl || !katagoToken) {
+  if (!katagoEnabled || !katagoUrl || !katagoToken) {
     return false;
   }
   if (!lastProbe) {
