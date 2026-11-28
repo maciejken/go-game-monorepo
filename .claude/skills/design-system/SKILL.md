@@ -148,12 +148,59 @@ every link, toggle and selected glyph in the app yellow, which is the failing
 
 ### Web
 
-**Not yet applied.** The web client still uses default buttons plus a `.danger`
-class. When it is done, mirror the tokens above as CSS custom properties beside
-the existing `--series-*` tokens in `client/src/index.css`, and add `.btn-primary`
-and `.btn-secondary` so both clients stay one system. The `--series-*` palette
-used by the charts is separate and validated for its own purpose; do not reuse
-the yellow as a chart series colour.
+The tokens above are CSS custom properties in `client/src/index.css`
+(`--igo5-yellow`, `--igo5-ink`, `--igo5-outline`, `--igo5-destructive`), with the
+outline and the destructive red redefined under `prefers-color-scheme: dark`. The
+buttons are in `client/src/App.css`:
+
+```tsx
+<button className="btn btn-primary">…</button>
+<button className="btn btn-secondary">…</button>
+<button className="btn btn-ghost">…</button>
+<button className="btn btn-ghost btn-destructive">…</button>
+```
+
+`.btn` is full width by default. `.btn-stack` is a column of them that stops
+growing on a wide screen. As on iOS, a ghost that is not destructive takes the
+outline colour. There is no role to turn the label red, so add
+`.btn-destructive` by hand.
+
+- **Log in and register:** the submit is primary, the switch to the other form is
+  secondary and says only "Register" or "Log in", and "Forgot password?" is a
+  link (`.auth-link`), the web's version of the plain list row.
+- **Dialogs** (`DialogProvider.tsx`): an alert's OK is primary. A confirm is two
+  equal buttons side by side: Cancel is primary, because backing out is the safe
+  choice, and the action is a destructive ghost. Everything the web asks to have
+  confirmed destroys or cuts off something; a confirm for a harmless action
+  would need the dialog to learn the difference first. The message is
+  left-aligned, its first line level with the icon.
+
+Not converted yet: the new game, settings, tags and result modals
+(`.modal-action`), New game on the home page, the header buttons, and anything
+still in the purple `--accent` (sliders, the selected stone's ring, "+ New
+tag"). The `--series-*` palette used by the charts is separate and validated for
+its own purpose; do not reuse the yellow as a chart series colour.
+
+## Text fields (web)
+
+One rule in `client/src/App.css` styles every text, password and search input and
+every textarea, so a new field needs no class. It is the buttons' box: the same
+12px radius and 1.5px border, about the same height, 12px by 14px padding.
+
+- **Zero specificity.** The rule is wrapped in `:where()`, so a class that needs
+  something of its own (the room for the password's eye, the search's width) wins
+  without a fight. Don't restate the border, radius, font or colours per field.
+- **16px text.** iOS Safari zooms the page into a field with anything smaller.
+  Watch for a parent rule that sets `font: inherit` on an input and undoes it.
+- **Focus** is a thicker border in the outline colour: ink in light, yellow in
+  dark. Never yellow on white.
+- **Labels** sit above their field, aligned to its left edge (`.auth-form`).
+- **In a flex row**, a field's wrapper needs `min-width: 0` too, or the input's
+  natural width pushes it past the edge, as the new game form's Opponent field
+  did.
+
+Dropdowns (`select`) are still the browser's own. The iOS app uses the system's
+text fields, which this does not change.
 
 ## The tab bar's selection pill
 
@@ -253,3 +300,7 @@ xcrun simctl io booted screenshot out.png
 
 This is how the buttons above were checked, and it is faster than logging into
 the real app to reach the screen a control lives on.
+
+On the web, run the server against a scratch database (`DB_PATH`) with Vite in
+front of it, and screenshot each screen at phone width with Playwright, once with
+`colorScheme: 'light'` and once with `'dark'`.

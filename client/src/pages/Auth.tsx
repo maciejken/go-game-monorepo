@@ -49,7 +49,7 @@ function Auth() {
           )}
         </p>
         <p className="recovery-code">{recoveryCode}</p>
-        <button type="button" onClick={() => navigate(redirectTo, { replace: true })}>
+        <button type="button" className="btn btn-primary" onClick={() => navigate(redirectTo, { replace: true })}>
           {t('Done')}
         </button>
       </div>
@@ -120,22 +120,22 @@ function Auth() {
           </div>
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={submitting}>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
           {mode === 'login' ? t('Log in') : t('Create account')}
         </button>
       </form>
       <button
         type="button"
-        className="auth-switch"
+        className="btn btn-secondary"
         onClick={() => {
           setMode((m) => (m === 'login' ? 'register' : 'login'));
           setError(null);
         }}
       >
-        {mode === 'login' ? t("Don't have an account? Register") : t('Already have an account? Log in')}
+        {mode === 'login' ? t('Register') : t('Log in')}
       </button>
       {mode === 'login' && (
-        <button type="button" className="auth-switch" onClick={() => setResetting(true)}>
+        <button type="button" className="auth-link" onClick={() => setResetting(true)}>
           {t('Forgot password?')}
         </button>
       )}
@@ -213,11 +213,11 @@ function ResetPasswordForm({
           />
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={submitting}>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
           {t('Reset')}
         </button>
       </form>
-      <button type="button" className="auth-switch" onClick={onCancel}>
+      <button type="button" className="btn btn-ghost" onClick={onCancel}>
         {t('Cancel')}
       </button>
     </div>

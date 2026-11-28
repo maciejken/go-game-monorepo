@@ -58,7 +58,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             <div className="dialog-message">
               <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
                 <path
-                  fill="#d1242f"
+                  fill="var(--igo5-destructive)"
                   d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"
                 />
               </svg>
@@ -66,11 +66,19 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             </div>
             <div className="modal-actions">
               {dialog.variant === 'confirm' && (
-                <button type="button" className="modal-action" onClick={() => close(false)}>
+                <button type="button" className="btn btn-primary" onClick={() => close(false)}>
                   {t('Cancel')}
                 </button>
               )}
-              <button type="button" className="modal-action" autoFocus onClick={() => close(true)}>
+              {/* Everything asked to be confirmed here destroys or cuts off
+                  something, so Cancel is the primary and the action a
+                  destructive ghost; an alert's OK only acknowledges. */}
+              <button
+                type="button"
+                className={`btn ${dialog.variant === 'confirm' ? 'btn-ghost btn-destructive' : 'btn-primary'}`}
+                autoFocus
+                onClick={() => close(true)}
+              >
                 {dialog.confirmLabel}
               </button>
             </div>

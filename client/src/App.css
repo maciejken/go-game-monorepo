@@ -147,6 +147,11 @@
   max-width: 320px;
 }
 
+/* Side by side and equal, so the two choices are the same shape. */
+.dialog-modal .modal-actions .btn {
+  flex: 1;
+}
+
 .dialog-message {
   display: flex;
   align-items: flex-start;
@@ -157,8 +162,13 @@
   flex-shrink: 0;
 }
 
+/* Left-aligned, with the first line level with the 28px icon however tall
+   the line is. The extra 1px centres the capitals on the circle: letters
+   sit high in their line box. */
 .dialog-message p {
   margin: 0;
+  padding-top: calc((28px - 1lh) / 2 + 1px);
+  text-align: left;
 }
 
 .go-footer {
@@ -206,6 +216,31 @@
   padding: 0 20px;
 }
 
+/* Every text field on the site, in the buttons' own box: 12px radius, 1.5px
+   border and about the same height. :where() keeps the specificity at zero,
+   so a field that needs something of its own (the password's room for its
+   eye, the search's width) just says so. 16px, because iOS Safari zooms the
+   page into anything smaller. */
+:where(input[type='text'], input[type='password'], input[type='search'], textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.25;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1.5px solid color-mix(in srgb, var(--text-h) 25%, transparent);
+  border-radius: 12px;
+}
+
+/* The outline colour, not the yellow: a yellow line on white can't be seen. */
+:where(input[type='text'], input[type='password'], input[type='search'], textarea):focus {
+  border-color: var(--igo5-outline);
+  outline: 1.5px solid var(--igo5-outline);
+  outline-offset: 0;
+}
+
 .auth-form {
   display: flex;
   flex-direction: column;
@@ -237,6 +272,7 @@
   gap: 4px;
   font-size: 13px;
   color: var(--text);
+  text-align: left;
 }
 
 /* A radio or tick box belongs beside its text, not under it — which is
@@ -264,14 +300,13 @@
 }
 
 .auth-form textarea {
-  font: inherit;
-  font-size: 15px;
   resize: vertical;
 }
 
 .opponent-field {
   position: relative;
   flex: 1;
+  min-width: 0;
   display: flex;
 }
 
@@ -324,12 +359,12 @@
 
 .password-field input {
   flex: 1;
-  padding-right: 32px;
+  padding-right: 44px;
 }
 
 .password-toggle {
   position: absolute;
-  right: 4px;
+  right: 10px;
   top: 50%;
   transform: translateY(-50%);
   appearance: none;
@@ -343,11 +378,14 @@
   cursor: pointer;
 }
 
-.auth-switch {
+/* "Forgot password?": a link rather than one of the buttons, as it is a
+   plain row in the iOS app. */
+.auth-link {
   appearance: none;
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--igo5-outline);
+  text-decoration: underline;
   font: inherit;
   cursor: pointer;
 }
@@ -381,9 +419,12 @@
   flex-shrink: 0;
 }
 
-.modal-form-row select,
-.modal-form-row input {
+.modal-form-row select {
   font: inherit;
+}
+
+.modal-form-row > input {
+  flex: 1;
 }
 
 /* Board size, handicap, and color: full-width controls stacked under their
@@ -611,7 +652,7 @@
   background: color-mix(in srgb, var(--text-h) 8%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  color: var(--text-h);
+  color: var(--igo5-outline);
 }
 
 .btn-destructive {
@@ -1381,15 +1422,8 @@
 }
 
 .game-search {
-  font: inherit;
-  font-size: 15px;
   width: 100%;
   max-width: 420px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: inherit;
 }
 
 .tag-chips {
@@ -1569,15 +1603,7 @@
 }
 
 .tag-form input {
-  font: inherit;
-  font-size: 15px;
   flex: 1;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: inherit;
 }
 
 /* The favourite toggle in the Title & tags modal sits against the right
