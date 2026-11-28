@@ -66,17 +66,17 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             </div>
             <div className="modal-actions">
               {dialog.variant === 'confirm' && (
-                <button type="button" className="btn btn-primary" onClick={() => close(false)}>
+                <button type="button" className="btn btn-primary" autoFocus onClick={() => close(false)}>
                   {t('Cancel')}
                 </button>
               )}
               {/* Everything asked to be confirmed here destroys or cuts off
-                  something, so Cancel is the primary and the action a
-                  destructive ghost; an alert's OK only acknowledges. */}
+                  something, so Cancel is the primary, with the focus, and the
+                  action a destructive ghost; an alert's OK only acknowledges. */}
               <button
                 type="button"
                 className={`btn ${dialog.variant === 'confirm' ? 'btn-ghost btn-destructive' : 'btn-primary'}`}
-                autoFocus
+                autoFocus={dialog.variant === 'alert'}
                 onClick={() => close(true)}
               >
                 {dialog.confirmLabel}

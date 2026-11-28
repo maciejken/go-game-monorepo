@@ -17,6 +17,7 @@ function Auth() {
   const [resetting, setResetting] = useState(false);
   // Shown once, and only here: the server keeps nothing but its hash.
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
 
@@ -49,7 +50,18 @@ function Auth() {
           )}
         </p>
         <p className="recovery-code">{recoveryCode}</p>
-        <button type="button" className="btn btn-primary" onClick={() => navigate(redirectTo, { replace: true })}>
+        {/* Copy is the primary, so that Enter keeps the code rather than
+            leaving the only screen that shows it. */}
+        <button
+          type="button"
+          className="btn btn-primary"
+          autoFocus
+          // No clipboard outside HTTPS; the code can still be selected.
+          onClick={() => navigator.clipboard?.writeText(recoveryCode).then(() => setCopied(true))}
+        >
+          {copied ? t('Copied') : t('Copy')}
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={() => navigate(redirectTo, { replace: true })}>
           {t('Done')}
         </button>
       </div>

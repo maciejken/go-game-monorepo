@@ -52,8 +52,15 @@ the main action of a form or a sheet, give the label `.frame(maxWidth:
 .infinity)` so it spans; a primary button that wraps only its own word reads as
 a chip dropped into the row.
 
-**Secondary** — the alternative that still deserves an edge: Copy, Share,
-Register, Reopen scoring, Try again. Transparent background, so the page's own
+**The primary is always the default**: where a screen or dialog has one, it is
+what Enter does, even when it is the safe choice (Cancel in a destructive
+confirm) rather than the action that was asked for. On the web that means the
+form's submit button, or `autoFocus` where there is no form. On the recovery
+code screen Copy is the primary and Done the secondary, so that the default
+keeps a code that is shown only once instead of leaving it.
+
+**Secondary** — the alternative that still deserves an edge: Share, Register,
+Reopen scoring, Try again. Transparent background, so the page's own
 colour shows through, with a 1.5pt border and a label in `outline`.
 
 **Ghost** — glass: no colour of its own, just the surface behind it blurred and
@@ -91,7 +98,7 @@ Defined in `ios-app/GoGame/Views/DesignSystem.swift`:
 Button { … } label: { Text("Pass").frame(maxWidth: .infinity) }
     .buttonStyle(.igo5Primary)
 
-Button("Copy") { … }
+Button("Share") { … }
     .buttonStyle(.igo5Secondary)
 
 Button(role: .destructive) { … } label: { Text("Resign") }
@@ -172,7 +179,8 @@ outline colour. There is no role to turn the label red, so add
   equal buttons side by side: Cancel is primary, because backing out is the safe
   choice, and the action is a destructive ghost. Everything the web asks to have
   confirmed destroys or cuts off something; a confirm for a harmless action
-  would need the dialog to learn the difference first. The message is
+  would need the dialog to learn the difference first. Cancel also takes the
+  focus when the dialog opens, so Enter backs out. The message is
   left-aligned, its first line level with the icon.
 
 Not converted yet: the new game, settings, tags and result modals

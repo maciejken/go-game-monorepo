@@ -101,7 +101,7 @@ struct Igo5PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-// The alternative that still deserves an edge: Copy, Share, Register,
+// The alternative that still deserves an edge: Share, Register,
 // Reopen scoring. Outlined, so it never competes with the yellow.
 struct Igo5SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
