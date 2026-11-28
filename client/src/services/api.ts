@@ -490,6 +490,15 @@ export function resignGame(id: string, color: Color): Promise<ResignResponse> {
   }).then((res) => handle<ResignResponse>(res));
 }
 
+// A new game from the first `moveNumber` moves of a finished one.
+export function continueGame(id: string, moveNumber: number): Promise<{ id: string }> {
+  return fetch(`${API_BASE}/games/${id}/continue`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ moveNumber }),
+  }).then((res) => handle<{ id: string }>(res));
+}
+
 export function endGame(id: string): Promise<EndGameResponse> {
   return fetch(`${API_BASE}/games/${id}/end`, { method: 'POST' }).then((res) => handle<EndGameResponse>(res));
 }

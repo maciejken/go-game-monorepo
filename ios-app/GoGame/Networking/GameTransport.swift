@@ -25,6 +25,9 @@ protocol GameTransport {
         sekiPoints: [Point]
     ) async throws -> FinalizeScoringResponse
     func reopenScoring(gameId: String) async throws -> ReopenScoringResponse
+    // A new game from the first `moveNumber` moves of a finished one,
+    // answered with the new game's id.
+    func continueGame(gameId: String, moveNumber: Int) async throws -> String
     func deleteGame(gameId: String) async throws
     func sgf(gameId: String) async throws -> String
     func respondToInvite(gameId: String, accept: Bool) async throws

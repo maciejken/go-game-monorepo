@@ -1729,6 +1729,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.result-continue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.result-continue p {
+  text-align: left;
+}
+
 .result-modal a.btn {
   text-decoration: none;
 }

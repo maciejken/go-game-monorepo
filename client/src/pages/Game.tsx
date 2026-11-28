@@ -7,6 +7,7 @@ import { useGame } from '../hooks/useGame';
 import { useGameHistory } from '../hooks/useGameHistory';
 import {
   addGameTag,
+  continueGame,
   listTagSuggestions,
   deleteGame,
   recomputeAiMove,
@@ -246,7 +247,9 @@ function Game() {
     return <p>{t('Game not found.')}</p>;
   }
 
-  return <GameView gameId={gameId} />;
+  // Keyed by the game, so that going from one board straight to another
+  // (Continue playing) starts afresh.
+  return <GameView key={gameId} gameId={gameId} />;
 }
 
 interface GameViewProps {
@@ -726,6 +729,15 @@ function GameView({ gameId }: GameViewProps) {
     );
   };
 
+  // The move on the board, which is where Continue playing starts from.
+  const continueFrom = finished && isParticipant ? (reviewMoveNumber ?? latestMoveNumber) : null;
+  const handleContinue = (moveNumber: number) => {
+    setResultOpen(false);
+    continueGame(gameId, moveNumber)
+      .then((next) => navigate(`/games/${next.id}`))
+      .catch((err: Error) => alertDialog(err.message));
+  };
+
   // Mirrors the iOS app's result sheet: the kind of game, the result
   // sentence, the two players either side of "vs", the shared setup, when
   // the game started, and the reopen-scoring action — which lives here
@@ -766,6 +778,22 @@ function GameView({ gameId }: GameViewProps) {
               : t('The other player requested to reopen scoring.')}
           </p>
         )}
+        {continueFrom !== null && (
+          <div className="result-continue">
+            <button type="button" className="btn btn-primary" autoFocus onClick={() => handleContinue(continueFrom)}>
+              {t('Continue playing')}
+            </button>
+            <p className="result-detail">
+              {myColor !== 'both' && !isAiOpponent
+                ? t(
+                    'Invites your opponent to a new game from the selected move, with the same settings. This game stays as it is.',
+                  )
+                : t(
+                    'Starts a new game from the selected move, with the same players and settings. This game stays as it is.',
+                  )}
+            </p>
+          </div>
+        )}
         {/* Where someone reviewing a finished game already is, which is
             the same place the chart's links send them back to. */}
         {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
@@ -773,7 +801,13 @@ function GameView({ gameId }: GameViewProps) {
             GNU Go performance
           </Link>
         )}
-        <button type="button" className="btn btn-primary" autoFocus onClick={() => setResultOpen(false)}>
+        {/* The primary only where there is nothing to continue. */}
+        <button
+          type="button"
+          className={`btn ${continueFrom === null ? 'btn-primary' : 'btn-ghost'}`}
+          autoFocus={continueFrom === null}
+          onClick={() => setResultOpen(false)}
+        >
           {t('Close')}
         </button>
       </div>

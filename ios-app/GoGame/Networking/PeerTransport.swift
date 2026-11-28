@@ -153,6 +153,10 @@ struct PeerTransport: GameTransport {
 
     // MARK: - Housekeeping
 
+    func continueGame(gameId: String, moveNumber: Int) async throws -> String {
+        throw GameTransportError.unsupported("A nearby game can't be continued.")
+    }
+
     func sgf(gameId: String) async throws -> String {
         guard case let .sgf(sgf) = try await ask(.sgf(gameId: gameId)) else { throw unexpected }
         return sgf

@@ -160,6 +160,32 @@ struct LocalTransport: GameTransport {
         return ReopenScoringResponse(action: "confirmed", pendingReopenBy: nil, status: GameStatus.scoring.rawValue)
     }
 
+    // MARK: - Continuing
+
+    // Not for a game shared with a nearby device: the other player is tied
+    // to the finished one, and a copy would be theirs in name only.
+    func continueGame(gameId: String, moveNumber: Int) async throws -> String {
+        let record = try store.load(gameId)
+        let flow = GameFlow.replay(record.gameEvents, configuration: record.configuration)
+        guard record.scoredResult != nil || flow.status == .finished else {
+            throw GameTransportError.unsupported("Only a finished game can be continued")
+        }
+        guard record.hostColor == nil else {
+            throw GameTransportError.unsupported("A nearby game can't be continued.")
+        }
+        var next = try store.create(
+            size: record.size,
+            handicap: record.handicap,
+            komi: record.komi,
+            title: record.title,
+            blackName: record.blackName,
+            whiteName: record.whiteName
+        )
+        next.events = GameFlow.continuationEvents(record.gameEvents, upTo: moveNumber).map(StoredGameEvent.init)
+        try store.save(next)
+        return next.id
+    }
+
     // MARK: - Housekeeping
 
     func deleteGame(gameId: String) async throws {

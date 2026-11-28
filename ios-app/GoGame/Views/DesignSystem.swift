@@ -91,6 +91,29 @@ private func igo5Dimming(_ configuration: ButtonStyleConfiguration, isEnabled: B
 
 // The affirmative action on a screen: Log in, Add, Pass, Accept, Done.
 // One per screen, as a rule.
+// The description under a sheet's title, or the note under a button: centred
+// while it fits on one line, leading and as wide as the buttons once it takes
+// two or more. Which of the two it is depends on the language and the text
+// size, so it is measured rather than decided at the call site. The font is
+// the call site's.
+private struct Igo5ExplainerModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        ViewThatFits(in: .horizontal) {
+            content.lineLimit(1)
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
+extension View {
+    func igo5Explainer() -> some View {
+        modifier(Igo5ExplainerModifier())
+    }
+}
+
 struct Igo5PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 

@@ -467,6 +467,68 @@ if let flowData = FileManager.default.contents(atPath: flowPath) {
     print("LocalTransport checked against the same \(flowFixtures.cases.count) cases")
 }
 
+// "Continue playing" on the device: a new game from a chosen move of a
+// finished one. Mirrors scripts/check-server-continue.mjs.
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-continue-\(UUID().uuidString)")
+    let transport = LocalTransport(store: OfflineGameStore(directory: scratch))
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    func refused(_ id: String, _ moveNumber: Int) -> Bool {
+        (try? runBlocking { try await transport.continueGame(gameId: id, moveNumber: moveNumber) }) == nil
+    }
+    func carriedOn(_ id: String, _ moveNumber: Int) throws -> (state: GameState, moves: [HistoryEntry]) {
+        let next = try runBlocking { try await transport.continueGame(gameId: id, moveNumber: moveNumber) }
+        expect(next != id, "continue: no new game was made")
+        return (
+            try runBlocking { try await transport.state(gameId: next) },
+            try runBlocking { try await transport.history(gameId: next) }.moves
+        )
+    }
+
+    let game = try transport.store.create(size: 9, handicap: 0, komi: 5.5, title: "Branch me", blackName: "Ada")
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 2, y: 2, color: .black) }
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 6, y: 6, color: .white) }
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 4, y: 4, color: .black) }
+    expect(refused(game.id, 3), "continue: an unfinished game was continued")
+    _ = try runBlocking { try await transport.resign(gameId: game.id, color: .white) }
+    let original = try runBlocking { try await transport.history(gameId: game.id) }.moves
+
+    let fromEnd = try carriedOn(game.id, 4)
+    expect(fromEnd.state.status == "in_progress", "continue: after dropping the resignation: \(fromEnd.state.status)")
+    expect(fromEnd.state.board == original[3].board, "continue: not the position before the resignation")
+    expect(fromEnd.state.currentColor == .white && fromEnd.moves.count == 4, "continue: turn or moves differ")
+    expect(
+        fromEnd.state.komi == 5.5 && fromEnd.state.title == "Branch me" && fromEnd.state.blackUsername == "Ada",
+        "continue: the settings were not kept"
+    )
+    expect(try runBlocking { try await transport.history(gameId: game.id) }.moves.count == 5, "continue: the original changed")
+    let middle = try carriedOn(game.id, 1)
+    expect(middle.state.board == original[1].board && middle.state.currentColor == .white, "continue: from move 1")
+    let blank = try carriedOn(game.id, 0)
+    expect(blank.moves.count == 1 && blank.state.currentColor == .black, "continue: from the start")
+
+    // Handicap stones are not a move, and the passes that ended play go.
+    let counted = try transport.store.create(size: 9, handicap: 2, komi: 0.5, title: nil)
+    _ = try runBlocking { try await transport.makeMove(gameId: counted.id, x: 4, y: 4, color: .white) }
+    _ = try runBlocking { try await transport.pass(gameId: counted.id, color: .black) }
+    _ = try runBlocking { try await transport.pass(gameId: counted.id, color: .white) }
+    _ = try runBlocking { try await transport.finalizeScoring(gameId: counted.id, deadPoints: [], sekiPoints: []) }
+    let replayable = try carriedOn(counted.id, 3)
+    expect(
+        replayable.state.status == "in_progress" && replayable.state.currentColor == .black && replayable.moves.count == 2,
+        "continue: after the passes: \(replayable.state.status)/\(replayable.moves.count)"
+    )
+    let onePass = try carriedOn(counted.id, 2)
+    expect(onePass.state.currentColor == .white && onePass.moves.count == 3, "continue: after one pass")
+    let placed = try carriedOn(counted.id, 0)
+    expect(placed.moves.count == 1 && placed.state.currentColor == .white, "continue: the handicap stones")
+
+    let nearby = try transport.store.create(size: 9, handicap: 0, komi: 6.5, title: nil, hostColor: .black)
+    _ = try runBlocking { try await transport.resign(gameId: nearby.id, color: .black) }
+    expect(refused(nearby.id, 0), "continue: a nearby game was continued")
+}
+
 // And once more with two devices: the guest's half of the game goes over a
 // link to the host, which referees it with the very same LocalTransport. The
 // link here is a pair of in-memory ends rather than MultipeerConnectivity —

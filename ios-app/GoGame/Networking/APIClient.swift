@@ -562,6 +562,13 @@ enum APIClient {
         return try await post("api/games/\(gameId)/pass", body: Body(color: color))
     }
 
+    static func continueGame(gameId: String, moveNumber: Int) async throws -> String {
+        struct Body: Encodable { let moveNumber: Int }
+        struct CreatedGame: Decodable { let id: String }
+        let created: CreatedGame = try await post("api/games/\(gameId)/continue", body: Body(moveNumber: moveNumber))
+        return created.id
+    }
+
     static func resign(gameId: String, color: StoneColor) async throws -> ResignResponse {
         struct Body: Encodable { let color: StoneColor }
         return try await post("api/games/\(gameId)/resign", body: Body(color: color))

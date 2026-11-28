@@ -579,6 +579,24 @@ function notifyOfInvite(inviterId: string, invitedId: string, gameId: string, ti
   pushToUser(invitedId, `${inviterName} invited you to a game${title ? ` — ${title}` : ''}.`, { gameId });
 }
 
+interface InviteTarget {
+  id: string;
+  accepts_invitations: number;
+  suspended_at: number | null;
+}
+
+// Blocked is folded into the same answer as opted-out and nonexistent,
+// for the same reason they already share one: anything that singled
+// blocking out would tell the blocked person they had been blocked.
+function canInvite(inviterId: string, target: InviteTarget | undefined): target is InviteTarget {
+  return (
+    target !== undefined &&
+    target.accepts_invitations === 1 &&
+    target.suspended_at === null &&
+    !hasBlocked(target.id, inviterId)
+  );
+}
+
 // A game this user starred: their own shortlist, which is also how a game
 // they are only watching gets into their list at all.
 function isStarred(gameId: string, userId: string | null): boolean {
@@ -2841,7 +2859,7 @@ app.post('/api/games', async (req, res) => {
 
     const opponent = db
       .prepare('SELECT id, accepts_invitations, suspended_at FROM users WHERE username = ?')
-      .get(opponentUsername) as { id: string; accepts_invitations: number; suspended_at: number | null } | undefined;
+      .get(opponentUsername) as InviteTarget | undefined;
     // Self-invite gets its own message regardless of the toggle — telling
     // someone their own account "isn't accepting invitations" would just
     // be confusing. A nonexistent username and an existing-but-opted-out
@@ -2851,10 +2869,7 @@ app.post('/api/games', async (req, res) => {
       fail(res, 400, 'Invite a different user, not yourself');
       return;
     }
-    // Blocked is folded into the same answer as opted-out and nonexistent,
-    // for the same reason they already share one: anything that singled
-    // blocking out would tell the blocked person they had been blocked.
-    if (!opponent || opponent.accepts_invitations !== 1 || opponent.suspended_at !== null || hasBlocked(opponent.id, user.id)) {
+    if (!canInvite(user.id, opponent)) {
       fail(res, 400, "Selected player isn't currently accepting invitations");
       return;
     }
@@ -2978,6 +2993,143 @@ app.post('/api/games', async (req, res) => {
 
   // No-op unless the AI was just assigned the color that moves first
   // (always true for AI-as-black; true for AI-as-white in a handicap game).
+  maybeTriggerAiMove(id);
+});
+
+// What a continued game carries over: the events up to the chosen move,
+// without a resignation or the two passes that ended play, since a game
+// that starts out over is no game to continue.
+function continuationEvents<T extends { event_type: string }>(events: T[]): T[] {
+  const kept = [...events];
+  for (;;) {
+    if (kept.at(-1)?.event_type === 'RESIGN') {
+      kept.pop();
+    } else if (kept.at(-1)?.event_type === 'PASS' && kept.at(-2)?.event_type === 'PASS') {
+      kept.splice(-2);
+    } else {
+      return kept;
+    }
+  }
+}
+
+// "Continue playing": a new game branched off a finished one at a chosen
+// move, between the same players under the same settings, with a fresh
+// clock. The finished game stays as it is. Between two players it is an
+// invitation like any other, so nobody finds themselves in a game they did
+// not agree to.
+app.post('/api/games/:id/continue', async (req, res) => {
+  const source = getGameRow(req.params.id);
+  if (!source) {
+    fail(res, 404, 'Game not found');
+    return;
+  }
+
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  if (!isParticipant(source, user.id)) {
+    fail(res, 403, 'Only players in this game can continue it');
+    return;
+  }
+  if (source.status !== 'finished') {
+    fail(res, 400, 'Only a finished game can be continued');
+    return;
+  }
+
+  const moveNumber: unknown = req.body?.moveNumber;
+  const lastMoveNumber = getNextMoveNumber(source.id) - 1;
+  if (typeof moveNumber !== 'number' || !Number.isInteger(moveNumber) || moveNumber < 0 || moveNumber > lastMoveNumber) {
+    fail(res, 400, 'That game has no such move');
+    return;
+  }
+
+  const opponentId = source.black_user_id === user.id ? source.white_user_id : source.black_user_id;
+  let invitedOpponentId: string | null = null;
+
+  if (isAiOpponentGame(source)) {
+    const katago = source.katago_rank !== null;
+    if (!(await (katago ? isKatagoAvailable() : isGnuGoAvailable()))) {
+      fail(res, 400, katago ? 'Games against KataGo are unavailable right now.' : 'Games against GNU Go are unavailable on this server.');
+      return;
+    }
+    if (hasOpenAiGame(getAiUserId(katago ? 'katago' : 'gnugo'))) {
+      fail(
+        res,
+        400,
+        katago
+          ? 'KataGo already has a short game in progress — finish or delete it before starting another.'
+          : 'GNU Go already has a short game in progress — finish or delete it before starting another.',
+      );
+      return;
+    }
+  } else if (opponentId && opponentId !== user.id) {
+    const opponent = db
+      .prepare('SELECT id, accepts_invitations, suspended_at FROM users WHERE id = ?')
+      .get(opponentId) as InviteTarget | undefined;
+    if (!canInvite(user.id, opponent)) {
+      fail(res, 400, "Selected player isn't currently accepting invitations");
+      return;
+    }
+    if (source.time_control === 'standard' && hasOpenStandardGame(opponentId)) {
+      fail(res, 400, '%@ already has a short game in progress', [getUsername(opponentId) ?? '']);
+      return;
+    }
+    invitedOpponentId = opponentId;
+  }
+
+  const id = randomUUID();
+  const now = Date.now();
+  const initialTimeMs = source.main_time_seconds === null ? null : source.main_time_seconds * 1000;
+  const events = continuationEvents(
+    db
+      .prepare(
+        'SELECT move_number, event_type, payload FROM events WHERE game_id = ? AND move_number <= ? ORDER BY move_number ASC',
+      )
+      .all(source.id, moveNumber) as { move_number: number; event_type: string; payload: string }[],
+  );
+
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO games (
+        id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
+        time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
+        black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
+        gnugo_level, katago_rank, komi, invited_user_id, invite_status
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, source.size, source.handicap, source.title, now, now, 'in_progress', source.black_user_id, source.white_user_id,
+      source.time_control, source.main_time_seconds, source.byoyomi_seconds, source.byoyomi_periods,
+      initialTimeMs, initialTimeMs, source.byoyomi_periods, source.byoyomi_periods,
+      invitedOpponentId ? null : now,
+      source.gnugo_level, source.katago_rank, source.komi,
+      invitedOpponentId,
+      invitedOpponentId ? 'pending' : null,
+    );
+
+    const insertEvent = db.prepare(
+      'INSERT INTO events (game_id, move_number, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+    );
+    for (const event of events) {
+      insertEvent.run(id, event.move_number, event.event_type, event.payload, now);
+    }
+    // The stored boards for those moves, however many the source still has:
+    // anything missing is replayed from the log.
+    db.prepare(`
+      INSERT INTO snapshots (game_id, move_number, state, hash, created_at)
+      SELECT ?, move_number, state, hash, ? FROM snapshots WHERE game_id = ? AND move_number <= ?
+    `).run(id, now, source.id, events.at(-1)?.move_number ?? -1);
+  })();
+
+  broadcastGamesListUpdate();
+
+  if (invitedOpponentId) {
+    notifyOfInvite(user.id, invitedOpponentId, id, source.title);
+  }
+
+  res.status(201).json({ id });
+
   maybeTriggerAiMove(id);
 });
 

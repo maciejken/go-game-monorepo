@@ -184,8 +184,11 @@ outline colour. There is no role to turn the label red, so add
   left-aligned, its first line level with the icon.
 
 - **Result modal** (`Game.tsx`): laid out like the iOS result sheet, with
-  Reopen scoring (in all its wordings) secondary, GNU Go performance a ghost,
-  and Close the primary, with the focus.
+  Reopen scoring (in all its wordings) secondary and, under it, Continue
+  playing the primary, with the focus, explained in a caption beneath. GNU Go
+  performance and Close are ghosts. Where there is nothing to continue (a
+  spectator), Close is the primary. The iOS sheet has the same two buttons
+  and no Close.
 
 - **A move awaiting confirmation** (both clients): the turn button shows
   Finalize's tick on the player's stone and plays the move, and a compact ghost
@@ -197,6 +200,64 @@ Not converted yet: the new game, settings and tags modals
 still in the purple `--accent` (sliders, the selected stone's ring, "+ New
 tag"). The `--series-*` palette used by the charts is separate and validated for
 its own purpose; do not reuse the yellow as a chart series colour.
+
+## Sheet anatomy
+
+A sheet that asks something reads top to bottom as **title, description,
+buttons**:
+
+1. **Title** — what is being asked or shown, in a few words: `.headline`,
+   centred.
+2. **Summary or description** — what follows from it: `.subheadline`, regular
+   weight, secondary colour, aligned by its length (below). Close under the
+   title, 8pt, so the two read as one block.
+3. **Buttons** — a column, 16pt below the text, in the variants above.
+
+The title and the description are two strings in the catalogue, not one with
+both sentences:
+
+```swift
+VStack(spacing: 16) {
+    VStack(spacing: 8) {
+        Text("Resign this game?")
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        Text("This cannot be undone.")
+            .font(.subheadline)
+            .igo5Explainer()
+    }
+    Button(role: .destructive) { … } label: { … }
+        .buttonStyle(.igo5Ghost)
+    Button { … } label: { … }
+        .buttonStyle(.igo5Primary)
+}
+.padding()
+```
+
+The delete and resign confirmations are the models.
+
+## Text alignment
+
+Length decides. Text that fits on **one line is centred**; text that takes
+**two lines or more is aligned to the leading edge**, level with the controls
+around it, because a centred paragraph gives the eye a new starting point on
+every line. A short line pushed to the leading edge looks just as wrong, as if
+it had come loose from the title above it. A sheet's title stays centred
+whatever its length.
+
+- **iOS:** `.igo5Explainer()` (in `DesignSystem.swift`) measures which case it
+  is, so the same string can be centred in English and leading in German. Use it
+  for a sheet's description and for the note under a button (the caption under
+  Continue playing).
+- **Web:** there is no equivalent; `#root` centres everything by inheritance,
+  so a paragraph long enough to wrap needs its own `text-align: left`. A dialog
+  message is the exception: it sits beside an icon and is leading at any length.
+
+Not following this yet: on iOS the invitation and the notes shown during scoring
+(centred paragraphs) and the delete account sheet (a leading title); on the web
+the explanations on the forgot password and recovery code screens (centred).
+Fix them when you are next changing them.
 
 ## Text fields (web)
 

@@ -40,6 +40,13 @@ struct GameBoardView: View {
     // on its own is not enough (see loadingView).
     @State private var showSlowLoadHint = false
     @State private var showDeleteConfirmation = false
+    // Resign in the actions sheet only asks for the confirmation, which is
+    // presented once that sheet has gone: one sheet at a time.
+    @State private var isResignRequested = false
+    @State private var showResignConfirmation = false
+    // The same hand-over for Continue playing: the new game is made, and
+    // opened, once the result sheet has gone.
+    @State private var isContinueRequested = false
     // Set once the SGF has been fetched and written to a temp file — its
     // presence both drives the share sheet (.sheet(isPresented:), same
     // pattern as errorMessage below) and holds everything the sheet shares.
@@ -374,11 +381,20 @@ struct GameBoardView: View {
                 ShareSheet(share: gameShare)
             }
         }
-        .sheet(isPresented: $showActionsSheet) {
+        .sheet(isPresented: $showActionsSheet, onDismiss: {
+            if isResignRequested {
+                isResignRequested = false
+                showResignConfirmation = true
+            }
+        }) {
             if let game {
                 actionsSheetContent(game)
                     .fittedSheetHeight()
             }
+        }
+        .sheet(isPresented: $showResignConfirmation) {
+            resignConfirmationSheetContent
+                .fittedSheetHeight()
         }
         .sheet(isPresented: $showSettingsSheet) {
             settingsSheetContent
@@ -404,7 +420,12 @@ struct GameBoardView: View {
                 .presentationDetents([.height(tagsSheetHeight)])
             }
         }
-        .sheet(isPresented: $showResultSheet) {
+        .sheet(isPresented: $showResultSheet, onDismiss: {
+            if isContinueRequested {
+                isContinueRequested = false
+                Task { await continueGame() }
+            }
+        }) {
             if let game {
                 resultSheetContent(game)
                     .fittedSheetHeight()
@@ -854,10 +875,15 @@ struct GameBoardView: View {
 
     private var deleteConfirmationSheetContent: some View {
         VStack(spacing: 16) {
-            Text("Delete this game and all its moves? This cannot be undone.")
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 8) {
+                Text("Delete this game and all its moves?")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("This cannot be undone.")
+                    .font(.subheadline)
+                    .igo5Explainer()
+            }
             Button(role: .destructive) {
                 showDeleteConfirmation = false
                 Task { await deleteGame() }
@@ -868,6 +894,35 @@ struct GameBoardView: View {
             .disabled(isBusy)
             Button {
                 showDeleteConfirmation = false
+            } label: {
+                Text("Cancel").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.igo5Primary)
+        }
+        .padding()
+    }
+
+    private var resignConfirmationSheetContent: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 8) {
+                Text("Resign this game?")
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("This cannot be undone.")
+                    .font(.subheadline)
+                    .igo5Explainer()
+            }
+            Button(role: .destructive) {
+                showResignConfirmation = false
+                Task { await resign() }
+            } label: {
+                Text("Resign").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.igo5Ghost)
+            .disabled(isBusy)
+            Button {
+                showResignConfirmation = false
             } label: {
                 Text("Cancel").frame(maxWidth: .infinity)
             }
@@ -905,8 +960,8 @@ struct GameBoardView: View {
             .buttonStyle(.igo5Primary)
             .disabled(!canAct(game) || isBusy)
             Button(role: .destructive) {
+                isResignRequested = true
                 showActionsSheet = false
-                Task { await resign() }
             } label: {
                 Text("Resign").frame(maxWidth: .infinity)
             }
@@ -1356,8 +1411,38 @@ struct GameBoardView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if canContinue(game) {
+                VStack(spacing: 8) {
+                    Button {
+                        isContinueRequested = true
+                        showResultSheet = false
+                    } label: {
+                        Text("Continue playing").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.igo5Primary)
+                    .disabled(isBusy)
+                    Text(asksOpponent(game)
+                        ? "Invites your opponent to a new game from the selected move, with the same settings. This game stays as it is."
+                        : "Starts a new game from the selected move, with the same players and settings. This game stays as it is.")
+                        .font(.caption)
+                        .igo5Explainer()
+                }
+            }
         }
         .padding()
+    }
+
+    // Offered to a player once the moves to pick from are here — but not
+    // for a game shared with a nearby device, where the other player is
+    // tied to this one.
+    private func canContinue(_ game: GameState) -> Bool {
+        let isNearby = isNearbyGuest || (isOfflineGameId(gameId) && game.myColor != .both)
+        return game.myColor != nil && !isNearby && reviewMoveNumber != nil
+    }
+
+    // Whether the new game is another person's to accept first.
+    private func asksOpponent(_ game: GameState) -> Bool {
+        game.myColor != .both && !game.isAiOpponent
     }
 
     // One player: the colour as a bullet, and beside it a column of text —
@@ -1944,7 +2029,8 @@ struct GameBoardView: View {
     // the field underneath waits its turn.
     private var isSheetOpen: Bool {
         showActionsSheet || showSettingsSheet || showResultSheet || showTagsSheet
-            || showDeleteConfirmation || gameShare != nil || game?.pendingInviteResponse == true
+            || showDeleteConfirmation || showResignConfirmation || gameShare != nil
+            || game?.pendingInviteResponse == true
     }
 
     // One runloop hop after the field appears: setting focus in the same
@@ -2298,6 +2384,19 @@ struct GameBoardView: View {
             _ = try await transport.pass(gameId: gameId, color: game.currentColor)
             notifyNearbyGuest()
             await load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // The new game is opened the way a game link opens one, replacing this
+    // board with its own.
+    private func continueGame() async {
+        guard let reviewMoveNumber, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            deepLinkRouter.targetGameId = try await transport.continueGame(gameId: gameId, moveNumber: reviewMoveNumber)
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -423,11 +423,10 @@ struct GameListView: View {
 
     private func consumeDeepLink() {
         guard let id = deepLinkRouter.targetGameId else { return }
-        // MainTabView switches to Home for a game link, so only that tab's
-        // list ever consumes one — isActiveTab alone would already be
-        // false here, but saying so directly makes it obvious why the
-        // Favourites tab never pushes.
-        guard isHome, isActiveTab else { return }
+        // MainTabView switches to Home for a game link; this waits until it
+        // is the tab on screen. The favourites filter narrows what the list
+        // shows, not which games can be opened.
+        guard isActiveTab else { return }
         guard pendingGameId == nil, !showNewGame else { return }
         guard selectedGameId != id else { return }
         deepLinkRouter.targetGameId = nil

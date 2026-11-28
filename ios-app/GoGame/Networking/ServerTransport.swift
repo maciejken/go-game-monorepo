@@ -27,6 +27,10 @@ struct ServerTransport: GameTransport {
         try await APIClient.resign(gameId: gameId, color: color)
     }
 
+    func continueGame(gameId: String, moveNumber: Int) async throws -> String {
+        try await APIClient.continueGame(gameId: gameId, moveNumber: moveNumber)
+    }
+
     func finalizeScoring(
         gameId: String,
         deadPoints: [Point],

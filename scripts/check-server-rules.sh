@@ -56,6 +56,7 @@ node scripts/check-server-scoring.mjs "http://localhost:$PORT"
 node scripts/check-server-progress.mjs "http://localhost:$PORT"
 node scripts/check-server-reports.mjs "http://localhost:$PORT" "$ADMIN_USERNAME"
 node scripts/check-server-katago.mjs "http://localhost:$PORT" "$KATAGO_URL" "$KATAGO_TOKEN"
+node scripts/check-server-continue.mjs "http://localhost:$PORT" "$KATAGO_URL" "$KATAGO_TOKEN"
 # Starts two servers of its own: the flag is read at startup.
 node scripts/check-server-undo-flag.mjs "$((PORT + 1))" "$((PORT + 2))"
 # Takes the database file too: pruning stored boards is what it checks.
