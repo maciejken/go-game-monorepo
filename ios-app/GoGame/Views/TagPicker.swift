@@ -44,7 +44,10 @@ struct TagPicker: View {
                 newTagField
             }
         }
-        .task { await loadSuggestions() }
+        // Again whenever the chosen tags change: adding one changes the
+        // order of the list, and removing one from its last game takes it
+        // off the list.
+        .task(id: selected) { await loadSuggestions() }
     }
 
     private var suggestionsRow: some View {
@@ -196,7 +199,6 @@ struct TagPicker: View {
         guard await onAdd(tag, isPublic) else { return false }
         draft = ""
         isAddingTag = false
-        await loadSuggestions()
         return true
     }
 

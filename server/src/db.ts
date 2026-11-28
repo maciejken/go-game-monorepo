@@ -123,7 +123,7 @@ db.exec(`
   -- the clients can offer them back sorted by popularity. Separate from
   -- game_tags because it outlives the games themselves: deleting the one
   -- game a tag was used on shouldn't erase the tag from the user's own
-  -- vocabulary. is_public records how they last added it, which is what a
+  -- vocabulary. Taking one's own tag off the last game that has it does. is_public records how they last added it, which is what a
   -- suggestion re-adds it as.
   CREATE TABLE IF NOT EXISTS user_tags (
     user_id TEXT NOT NULL,

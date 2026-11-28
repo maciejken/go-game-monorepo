@@ -1663,6 +1663,8 @@ function TitleTagsEditor({
       .then(({ tags: updated, publicTags: updatedPublic }) => {
         onTagsChange(updated, updatedPublic ?? []);
         setError(null);
+        // The server may have forgotten the tag with its last game.
+        loadSuggestions();
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(false));

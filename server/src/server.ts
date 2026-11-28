@@ -764,6 +764,22 @@ function rememberUserTag(userId: string, tag: string, isPublic: boolean, now: nu
   ).run(userId, tag.toLowerCase(), tag, isPublic ? 1 : 0, now);
 }
 
+// Drops a tag from the user's own vocabulary once none of their games has it:
+// neither as their own, nor shared on a game they play in (a shared tag has
+// no owner, so one on their game may well be theirs).
+function forgetUnusedUserTag(userId: string, tagKey: string): void {
+  db.prepare(
+    `DELETE FROM user_tags
+     WHERE user_id = ? AND tag_key = ?
+       AND NOT EXISTS (
+         SELECT 1 FROM game_tags t JOIN games g ON g.id = t.game_id
+         WHERE t.tag_key = user_tags.tag_key
+           AND (t.user_id = user_tags.user_id
+                OR (t.is_public = 1 AND user_tags.user_id IN (g.black_user_id, g.white_user_id)))
+       )`,
+  ).run(userId, tagKey);
+}
+
 function sanitizeTitle(rawTitle: unknown): string | null {
   if (typeof rawTitle !== 'string') {
     return null;
@@ -3378,11 +3394,22 @@ app.delete('/api/games/:id/tags/:tag', (req, res) => {
   // works regardless of how the caller cased it. A public tag is shared, so
   // either player can take it off the game; a personal one is only ever the
   // owner's to remove, and the other player's copy is untouched either way.
-  db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND (is_public = 1 OR user_id = ?)').run(
-    game.id,
-    req.params.tag.trim().toLowerCase(),
-    user.id,
-  );
+  const tagKey = req.params.tag.trim().toLowerCase();
+  db.transaction(() => {
+    const hadOwn = db
+      .prepare('SELECT 1 FROM game_tags WHERE game_id = ? AND tag_key = ? AND user_id = ?')
+      .get(game.id, tagKey, user.id);
+    db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND (is_public = 1 OR user_id = ?)').run(
+      game.id,
+      tagKey,
+      user.id,
+    );
+    // Only taking off one's own tag can forget it; removing a shared one
+    // leaves everybody's vocabulary as it was.
+    if (hadOwn) {
+      forgetUnusedUserTag(user.id, tagKey);
+    }
+  })();
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
