@@ -183,7 +183,16 @@ outline colour. There is no role to turn the label red, so add
   focus when the dialog opens, so Enter backs out. The message is
   left-aligned, its first line level with the icon.
 
-Not converted yet: the new game, settings, tags and result modals
+- **Result modal** (`Game.tsx`): laid out like the iOS result sheet, with
+  Reopen scoring (in all its wordings) secondary, GNU Go performance a ghost,
+  and Close the primary, with the focus.
+
+- **A move awaiting confirmation** (both clients): the turn button shows
+  Finalize's tick on the player's stone and plays the move, and a compact ghost
+  cancel button sits beside it, spaced like the review arrows around the result:
+  on the right, or on the left by a setting. The turn button stays centred.
+
+Not converted yet: the new game, settings and tags modals
 (`.modal-action`), New game on the home page, the header buttons, and anything
 still in the purple `--accent` (sliders, the selected stone's ring, "+ New
 tag"). The `--series-*` palette used by the charts is separate and validated for

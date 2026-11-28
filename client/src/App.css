@@ -931,6 +931,18 @@
 /* Tapping the turn-marker stone opens a balloon with the turn actions
    (Undo/Pass/Resign) instead of showing them inline — keeps the footer
    compact on narrow/mobile screens. */
+/* The turn button, with the cancel button beside it while a move awaits
+   confirmation, spaced like the result button and its chevrons. */
+.footer-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cancel-slot {
+  width: 32px;
+}
+
 .go-turn-menu {
   position: relative;
 }
@@ -1400,6 +1412,22 @@
   font-size: 22px;
 }
 
+/* The tick on the turn button's stone while it confirms a move. */
+.go-stone-confirm {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.go-stone--black .go-stone-confirm {
+  color: #ffffff;
+}
+
+.go-stone--white .go-stone-confirm {
+  color: #0a0a0a;
+}
+
 .go-stone-level--ten {
   font-family: 'DSEG14-Classic', monospace;
 }
@@ -1619,69 +1647,90 @@
 
 /* The result modal, mirroring the iOS app's result sheet. */
 .result-modal {
-  max-width: min(420px, 90vw);
+  gap: 16px;
+  width: min(340px, 90vw);
+  box-sizing: border-box;
   text-align: center;
+}
+
+.result-modal p {
+  margin: 0;
+}
+
+.result-heading,
+.result-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .result-modal h3 {
   text-align: center;
 }
 
-/* Each player's name-and-details column is centred against the stones'
-   own centre line, so extra detail lines grow either side of the stones
-   rather than pushing them off that axis. */
+/* Each player takes only the width their text needs, so the names sit close
+   with just "vs" between them, all three on the name's line. */
 .result-players {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  gap: 8px;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.result-vs {
+  color: var(--text);
 }
 
 .result-player {
   display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+}
+
+.result-column {
+  display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.result-detail {
-  font-size: 0.85em;
-  color: var(--text);
-}
-
-.result-setup {
-  margin: 0;
-}
-
-/* Sized to fit a three-digit score (e.g. "182.5") without ellipsizing.
-   Empty for a resignation or timeout, which has no score to show. */
+/* The small colour marker, centred on the name's 20px line. */
 .result-stone {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
-  width: 52px;
-  height: 52px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
   border-radius: 50%;
-  border: 1px solid rgba(128, 128, 128, 0.5);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
+  border: 1px solid color-mix(in srgb, var(--text-h) 35%, transparent);
 }
 
 .result-stone--black {
   background: #000;
-  color: #fff;
 }
 
 .result-stone--white {
   background: #fff;
-  color: #000;
-  /* The gap between the two stones is wider than the gap between a stone
-     and its own player's column, so each stone reads as belonging to the
-     name beside it. */
-  margin-left: 12px;
+}
+
+.result-detail {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.result-points {
+  margin-top: 4px;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-modal a.btn {
+  text-decoration: none;
 }
 
 /* Shown above the board when GNU Go timed out on a position, with the

@@ -109,6 +109,7 @@ function sumCaptures(entries: HistoryEntry[], upToMoveNumber: number): Captures 
 const SHOW_COORDS_KEY = 'go-show-coordinates';
 const SHOW_UNDO_KEY = 'go-show-undo';
 const CONFIRM_MOVES_KEY = 'go-confirm-moves';
+const CANCEL_ON_LEFT_KEY = 'go-cancel-button-left';
 
 function pointKey(point: Point): string {
   return `${point.x},${point.y}`;
@@ -225,6 +226,11 @@ function ReviewNavButton({
   );
 }
 
+// A score as the apps write it: whole, or to one decimal.
+function formatScore(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 // A player's name shown in the header/status text, linked to their profile.
 function PlayerLink({ username, userId }: { username: string | null; userId: string | null }) {
   if (!username || !userId) {
@@ -318,6 +324,10 @@ function GameView({ gameId }: GameViewProps) {
   const [showCoords, setShowCoords] = useState(() => localStorage.getItem(SHOW_COORDS_KEY) !== 'false');
   const [showUndo, setShowUndo] = useState(() => localStorage.getItem(SHOW_UNDO_KEY) !== 'false');
   const [confirmMoves, setConfirmMoves] = useState(() => localStorage.getItem(CONFIRM_MOVES_KEY) === 'true');
+  // Which side of the turn button the cancel button sits on while a move
+  // awaits confirmation: where "previous" is in a finished game, rather than
+  // where "next" is.
+  const [cancelOnLeft, setCancelOnLeft] = useState(() => localStorage.getItem(CANCEL_ON_LEFT_KEY) === 'true');
   const [pendingMove, setPendingMove] = useState<Point | null>(null);
   const [invalidMoveError, setInvalidMoveError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -368,6 +378,14 @@ function GameView({ gameId }: GameViewProps) {
       return next;
     });
     setPendingMove(null);
+  };
+
+  const toggleCancelOnLeft = () => {
+    setCancelOnLeft((prev) => {
+      const next = !prev;
+      localStorage.setItem(CANCEL_ON_LEFT_KEY, String(next));
+      return next;
+    });
   };
 
   // React Router sets location.key to 'default' only on the page's very
@@ -439,6 +457,12 @@ function GameView({ gameId }: GameViewProps) {
           <input type="checkbox" checked={confirmMoves} onChange={toggleConfirmMoves} />
           {t('Confirm moves before playing them')}
         </label>
+        {confirmMoves && (
+          <label className="modal-checkbox-row">
+            <input type="checkbox" checked={cancelOnLeft} onChange={toggleCancelOnLeft} />
+            {t('Cancel button on the left')}
+          </label>
+        )}
         <button type="button" className="modal-action" onClick={() => setSettingsOpen(false)}>
           {t('Close')}
         </button>
@@ -662,6 +686,8 @@ function GameView({ gameId }: GameViewProps) {
     komi === 0 ? t('no komi') : t('komi %@', komi),
     timeControl === null ? t('Unlimited') : timeControlLabel(timeControl),
   ].join(' · ');
+  // One quiet line saying who is on the other side, as in the iOS app.
+  const gameKind = isAiOpponent ? t('Game vs computer') : myColor === 'both' ? t('Local game') : t('Remote game');
   const startedLine =
     createdAt === null
       ? null
@@ -673,42 +699,58 @@ function GameView({ gameId }: GameViewProps) {
           }),
         );
 
-  // Mirrors the iOS app's result sheet: the result sentence, each player's
-  // name over their setup details either side of their stone marker (with
-  // the final score inside it, or empty for a resignation/timeout, which
-  // has no score), the shared setup, when the game started, and the
-  // reopen-scoring action — which lives here rather than in the menu, since
-  // it only ever applies to the result this modal is about.
+  // The details are padded to the longer list with empty lines, so that
+  // both players' points land on the same row.
+  const resultDetailLines = Math.max(playerDetails('black').length, playerDetails('white').length);
+  // The colour as a bullet, and beside it a column: the name, the setup
+  // details, then the points, which a resignation or timeout doesn't have.
+  const resultPlayer = (color: Color) => {
+    const details = playerDetails(color);
+    const points = resultBreakdown?.[color];
+    return (
+      <div className="result-player">
+        <span className={`result-stone result-stone--${color}`} role="img" aria-label={colorLabel(color)} />
+        <div className="result-column">
+          <PlayerLink
+            username={color === 'black' ? blackUsername : whiteUsername}
+            userId={color === 'black' ? blackUserId : whiteUserId}
+          />
+          {Array.from({ length: resultDetailLines }, (_, i) => (
+            <span key={i} className="result-detail">
+              {details[i] ?? '\u00a0'}
+            </span>
+          ))}
+          {points !== undefined && <span className="result-points">{formatScore(points)}</span>}
+        </div>
+      </div>
+    );
+  };
+
+  // Mirrors the iOS app's result sheet: the kind of game, the result
+  // sentence, the two players either side of "vs", the shared setup, when
+  // the game started, and the reopen-scoring action — which lives here
+  // rather than in the menu, since it only ever applies to the result this
+  // modal is about.
   const resultModal = resultOpen && (
     <div className="modal-overlay" onClick={() => setResultOpen(false)}>
       <div className="modal result-modal" onClick={(e) => e.stopPropagation()}>
-        <h3>{plainResult}</h3>
-        <div className="result-players">
-          <div className="result-player">
-            <PlayerLink username={blackUsername} userId={blackUserId} />
-            {playerDetails('black').map((detail) => (
-              <span key={detail} className="result-detail">
-                {detail}
-              </span>
-            ))}
-          </div>
-          <span className="result-stone result-stone--black">{resultBreakdown?.black ?? ''}</span>
-          <span className="result-stone result-stone--white">{resultBreakdown?.white ?? ''}</span>
-          <div className="result-player">
-            <PlayerLink username={whiteUsername} userId={whiteUserId} />
-            {playerDetails('white').map((detail) => (
-              <span key={detail} className="result-detail">
-                {detail}
-              </span>
-            ))}
-          </div>
+        <div className="result-heading">
+          <p className="result-detail">{gameKind}</p>
+          <h3>{plainResult}</h3>
         </div>
-        <p className="result-detail result-setup">{resultSetupLine}</p>
-        {startedLine && <p className="result-detail result-setup">{startedLine}</p>}
+        <div className="result-players">
+          {resultPlayer('black')}
+          <span className="result-vs">{t('vs')}</span>
+          {resultPlayer('white')}
+        </div>
+        <div className="result-setup">
+          <p className="result-detail">{resultSetupLine}</p>
+          {startedLine && <p className="result-detail">{startedLine}</p>}
+        </div>
         {finished && endReason === 'scoring' && isParticipant && (
           <button
             type="button"
-            className="modal-action"
+            className="btn btn-secondary"
             onClick={() => {
               setResultOpen(false);
               reopenScoring();
@@ -717,14 +759,21 @@ function GameView({ gameId }: GameViewProps) {
             {describeReopenAction(myColor, pendingReopenBy, isAiOpponent)}
           </button>
         )}
+        {finished && endReason === 'scoring' && isParticipant && pendingReopenBy && myColor !== 'both' && (
+          <p className="result-detail result-pending">
+            {pendingReopenBy === myColor
+              ? t('Waiting for the other player to confirm.')
+              : t('The other player requested to reopen scoring.')}
+          </p>
+        )}
         {/* Where someone reviewing a finished game already is, which is
             the same place the chart's links send them back to. */}
         {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
-          <Link className="modal-action" to={`/games/${gameId}/performance`} onClick={() => setResultOpen(false)}>
+          <Link className="btn btn-ghost" to={`/games/${gameId}/performance`} onClick={() => setResultOpen(false)}>
             GNU Go performance
           </Link>
         )}
-        <button type="button" className="modal-action" onClick={() => setResultOpen(false)}>
+        <button type="button" className="btn btn-primary" autoFocus onClick={() => setResultOpen(false)}>
           {t('Close')}
         </button>
       </div>
@@ -965,6 +1014,27 @@ function GameView({ gameId }: GameViewProps) {
   // against the server (rather than replicated client-side) so checks that
   // need the full position history — superko — are just as reliable as
   // occupied/turn/suicide, instead of only surfacing on the confirm step.
+  // With a move awaiting confirmation the turn button is that confirmation:
+  // a tick, as on Finalize scoring, with a small cancel button beside it.
+  const confirming = confirmMoves && pendingMove !== null && canInteract;
+  const confirmPendingMove = () => {
+    if (!pendingMove) {
+      return;
+    }
+    setPendingMove(null);
+    play(pendingMove.x, pendingMove.y);
+  };
+  const cancelButton = (
+    <button type="button" className="review-nav-button" aria-label={t('Cancel move')} onClick={() => setPendingMove(null)}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+  // As wide as the cancel button, on the other side, so that the turn button
+  // stays in the exact centre.
+  const cancelSlot = <span className="cancel-slot" />;
+
   const handlePointClick = (x: number, y: number) => {
     if (canMarkGroups) {
       toggleMarkedGroup(x, y);
@@ -1301,16 +1371,29 @@ function GameView({ gameId }: GameViewProps) {
             )}
           </span>
           <div className="footer-buttons">
+            {confirming && (cancelOnLeft ? cancelButton : cancelSlot)}
             {status === 'in_progress' && (
               <div className="go-turn-menu" ref={turnMenuRef} style={{ '--cell': '48px' } as React.CSSProperties}>
                 <button
                   type="button"
                   className="go-turn-toggle"
-                  aria-label={t('Game actions')}
+                  aria-label={confirming ? t('Confirm move') : t('Game actions')}
                   disabled={!isParticipant}
-                  onClick={() => setTurnMenuOpen((open) => !open)}
+                  onClick={() => {
+                    if (confirming) {
+                      setTurnMenuOpen(false);
+                      confirmPendingMove();
+                    } else {
+                      setTurnMenuOpen((open) => !open);
+                    }
+                  }}
                 >
                   <span className={`go-stone go-stone--${currentColor}`}>
+                    {confirming && (
+                      <svg className="go-stone-confirm" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                        <path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                      </svg>
+                    )}
                     {isAiOpponent && !isMyTurn && aiCurrentLevel !== null && (
                       <span className={`go-stone-level${aiCurrentLevel === 10 ? ' go-stone-level--ten' : ''}`}>
                         {aiCurrentLevel === 10 ? 'X' : aiCurrentLevel}
@@ -1318,7 +1401,7 @@ function GameView({ gameId }: GameViewProps) {
                     )}
                   </span>
                 </button>
-                {isParticipant && turnMenuOpen && (
+                {isParticipant && turnMenuOpen && !confirming && (
                   <div className="go-turn-balloon">
                     {undoOn && showUndo && (isImmediateUndo || canUndo) && (
                       <button
@@ -1423,6 +1506,7 @@ function GameView({ gameId }: GameViewProps) {
                 />
               </div>
             )}
+            {confirming && (cancelOnLeft ? cancelSlot : cancelButton)}
           </div>
           <span className="capture-label">
             {!isReviewing && whiteClock && (
