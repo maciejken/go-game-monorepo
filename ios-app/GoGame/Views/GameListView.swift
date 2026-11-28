@@ -121,29 +121,28 @@ struct GameListView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 Group {
-                    // Only Home starts games: a tap composes a new one, a
-                    // press-and-hold starts the preset game outright. The
-                    // two live on one button because they are the same
-                    // errand, and Favourites is for finding games again,
-                    // not making them.
-                    if isHome {
-                        // Regular (non-prominent) glass rather than
-                        // .glassProminent — prominent fills the shape with a
-                        // solid tint (accentColor blue by default), which is
-                        // exactly the opaque look being replaced; regular
-                        // glass is the translucent one, adaptive in both
-                        // themes with no color of its own beyond what shows
-                        // through it.
-                        Button {
-                            showNewGame = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.title2.weight(.semibold))
-                                .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
-                        }
-                        .buttonStyle(.igo5GhostCircle)
-                        .shadow(radius: 4, y: 2)
+                    // A tap composes a new game, a press-and-hold starts the
+                    // preset game outright. The two live on one button
+                    // because they are the same errand. It stays while the
+                    // list is filtered to favourites: the filter narrows
+                    // what is shown, not what can be started.
+                    //
+                    // Regular (non-prominent) glass rather than
+                    // .glassProminent — prominent fills the shape with a
+                    // solid tint (accentColor blue by default), which is
+                    // exactly the opaque look being replaced; regular
+                    // glass is the translucent one, adaptive in both
+                    // themes with no color of its own beyond what shows
+                    // through it.
+                    Button {
+                        showNewGame = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title2.weight(.semibold))
+                            .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
                     }
+                    .buttonStyle(.igo5GhostCircle)
+                    .shadow(radius: 4, y: 2)
                 }
                 // On the Group, so it applies to whichever of the two
                 // button bodies is built. simultaneousGesture so the
