@@ -30,22 +30,18 @@ struct RecoveryCodeSheet: View {
                     copied = true
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.igo5Primary)
                 Button {
                     dismiss()
                 } label: {
-                    // Inside the label, like Copy's: on the button itself
-                    // it stretches the frame and leaves the button its
-                    // own small size in the middle of it.
-                    Text("Done").frame(maxWidth: .infinity)
+                    Text("Done")
                 }
                 .buttonStyle(.igo5Secondary)
             }
             Spacer(minLength: 0)
         }
-        .padding()
+        .igo5Sheet()
     }
 }
 

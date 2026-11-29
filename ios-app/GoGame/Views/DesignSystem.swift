@@ -67,16 +67,38 @@ enum Igo5 {
     static let pressedOpacity: Double = 0.75
 }
 
+private struct Igo5ButtonsFillWidthKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var igo5ButtonsFillWidth: Bool {
+        get { self[Igo5ButtonsFillWidthKey.self] }
+        set { self[Igo5ButtonsFillWidthKey.self] = newValue }
+    }
+}
+
+extension View {
+    // A sheet's content: its margin, and the one width every button in it
+    // takes. Left to each button, one that forgot to stretch came out
+    // narrower than its neighbours.
+    func igo5Sheet() -> some View {
+        padding().environment(\.igo5ButtonsFillWidth, true)
+    }
+}
+
 // Shared so the three variants cannot drift apart in anything but their
 // fill and their border.
 private struct Igo5ButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let foreground: Color
+    @Environment(\.igo5ButtonsFillWidth) private var fillsWidth
 
     var body: some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(foreground)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
             .padding(.vertical, Igo5.buttonPaddingVertical)
             .padding(.horizontal, Igo5.buttonPaddingHorizontal)
     }
@@ -89,8 +111,6 @@ private func igo5Dimming(_ configuration: ButtonStyleConfiguration, isEnabled: B
     return configuration.isPressed ? Igo5.pressedOpacity : 1
 }
 
-// The affirmative action on a screen: Log in, Add, Pass, Accept, Done.
-// One per screen, as a rule.
 // The description under a sheet's title, or the note under a button: centred
 // while it fits on one line, leading and as wide as the buttons once it takes
 // two or more. Which of the two it is depends on the language and the text
@@ -114,6 +134,8 @@ extension View {
     }
 }
 
+// The affirmative action on a screen: Log in, Add, Pass, Accept, Done.
+// One per screen, as a rule.
 struct Igo5PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -131,6 +153,7 @@ struct Igo5SecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         Igo5ButtonBody(configuration: configuration, foreground: Igo5.outline)
+            .contentShape(RoundedRectangle(cornerRadius: Igo5.cornerRadius))
             .background(
                 RoundedRectangle(cornerRadius: Igo5.cornerRadius)
                     .stroke(Igo5.outline, lineWidth: Igo5.borderWidth)

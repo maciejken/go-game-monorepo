@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useDialog } from '../hooks/useDialog';
-import { listReports, markReportHandled, suspendUser, unsuspendUser, type Report } from '../services/api';
+import { listReports, markReportHandled, type Report } from '../services/api';
 
 // Deliberately not translated, for the same reason as the performance
 // screen: the server answers 403 to everybody but the one account named
@@ -112,37 +111,8 @@ export function ReportDetails() {
   const { id } = useParams<{ id: string }>();
   const { reports, setReports, error, setError } = useReports();
   const [busy, setBusy] = useState(false);
-  const { confirm: confirmDialog } = useDialog();
 
   const report = reports?.find((each) => each.id === id);
-
-  // Every report about the same person shows the same suspension, so the
-  // change is applied to all of them, not just this one.
-  const setSuspended = async (suspend: boolean) => {
-    if (!report) {
-      return;
-    }
-    if (
-      suspend &&
-      !(await confirmDialog(`Suspend ${report.target}? They are signed out at once and cannot log in.`, 'Suspend'))
-    ) {
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    (suspend ? suspendUser(report.target_id) : unsuspendUser(report.target_id))
-      .then(() =>
-        setReports((current) =>
-          (current ?? []).map((each) =>
-            each.target_id === report.target_id
-              ? { ...each, target_suspended_at: suspend ? Date.now() : null }
-              : each,
-          ),
-        ),
-      )
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setBusy(false));
-  };
 
   const markHandled = () => {
     if (!report) {
@@ -173,22 +143,12 @@ export function ReportDetails() {
             <dt>{'About'}</dt>
             <dd>
               <Link to={`/profile/${report.target_id}`}>{report.target}</Link>
-              {/* Under the name it acts on: suspending is a decision about
-                  this person's account, not about the report. */}
+              {/* Only the state: suspending is done from their profile. */}
               <span className="report-account">
                 {report.target_suspended_at === null
                   ? 'active'
                   : `suspended ${formatWhen(report.target_suspended_at)}`}
               </span>
-              {report.target_is_me ? null : report.target_suspended_at === null ? (
-                <button type="button" onClick={() => setSuspended(true)} disabled={busy}>
-                  {'Suspend account'}
-                </button>
-              ) : (
-                <button type="button" onClick={() => setSuspended(false)} disabled={busy}>
-                  {'Lift suspension'}
-                </button>
-              )}
             </dd>
             <dt>{'Reason'}</dt>
             <dd>{REASONS[report.reason] ?? report.reason}</dd>
@@ -219,11 +179,11 @@ export function ReportDetails() {
           {report.note && <p className="report-note">{report.note}</p>}
 
           {report.handled_at === null && (
-            <p>
-              <button type="button" className="report-done" onClick={markHandled} disabled={busy}>
+            <div className="btn-stack">
+              <button type="button" className="btn btn-primary" autoFocus onClick={markHandled} disabled={busy}>
                 {'Done'}
               </button>
-            </p>
+            </div>
           )}
         </>
       )}

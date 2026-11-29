@@ -822,7 +822,7 @@ struct GameBoardView: View {
             Button {
                 Task { await respondToInvite(accept: true) }
             } label: {
-                Text("Accept").frame(maxWidth: .infinity)
+                Text("Accept")
             }
             .buttonStyle(.igo5Primary)
             .disabled(isBusy)
@@ -831,12 +831,12 @@ struct GameBoardView: View {
             Button {
                 inviteRejected = true
             } label: {
-                Text("Reject").frame(maxWidth: .infinity)
+                Text("Reject")
             }
             .buttonStyle(.igo5Secondary)
             .disabled(isBusy)
         }
-        .padding())
+        .igo5Sheet())
     }
 
     // The second step, after Reject, and where the rejection actually
@@ -853,7 +853,7 @@ struct GameBoardView: View {
             Button {
                 Task { await respondToInvite(accept: false) }
             } label: {
-                Text("Go back").frame(maxWidth: .infinity)
+                Text("Go back")
             }
             .buttonStyle(.igo5Primary)
             .disabled(isBusy)
@@ -861,7 +861,7 @@ struct GameBoardView: View {
                 Button {
                     showReportSheet = true
                 } label: {
-                    Text("Report").frame(maxWidth: .infinity)
+                    Text("Report")
                 }
                 .buttonStyle(.igo5Secondary)
                 .disabled(isBusy)
@@ -870,7 +870,7 @@ struct GameBoardView: View {
                 }
             }
         }
-        .padding()
+        .igo5Sheet()
     }
 
     private var deleteConfirmationSheetContent: some View {
@@ -888,18 +888,18 @@ struct GameBoardView: View {
                 showDeleteConfirmation = false
                 Task { await deleteGame() }
             } label: {
-                Text("Delete").frame(maxWidth: .infinity)
+                Text("Delete")
             }
             .buttonStyle(.igo5Ghost)
             .disabled(isBusy)
             Button {
                 showDeleteConfirmation = false
             } label: {
-                Text("Cancel").frame(maxWidth: .infinity)
+                Text("Cancel")
             }
             .buttonStyle(.igo5Primary)
         }
-        .padding()
+        .igo5Sheet()
     }
 
     private var resignConfirmationSheetContent: some View {
@@ -917,18 +917,18 @@ struct GameBoardView: View {
                 showResignConfirmation = false
                 Task { await resign() }
             } label: {
-                Text("Resign").frame(maxWidth: .infinity)
+                Text("Resign")
             }
             .buttonStyle(.igo5Ghost)
             .disabled(isBusy)
             Button {
                 showResignConfirmation = false
             } label: {
-                Text("Cancel").frame(maxWidth: .infinity)
+                Text("Cancel")
             }
             .buttonStyle(.igo5Primary)
         }
-        .padding()
+        .igo5Sheet()
     }
 
     // Pass/Resign, opened by tapping the turn marker. Gated on "is a
@@ -955,7 +955,7 @@ struct GameBoardView: View {
                 showActionsSheet = false
                 Task { await pass() }
             } label: {
-                Text("Pass").frame(maxWidth: .infinity)
+                Text("Pass")
             }
             .buttonStyle(.igo5Primary)
             .disabled(!canAct(game) || isBusy)
@@ -963,12 +963,12 @@ struct GameBoardView: View {
                 isResignRequested = true
                 showActionsSheet = false
             } label: {
-                Text("Resign").frame(maxWidth: .infinity)
+                Text("Resign")
             }
             .buttonStyle(.igo5Ghost)
             .disabled(game.myColor == nil || isBusy)
         }
-        .padding()
+        .igo5Sheet()
     }
 
     // Which kind of game this is. The board looks the same whoever is on
@@ -1417,7 +1417,7 @@ struct GameBoardView: View {
                         isContinueRequested = true
                         showResultSheet = false
                     } label: {
-                        Text("Continue playing").frame(maxWidth: .infinity)
+                        Text("Continue playing")
                     }
                     .buttonStyle(.igo5Primary)
                     .disabled(isBusy)
@@ -1429,7 +1429,7 @@ struct GameBoardView: View {
                 }
             }
         }
-        .padding()
+        .igo5Sheet()
     }
 
     // Offered to a player once the moves to pick from are here — but not

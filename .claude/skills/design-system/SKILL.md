@@ -48,9 +48,9 @@ Yellow with an ink label, in both themes: tinted glass on iOS 26
 the ghost does, and a flat fill below that. The tint holds the colour in both
 themes — checked, because tinted glass is translucent and could have washed
 out against a dark sheet. One per screen as a rule. Where it is
-the main action of a form or a sheet, give the label `.frame(maxWidth:
-.infinity)` so it spans; a primary button that wraps only its own word reads as
-a chip dropped into the row.
+the main action of a form, give the label `.frame(maxWidth: .infinity)` so it
+spans (a sheet does that for all its buttons, see Sheet anatomy); a primary
+button that wraps only its own word reads as a chip dropped into the row.
 
 **The primary is always the default**: where a screen or dialog has one, it is
 what Enter does, even when it is the safe choice (Cancel in a destructive
@@ -213,6 +213,15 @@ buttons**:
    title, 8pt, so the two read as one block.
 3. **Buttons** — a column, 16pt below the text, in the variants above.
 
+**The sheet decides how wide its buttons are**, not each button: every one
+takes the sheet's width less its margin, whatever its variant or label. Two
+side by side share that width equally. On iOS end the sheet's content with
+`.igo5Sheet()` instead of `.padding()`, and leave `.frame(maxWidth:
+.infinity)` off the labels. On the web the modal is a flex column, which
+stretches its buttons already. Buttons that belong to a field, like Share and
+Add under the new-tag field, are not the sheet's actions and keep their own
+width.
+
 The title and the description are two strings in the catalogue, not one with
 both sentences:
 
@@ -232,10 +241,20 @@ VStack(spacing: 16) {
     Button { … } label: { … }
         .buttonStyle(.igo5Primary)
 }
-.padding()
+.igo5Sheet()
 ```
 
 The delete and resign confirmations are the models.
+
+## Column width
+
+On the web, cards and full-width buttons share one width,
+`--column-width` (320px, in `client/src/index.css`), less on a screen too
+narrow for it. It holds for every card whatever it shows (a game, a report, a
+user) and for what sits in the column with them, like the game search. A card
+is never as wide as its own text: give a list of cards `width: 100%`, since a
+parent that centres its children would shrink it, and cap it or its page with
+the token rather than a number. On iOS a list row spans the list already.
 
 ## Text alignment
 

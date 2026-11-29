@@ -210,8 +210,10 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
+  box-sizing: border-box;
   width: 100%;
-  max-width: 320px;
+  /* The column, plus the padding either side of it. */
+  max-width: calc(var(--column-width) + 40px);
   margin: 48px auto;
   padding: 0 20px;
 }
@@ -250,6 +252,7 @@
 
 .profile-fields {
   width: 100%;
+  text-align: left;
   display: grid;
   grid-template-columns: auto 1fr;
   column-gap: 12px;
@@ -529,7 +532,7 @@
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  max-width: 380px;
+  max-width: var(--column-width);
 }
 
 .game-list li {
@@ -665,7 +668,7 @@
   flex-direction: column;
   gap: 12px;
   width: 100%;
-  max-width: 320px;
+  max-width: var(--column-width);
   margin: 16px auto;
 }
 
@@ -1451,7 +1454,7 @@
 
 .game-search {
   width: 100%;
-  max-width: 420px;
+  max-width: var(--column-width);
 }
 
 .tag-chips {
@@ -1879,9 +1882,11 @@
    way at any width, so a phone needs no horizontal scroll and no separate
    layout to maintain. */
 .admin-page {
-  max-width: 720px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--column-width) + 40px);
   margin: 0 auto;
-  padding: 16px;
+  padding: 16px 20px;
   /* Against the app-wide centring: a card is a block of text to read, and
      centred prose with a ragged left edge is hard work on a phone. */
   text-align: left;
@@ -1895,6 +1900,9 @@
   list-style: none;
   display: flex;
   flex-direction: column;
+  /* Stated, or on a profile, which centres its children, the cards shrink
+     to their text. */
+  width: 100%;
   gap: 8px;
   margin: 16px 0;
   padding: 0;
@@ -1909,6 +1917,8 @@
   border-radius: 8px;
   color: inherit;
   text-decoration: none;
+  /* Its own, so it reads the same on a profile, which centres. */
+  text-align: left;
 }
 
 .admin-card:hover {
@@ -1965,26 +1975,12 @@
   overflow-wrap: anywhere;
 }
 
-/* The state of the account a report is about, and the button that changes
-   it, stacked under that account's name. */
+/* The state of the account a report is about, under that account's name. */
 .report-account {
   display: block;
   margin-top: 2px;
   font-size: 13px;
   color: var(--text);
-}
-
-.report-fields dd button {
-  margin-top: 6px;
-}
-
-/* The one thing to do with a report, as wide as the page's column so it is
-   the easy target, with the way out well clear of it. */
-.report-done {
-  width: 100%;
-  margin-top: 16px;
-  padding: 14px 16px;
-  font-size: 16px;
 }
 
 .admin-back {

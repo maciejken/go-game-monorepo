@@ -250,13 +250,13 @@ struct ProfileView: View {
             Button(role: .destructive) {
                 Task { await deleteAccount() }
             } label: {
-                Text("Delete account").frame(maxWidth: .infinity)
+                Text("Delete account")
             }
             .buttonStyle(.igo5Ghost)
             .disabled(isDeletingAccount || deletePassword.isEmpty)
             Spacer(minLength: 0)
         }
-        .padding()
+        .igo5Sheet()
         .keyboardDoneButton()
     }
 
