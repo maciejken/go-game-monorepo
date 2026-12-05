@@ -84,6 +84,9 @@ struct TagChip: View {
 // Only the two players can edit a title or tags (the server enforces it
 // too); anyone else sees them read-only, since the star is open to
 // everyone and is reached through this same sheet.
+//
+// A game held on this device has a title and nothing else here: tags and
+// favourites are the server's, per account, and there is nothing to ask.
 struct TitleTagsSheetView: View {
     let gameId: String
     let title: String?
@@ -92,6 +95,7 @@ struct TitleTagsSheetView: View {
     let publicTags: [String]
     let starred: Bool
     let canEdit: Bool
+    let isOnDevice: Bool
     let onTitleChange: (String?) -> Void
     let onTagsChange: (GameTags) -> Void
     let onStarredChange: (Bool) -> Void
@@ -118,11 +122,13 @@ struct TitleTagsSheetView: View {
                     .font(.headline)
                 HStack {
                     Spacer()
-                    starButton
+                    if !isOnDevice { starButton }
                 }
             }
             titleRow
-            if tags.isEmpty {
+            if isOnDevice {
+                EmptyView()
+            } else if tags.isEmpty {
                 Text("No tags yet.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -133,7 +139,7 @@ struct TitleTagsSheetView: View {
                     }
                 }
             }
-            if canEdit {
+            if canEdit, !isOnDevice {
                 TagPicker(selected: tags, offersSharing: true, isBusy: isBusy) { tag, isPublic in
                     await add(tag, isPublic: isPublic)
                 }
@@ -254,7 +260,11 @@ struct TitleTagsSheetView: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            try await APIClient.setTitle(gameId: gameId, title: newTitle)
+            if isOnDevice {
+                try OfflineGameStore.shared.setTitle(gameId, to: newTitle)
+            } else {
+                try await APIClient.setTitle(gameId: gameId, title: newTitle)
+            }
             onTitleChange(newTitle.isEmpty ? nil : newTitle)
             errorMessage = nil
             // Back to reading it, which also puts the keyboard away: the

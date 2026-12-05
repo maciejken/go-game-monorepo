@@ -229,6 +229,15 @@ final class OfflineGameStore {
         _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
     }
 
+    // The server's rule for a title (sanitizeTitle): trimmed, a hundred
+    // characters at most, and empty means none.
+    func setTitle(_ id: String, to title: String) throws {
+        var record = try load(id)
+        let trimmed = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
+        record.title = trimmed.isEmpty ? nil : trimmed
+        try save(record)
+    }
+
     func delete(_ id: String) throws {
         try? FileManager.default.removeItem(at: url(for: id))
     }

@@ -868,6 +868,17 @@ do {
     try turn(first.id)
     expect(try events(first.id).count == 1, "computer: it did not open as black")
 
+    // A title on the device: kept the way the server keeps one.
+    let titled = try transport.store.create(size: 9, handicap: 0, komi: nil as Double?, title: nil)
+    try transport.store.setTitle(titled.id, to: "  Morning game \n")
+    expect(try transport.store.load(titled.id).title == "Morning game", "title: not trimmed")
+    expect((try runBlocking { try await transport.state(gameId: titled.id) }).title == "Morning game", "title: the board does not see it")
+    try transport.store.setTitle(titled.id, to: String(repeating: "x", count: 150))
+    expect(try transport.store.load(titled.id).title?.count == 100, "title: not cut at 100 characters")
+    try transport.store.setTitle(titled.id, to: "   ")
+    expect(try transport.store.load(titled.id).title == nil, "title: a blank one was kept")
+    expect((try? transport.store.setTitle("offline-missing", to: "x")) == nil, "title: set on a game that is not there")
+
     // A game with nobody to play it, and one a person plays against another.
     let plain = try transport.store.create(size: 9, handicap: 0, komi: nil as Double?, title: nil)
     let askedBefore = script.asked

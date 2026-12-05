@@ -441,7 +441,10 @@ struct GameBoardView: View {
                     tags: game.tagList,
                     publicTags: game.publicTags ?? [],
                     starred: game.starred ?? false,
-                    canEdit: game.myColor != nil,
+                    // A nearby guest's game is on the host, which is the
+                    // only place its title can be changed.
+                    canEdit: game.myColor != nil && !isNearbyGuest,
+                    isOnDevice: isOfflineGameId(gameId),
                     onTitleChange: { title in self.game?.title = title },
                     onTagsChange: { updated in
                         self.game?.tags = updated.tags
@@ -1802,7 +1805,7 @@ struct GameBoardView: View {
         } else if computerIsSlow {
             HStack(spacing: 10) {
                 ProgressView()
-                Text("Getting the computer ready. The first time takes up to half a minute, then it is quick.")
+                Text("Getting the computer ready. This only takes a moment the first time.")
                     .font(.subheadline)
             }
             .frame(maxWidth: .infinity)

@@ -20569,61 +20569,61 @@
         }
       }
     },
-    "Getting the computer ready. The first time takes up to half a minute, then it is quick." : {
+    "Getting the computer ready. This only takes a moment the first time." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Computer wird vorbereitet. Beim ersten Mal dauert das bis zu einer halben Minute, danach geht es schnell."
+            "value" : "Der Computer wird vorbereitet. Beim ersten Mal dauert das nur einen Moment."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Getting the computer ready. The first time takes up to half a minute, then it is quick."
+            "value" : "Getting the computer ready. This only takes a moment the first time."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Préparation de l’ordinateur. La première fois, cela peut prendre jusqu’à une demi-minute, ensuite c’est rapide."
+            "value" : "Préparation de l’ordinateur. La première fois, cela ne prend qu’un instant."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preparazione del computer. La prima volta può richiedere fino a mezzo minuto, poi è veloce."
+            "value" : "Preparazione del computer. La prima volta ci vuole solo un momento."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンピュータを準備しています。初回は最大30秒ほどかかりますが、次回からは速くなります。"
+            "value" : "コンピュータを準備しています。初回だけ少し時間がかかります。"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Przygotowuję komputer. Za pierwszym razem trwa to do pół minuty, potem jest szybko."
+            "value" : "Przygotowuję komputer. Za pierwszym razem to chwilę potrwa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Компьютер готовится. В первый раз это может занять до 30 секунд, потом всё происходит быстро."
+            "value" : "Компьютер готовится. В первый раз это займёт лишь мгновение."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Комп’ютер готується. Уперше це може тривати до 30 секунд, потім усе швидко."
+            "value" : "Комп’ютер готується. Уперше це триватиме лише мить."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在准备电脑对手。第一次最多需要约 30 秒，之后就很快了。"
+            "value" : "正在准备电脑对手。第一次只需要一小会儿。"
           }
         }
       }
