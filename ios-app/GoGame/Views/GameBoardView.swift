@@ -160,7 +160,7 @@ struct GameBoardView: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            let publishedId = try await APIClient.publishGame(record, tags: game?.tagList ?? [])
+            let publishedId = try await APIClient.publishGame(record, tags: record.tagList)
             var published = record
             published.publishedGameId = publishedId
             try? OfflineGameStore.shared.save(published)

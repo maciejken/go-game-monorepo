@@ -15,6 +15,9 @@ struct TagPicker: View {
     // share with, and its tags are the creator's own.
     var offersSharing = false
     var isBusy = false
+    // For a game, or a preset, kept on this phone: the vocabulary is the
+    // tags on the games here, and there is no server to ask.
+    var isOnDevice = false
     // Returns whether the tag was taken, which is what decides if the
     // field clears itself or stays put with what was typed.
     let onAdd: (String, Bool) async -> Bool
@@ -47,7 +50,7 @@ struct TagPicker: View {
         // Again whenever the chosen tags change: adding one changes the
         // order of the list, and removing one from its last game takes it
         // off the list.
-        .task(id: selected) { await loadSuggestions() }
+        .task(id: SuggestionKey(selected: selected, isOnDevice: isOnDevice)) { await loadSuggestions() }
     }
 
     private var suggestionsRow: some View {
@@ -203,8 +206,17 @@ struct TagPicker: View {
     }
 
     private func loadSuggestions() async {
+        if isOnDevice {
+            suggestions = OfflineGameStore.shared.tagSuggestions()
+            return
+        }
         // A vocabulary that fails to load is a row with only the + on it,
         // not an error worth saying anything about.
         suggestions = (try? await APIClient.tagSuggestions()) ?? suggestions
+    }
+
+    private struct SuggestionKey: Hashable {
+        let selected: [String]
+        let isOnDevice: Bool
     }
 }

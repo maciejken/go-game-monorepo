@@ -100,6 +100,9 @@ struct OfflineGameRecord: Codable {
     // Set for a game against the computer on this device. Absent in every
     // game saved before it existed, which is why it is optional.
     var computer: ComputerSeat?
+    // Short labels the person put on the game, sent up with it when it is
+    // published. Absent in games saved before tags were kept here.
+    var tags: [String]?
     // Only set once scoring has been finalised: a resignation's result is
     // derivable from the log, a counted one is not.
     var scoredResult: String?
@@ -112,6 +115,16 @@ struct OfflineGameRecord: Codable {
 
     var gameEvents: [GameEvent] {
         events.compactMap(\.event)
+    }
+
+    var tagList: [String] { tags ?? [] }
+
+    /// Whether the list's search finds this game: the query is somewhere in
+    /// its title or in a tag, ignoring case. Not the players: there are two,
+    /// the person and the computer or nobody, and no one searches for those.
+    func matches(_ query: String) -> Bool {
+        let fields = [title].compactMap { $0 } + tagList
+        return fields.contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
     // Which side this device plays: one colour once the game is shared with
@@ -131,11 +144,25 @@ struct OfflineGameRecord: Codable {
 
 enum OfflineGameStoreError: LocalizedError {
     case notFound
+    case invalidTag
+    case tooManyTags
 
+    // The same wording the server answers with for the same refusals, so a
+    // tag is turned down in the same words wherever it is added.
     var errorDescription: String? {
         switch self {
         case .notFound:
             return "Game not found"
+        case .invalidTag:
+            return String(
+                format: String(localized: "A tag must be 1-%@ characters of letters, numbers, spaces, - or _"),
+                String(OfflineGameStore.maxTagLength)
+            )
+        case .tooManyTags:
+            return String(
+                format: String(localized: "A game can have at most %@ tags"),
+                String(OfflineGameStore.maxTagsPerGame)
+            )
         }
     }
 }
@@ -182,7 +209,8 @@ final class OfflineGameStore {
         blackName: String? = nil,
         whiteName: String? = nil,
         hostColor: StoneColor? = nil,
-        computer: ComputerSeat? = nil
+        computer: ComputerSeat? = nil,
+        tags: [String] = []
     ) throws -> OfflineGameRecord {
         let configuration = GameConfiguration(size: size, handicap: handicap, komi: komi)
         let now = Int(Date().timeIntervalSince1970 * 1000)
@@ -201,6 +229,7 @@ final class OfflineGameStore {
             whiteName: whiteName,
             hostColor: hostColor,
             computer: computer,
+            tags: tags.isEmpty ? nil : tags,
             scoredResult: nil,
             scoredBlack: nil,
             scoredWhite: nil
@@ -229,7 +258,8 @@ final class OfflineGameStore {
                 title: title,
                 blackName: mine == .black ? myName : computerName,
                 whiteName: mine == .white ? myName : computerName,
-                computer: ComputerSeat(rank: rank, colour: mine == .black ? .white : .black)
+                computer: ComputerSeat(rank: rank, colour: mine == .black ? .white : .black),
+                tags: preset.tags
             )
         case "nearby":
             let hostColor: StoneColor = preset.color == "white" ? .white : .black
@@ -240,7 +270,8 @@ final class OfflineGameStore {
                 title: title,
                 blackName: hostColor == .black ? myName : nil,
                 whiteName: hostColor == .white ? myName : nil,
-                hostColor: hostColor
+                hostColor: hostColor,
+                tags: preset.tags
             )
         default:
             // One device, both colours.
@@ -250,7 +281,8 @@ final class OfflineGameStore {
                 komi: preset.komi,
                 title: title,
                 blackName: myName,
-                whiteName: myName
+                whiteName: myName,
+                tags: preset.tags
             )
         }
     }
@@ -282,6 +314,61 @@ final class OfflineGameStore {
         let trimmed = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         record.title = trimmed.isEmpty ? nil : trimmed
         try save(record)
+    }
+
+    // The server's rules for a tag (sanitizeTag, MAX_TAG_LENGTH,
+    // MAX_TAGS_PER_GAME): runs of whitespace collapse to one space, 1 to 16
+    // characters, starting with a letter or number and then letters,
+    // numbers, spaces, - or _; at most 12 to a game, and a tag is the same
+    // tag whatever its case.
+    static let maxTagLength = 16
+    static let maxTagsPerGame = 12
+
+    static func cleanTag(_ raw: String) -> String? {
+        let words = raw.split(whereSeparator: { $0.isWhitespace })
+        let tag = words.joined(separator: " ")
+        guard !tag.isEmpty, tag.count <= maxTagLength,
+              tag.range(of: #"^[\p{L}\p{N}][\p{L}\p{N} _-]*$"#, options: .regularExpression) != nil
+        else { return nil }
+        return tag
+    }
+
+    /// Adds a tag and answers with all the game's tags. Adding one it
+    /// already has is not an error.
+    @discardableResult
+    func addTag(_ id: String, _ raw: String) throws -> [String] {
+        var record = try load(id)
+        guard let tag = Self.cleanTag(raw) else { throw OfflineGameStoreError.invalidTag }
+        var tags = record.tagList
+        if !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+            guard tags.count < Self.maxTagsPerGame else { throw OfflineGameStoreError.tooManyTags }
+            tags.append(tag)
+        }
+        record.tags = tags
+        try save(record)
+        return tags
+    }
+
+    @discardableResult
+    func removeTag(_ id: String, _ tag: String) throws -> [String] {
+        var record = try load(id)
+        let tags = record.tagList.filter { $0.caseInsensitiveCompare(tag) != .orderedSame }
+        record.tags = tags.isEmpty ? nil : tags
+        try save(record)
+        return tags
+    }
+
+    /// The tags on the games kept here, most used first: what the picker
+    /// offers when there is no account to ask.
+    func tagSuggestions() -> [TagSuggestion] {
+        var counts: [String: (tag: String, count: Int)] = [:]
+        for tag in all().flatMap(\.tagList) {
+            let key = tag.lowercased()
+            counts[key] = (counts[key]?.tag ?? tag, (counts[key]?.count ?? 0) + 1)
+        }
+        return counts.values
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag.localizedCaseInsensitiveCompare($1.tag) == .orderedAscending }
+            .map { TagSuggestion(tag: $0.tag, isPublic: false, count: $0.count) }
     }
 
     func delete(_ id: String) throws {
@@ -375,7 +462,7 @@ extension OfflineGameRecord {
             katagoRank: computer?.rank,
             timeControl: nil,
             starred: false,
-            tags: []
+            tags: tagList
         )
     }
 }

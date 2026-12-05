@@ -612,6 +612,65 @@ do {
     expect(nearby.handicap == 2 && nearby.computer == nil, "preset nearby: handicap or computer")
 }
 
+// Tags kept on the device: the server's rules, the record, the summary, the
+// state, the publish body and the picker's vocabulary.
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-tags-\(UUID().uuidString)")
+    let store = OfflineGameStore(directory: scratch)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    expect(OfflineGameStore.cleanTag("  two   words ") == "two words", "tag: whitespace collapses")
+    expect(OfflineGameStore.cleanTag("kyu_5-open") == "kyu_5-open", "tag: allowed punctuation")
+    expect(OfflineGameStore.cleanTag("zażółć") == "zażółć", "tag: letters of any script")
+    expect(OfflineGameStore.cleanTag("") == nil && OfflineGameStore.cleanTag("   ") == nil, "tag: empty")
+    expect(OfflineGameStore.cleanTag("-start") == nil && OfflineGameStore.cleanTag("_start") == nil, "tag: must start with a letter or number")
+    expect(OfflineGameStore.cleanTag("no!") == nil && OfflineGameStore.cleanTag("a/b") == nil, "tag: other punctuation")
+    expect(OfflineGameStore.cleanTag(String(repeating: "a", count: 16)) != nil, "tag: sixteen characters")
+    expect(OfflineGameStore.cleanTag(String(repeating: "a", count: 17)) == nil, "tag: seventeen characters")
+
+    let game = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil, blackName: "Ada")
+    expect(game.tagList.isEmpty && game.summary.tagList.isEmpty, "tags: a new game has none")
+    expect(try store.addTag(game.id, " Club  night ") == ["Club night"], "tags: add")
+    expect(try store.addTag(game.id, "club NIGHT") == ["Club night"], "tags: same tag in another case")
+    expect(try store.addTag(game.id, "blitz") == ["Club night", "blitz"], "tags: order kept")
+    expect((try? store.addTag(game.id, "bad!")) == nil, "tags: an invalid tag was added")
+    expect(try store.load(game.id).tagList == ["Club night", "blitz"], "tags: not kept")
+    expect(try store.load(game.id).summary.tagList == ["Club night", "blitz"], "tags: not in the summary")
+    let tagged = try runBlocking { try await LocalTransport(store: store).state(gameId: game.id) }
+    expect(tagged.tagList == ["Club night", "blitz"], "tags: not in the game state")
+    expect(try store.removeTag(game.id, "CLUB night") == ["blitz"], "tags: remove ignores case")
+    let afterLast = try store.removeTag(game.id, "blitz")
+    let storedAfterLast = try store.load(game.id)
+    expect(afterLast.isEmpty && storedAfterLast.tags == nil, "tags: last one removed")
+
+    for n in 1...12 { _ = try store.addTag(game.id, "tag\(n)") }
+    expect((try? store.addTag(game.id, "one more")) == nil, "tags: a thirteenth was added")
+    expect(try store.addTag(game.id, "TAG3").count == 12, "tags: an existing tag at the cap is fine")
+
+    // They go up with the game.
+    let body = try store.load(game.id).publishedBody(tags: try store.load(game.id).tagList)
+    expect(body.tags.count == 12 && body.tags.first == "tag1", "tags: not in the publish body")
+
+    // A preset's tags are on the game made from it, and the picker offers
+    // what the games here already carry, most used first.
+    var preset = QuickGamePreset.fallback
+    preset.mode = "offline"
+    preset.tags = ["blitz", "club"]
+    let fromPreset = try store.create(from: preset, myName: "Ada")
+    expect(fromPreset.tagList == ["blitz", "club"], "tags: not carried from the preset")
+    let vocabulary = store.tagSuggestions()
+    expect(vocabulary.count == 14, "tags: vocabulary has \(vocabulary.count)")
+    expect(vocabulary.prefix(2).map(\.tag) == ["blitz", "club"] || vocabulary.first?.count == 2, "tags: most used first")
+    expect(vocabulary.allSatisfy { !$0.isPublic }, "tags: device tags are not shared")
+
+    // The list's search finds a game by title or tag.
+    var searchable = try store.create(size: 9, handicap: 0, komi: 6.5, title: "Sunday Ladder", blackName: "Ada", whiteName: "KataGo 5k")
+    searchable.tags = ["blitz", "Club night"]
+    expect(searchable.matches("ladder") && searchable.matches("SUNDAY"), "search: title")
+    expect(!searchable.matches("ada") && !searchable.matches("katago"), "search: players are not searched here")
+    expect(searchable.matches("club") && searchable.matches("NIGHT") && searchable.matches("bl"), "search: tag")
+    expect(!searchable.matches("chess"), "search: nothing else")
+}
 
 // And once more with two devices: the guest's half of the game goes over a
 // link to the host, which referees it with the very same LocalTransport. The

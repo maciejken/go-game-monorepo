@@ -38,6 +38,11 @@ struct GameListView: View {
     // keystroke, and a 1-2 character query cleanly means "no filter"
     // rather than a request the server would ignore anyway.
     @State private var appliedSearch = ""
+    // What the games on this device are filtered by: applied at once, with
+    // no debounce, since it costs nothing to look through them (the server's
+    // delay is for the server). With nobody signed in there is no minimum
+    // length either.
+    @State private var deviceSearch = ""
     @State private var isStartingQuickGame = false
 
     private var isHome: Bool { scope == "mine" }
@@ -162,7 +167,16 @@ struct GameListView: View {
             // scope changes, so a plain .task beside it would just fetch
             // the same list twice every time this view appeared.
             .task(id: scope) { await loadGames() }
-            .searchable(text: $searchText, prompt: "Search titles, players, tags")
+            // Players are only searched on the server: a game kept on this
+            // device has just the person and the computer. So the hint says
+            // so wherever only those are listed: with nobody signed in, or
+            // with the server out of reach.
+            .searchable(
+                text: $searchText,
+                prompt: session.currentUser == nil || session.isOffline
+                    ? LocalizedStringKey("Search titles, tags")
+                    : LocalizedStringKey("Search titles, players, tags")
+            )
             // The field scrolls with the list rather than collapsing into a
             // toolbar magnifying glass. It was the glass until
             // .searchToolbarBehavior(.minimize) turned out to need three
@@ -176,6 +190,14 @@ struct GameListView: View {
             // survives the sleep to actually apply the query.
             .task(id: searchText) {
                 let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Signed in, the server's own floor applies to the whole
+                // list so a short query doesn't filter only half of it;
+                // with nobody signed in these are the whole list.
+                let local = session.currentUser == nil || query.count >= Self.minSearchLength ? query : ""
+                if local != deviceSearch {
+                    deviceSearch = local
+                    games = merged(serverGames: games.filter { !isOfflineGameId($0.id) })
+                }
                 let next = query.count >= Self.minSearchLength ? query : ""
                 guard next != appliedSearch else { return }
                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -367,11 +389,8 @@ struct GameListView: View {
             // copy is what's left when the server can't be reached, so it
             // is hidden rather than dropped.
             .filter { session.isOffline || session.currentUser == nil || $0.publishedGameId == nil }
+            .filter { deviceSearch.isEmpty || $0.matches(deviceSearch) }
             .map(\.summary)
-            .filter { summary in
-            guard !appliedSearch.isEmpty else { return true }
-            return (summary.title ?? "").localizedCaseInsensitiveContains(appliedSearch)
-        }
         return (offline + serverGames).sorted { $0.updatedAt > $1.updatedAt }
     }
 

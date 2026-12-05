@@ -268,6 +268,7 @@
   "Saves these settings as your quick game preset when the game starts, and shakes start one like it.": "対局開始時にこの設定をクイック対局として保存し、シェイクで同じ設定の対局を始めます。",
   "Scatter": "ばらつき",
   "Search games": "対局を検索",
+  "Search titles, tags": "対局名・タグを検索",
   "Search titles, players, tags": "対局名・棋士・タグを検索",
   "Seki": "セキ",
   "Selected player isn't currently accepting invitations": "選んだ相手は現在、対局の申し込みを受け付けていません",

@@ -85,8 +85,10 @@ struct TagChip: View {
 // too); anyone else sees them read-only, since the star is open to
 // everyone and is reached through this same sheet.
 //
-// A game held on this device has a title and nothing else here: tags and
-// favourites are the server's, per account, and there is nothing to ask.
+// A game held on this device has a title and tags, kept on the device and
+// sent up with it if it is published. It has no star and nothing to share:
+// favourites are the server's, per account, and the other player's name is
+// the only other name on it.
 struct TitleTagsSheetView: View {
     let gameId: String
     let title: String?
@@ -126,9 +128,7 @@ struct TitleTagsSheetView: View {
                 }
             }
             titleRow
-            if isOnDevice {
-                EmptyView()
-            } else if tags.isEmpty {
+            if tags.isEmpty {
                 Text("No tags yet.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -139,8 +139,8 @@ struct TitleTagsSheetView: View {
                     }
                 }
             }
-            if canEdit, !isOnDevice {
-                TagPicker(selected: tags, offersSharing: true, isBusy: isBusy) { tag, isPublic in
+            if canEdit {
+                TagPicker(selected: tags, offersSharing: !isOnDevice, isBusy: isBusy, isOnDevice: isOnDevice) { tag, isPublic in
                     await add(tag, isPublic: isPublic)
                 }
             }
@@ -294,7 +294,11 @@ struct TitleTagsSheetView: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            onTagsChange(try await APIClient.addTag(gameId: gameId, tag: tag, isPublic: isPublic))
+            if isOnDevice {
+                onTagsChange(GameTags(tags: try OfflineGameStore.shared.addTag(gameId, tag), publicTags: []))
+            } else {
+                onTagsChange(try await APIClient.addTag(gameId: gameId, tag: tag, isPublic: isPublic))
+            }
             errorMessage = nil
             return true
         } catch {
@@ -308,7 +312,11 @@ struct TitleTagsSheetView: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            onTagsChange(try await APIClient.removeTag(gameId: gameId, tag: tag))
+            if isOnDevice {
+                onTagsChange(GameTags(tags: try OfflineGameStore.shared.removeTag(gameId, tag), publicTags: []))
+            } else {
+                onTagsChange(try await APIClient.removeTag(gameId: gameId, tag: tag))
+            }
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription

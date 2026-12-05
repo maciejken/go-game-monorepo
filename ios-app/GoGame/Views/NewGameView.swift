@@ -129,7 +129,7 @@ struct NewGameView: View {
                         // The same picker the game's own Title & tags sheet
                         // uses. Without Share: the game doesn't exist yet, and
                         // its tags are the creator's own until it does.
-                        TagPicker(selected: tags) { tag, _ in addTag(tag) }
+                        TagPicker(selected: tags, isOnDevice: QuickGamePreset.deviceModes.contains(mode)) { tag, _ in addTag(tag) }
                             // Without this the row separator is inset to
                             // wherever SwiftUI thinks the row's content starts,
                             // which leaves a stub of a line rather than a
@@ -509,7 +509,11 @@ struct NewGameView: View {
     // Kept here rather than sent anywhere: the game is created with these
     // in one request, so until then they are just a list.
     private func addTag(_ raw: String) -> Bool {
-        let tag = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A game kept on this phone has nobody to refuse a tag later, so
+        // the server's rules are applied here.
+        let tag = QuickGamePreset.deviceModes.contains(mode)
+            ? (OfflineGameStore.cleanTag(raw) ?? "")
+            : raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tag.isEmpty, tags.count < 12 else { return false }
         guard !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) else { return true }
         tags.append(tag)

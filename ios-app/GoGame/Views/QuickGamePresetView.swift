@@ -47,7 +47,7 @@ struct QuickGamePresetView: View {
                 // The same picker the new-game form and a game's own
                 // Title & tags sheet use. Without Share: these tags are
                 // stamped on games that don't exist yet.
-                TagPicker(selected: preset.tags) { tag, _ in addTag(tag) }
+                TagPicker(selected: preset.tags, isOnDevice: !isSignedIn) { tag, _ in addTag(tag) }
                     // Without this the row separator is inset to wherever
                     // SwiftUI thinks the row's content starts, which
                     // leaves a stub of a line rather than a full-width
@@ -267,9 +267,12 @@ struct QuickGamePresetView: View {
     // charset, length, cap, case-insensitive dedupe — and answers with
     // what it stored, so a rejected tag simply doesn't come back.
     private func addTag(_ raw: String) -> Bool {
-        let tag = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !tag.isEmpty else { return false }
+        // On the phone nothing answers for the rules, so they are applied
+        // here; the server's own are applied by the server.
+        guard let tag = isSignedIn ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : OfflineGameStore.cleanTag(raw),
+              !tag.isEmpty else { return false }
         guard !preset.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) else { return true }
+        guard preset.tags.count < OfflineGameStore.maxTagsPerGame || isSignedIn else { return false }
         preset.tags.append(tag)
         save()
         return true

@@ -319,7 +319,7 @@ struct LocalTransport: GameTransport {
             katagoRank: record.computer?.rank,
             komi: record.komi,
             createdAt: record.createdAt,
-            tags: [],
+            tags: record.tagList,
             starred: false,
             // Offline games are untimed for now: a clock the device runs
             // alone has nobody to keep it honest, and nothing here needs one
