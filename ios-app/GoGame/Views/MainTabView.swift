@@ -13,6 +13,7 @@ private enum AppTab: Hashable {
 struct MainTabView: View {
     @Environment(SessionStore.self) private var session
     @Environment(DeepLinkRouter.self) private var deepLinkRouter
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .home
     // A /profile/<id> universal link can point at someone else's profile,
     // not just the signed-in user's own — pushed on top of the Account
@@ -90,6 +91,21 @@ struct MainTabView: View {
         // this cannot be done with .tint() or the appearance proxy.
         .task { TabSelectionTint.repaint() }
         .onChange(of: selectedTab) { _, _ in TabSelectionTint.repaint() }
+        // Finished games played on this phone go up to the account by
+        // themselves: when the app opens, when it comes back, when someone
+        // signs in, and a minute after a game is seen to finish (the
+        // minute is the publisher's own grace — see GamePublisher).
+        .task { publishDueGames() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { publishDueGames() }
+        }
+        .onChange(of: session.currentUser?.id) { _, _ in publishDueGames() }
+        .onReceive(NotificationCenter.default.publisher(for: .offlineGameFinished)) { _ in
+            Task {
+                try? await Task.sleep(nanoseconds: 65_000_000_000)
+                publishDueGames()
+            }
+        }
         .task { consumeProfileDeepLink() }
         .onChange(of: deepLinkRouter.targetProfileId) { _, _ in consumeProfileDeepLink() }
         // GameListView (the Home tab) does the actual push onto its own
@@ -133,6 +149,12 @@ struct MainTabView: View {
         } catch {
             quickGameError = error.localizedDescription
         }
+    }
+
+    private func publishDueGames() {
+        guard session.currentUser != nil, !session.isOffline else { return }
+        let takesComputer = session.features.importOpponent == true
+        Task { await GamePublisher.shared.publishDueGames(serverTakesComputer: takesComputer) }
     }
 
     private func consumeProfileDeepLink() {

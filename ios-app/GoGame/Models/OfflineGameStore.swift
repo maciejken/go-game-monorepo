@@ -119,6 +119,25 @@ struct OfflineGameRecord: Codable {
 
     var tagList: [String] { tags ?? [] }
 
+    var isFinished: Bool {
+        scoredResult != nil || GameFlow.replay(gameEvents, configuration: configuration).status == .finished
+    }
+
+    /// Whether the app sends this game up by itself. A game of one person's
+    /// own (a nearby one has somebody else on the other side, and publishing
+    /// would put both seats on this phone's owner), played out, not sent
+    /// already, finished after the setting began to apply (older games are
+    /// left for the Publish menu item rather than all going up at once), and
+    /// at rest for `grace` milliseconds, so that scoring reopened a moment
+    /// after finishing doesn't leave a result on the server that no longer
+    /// stands. A game against the computer waits for a server that knows
+    /// the opponent.
+    func isDueForAutoPublish(since: Int, now: Int, grace: Int, serverTakesComputer: Bool) -> Bool {
+        guard publishedGameId == nil, hostColor == nil, isFinished else { return false }
+        guard updatedAt >= since, now - updatedAt >= grace else { return false }
+        return computer == nil || serverTakesComputer
+    }
+
     /// Whether the list's search finds this game: the query is somewhere in
     /// its title or in a tag, ignoring case. Not the players: there are two,
     /// the person and the computer or nobody, and no one searches for those.

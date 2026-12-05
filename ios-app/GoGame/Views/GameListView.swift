@@ -212,6 +212,11 @@ struct GameListView: View {
             // point is exactly when a link received earlier needs picking
             // up. .onChange below covers a link arriving after that.
             .task { consumeDeepLink() }
+            // Games the app has just sent up leave this list as device
+            // games and arrive in it as the server's.
+            .onReceive(NotificationCenter.default.publisher(for: .gamesPublished)) { _ in
+                Task { await loadGames() }
+            }
             .onChange(of: deepLinkRouter.targetGameId) { _, _ in consumeDeepLink() }
             // Both home-screen quick actions land here, because both of
             // them end on this tab anyway — one opens the form, the other

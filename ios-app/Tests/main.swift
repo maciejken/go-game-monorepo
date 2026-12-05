@@ -672,6 +672,42 @@ do {
     expect(!searchable.matches("chess"), "search: nothing else")
 }
 
+// Which games the app sends up by itself.
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-auto-\(UUID().uuidString)")
+    let store = OfflineGameStore(directory: scratch)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    let grace = 60_000
+    var record = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil, blackName: "Ada")
+    let finishedAt = record.updatedAt
+    let later = finishedAt + 5 * grace
+    expect(!record.isFinished, "auto publish: a new game is not finished")
+    expect(!record.isDueForAutoPublish(since: 0, now: later, grace: grace, serverTakesComputer: true), "auto publish: an unfinished game")
+
+    record.events += [.pass(color: .black), .pass(color: .white)].map(StoredGameEvent.init)
+    record.scoredResult = "W+6.5"
+    record.scoredBlack = 0
+    record.scoredWhite = 6.5
+    expect(record.isFinished, "auto publish: a scored game is finished")
+    expect(record.isDueForAutoPublish(since: 0, now: later, grace: grace, serverTakesComputer: false), "auto publish: a finished game")
+    expect(!record.isDueForAutoPublish(since: 0, now: finishedAt + 1_000, grace: grace, serverTakesComputer: true), "auto publish: not before the grace")
+    expect(!record.isDueForAutoPublish(since: finishedAt + 1, now: later, grace: grace, serverTakesComputer: true), "auto publish: older than the setting")
+    var sent = record
+    sent.publishedGameId = "abc"
+    expect(!sent.isDueForAutoPublish(since: 0, now: later, grace: grace, serverTakesComputer: true), "auto publish: already sent")
+    var nearby = record
+    nearby.hostColor = .black
+    expect(!nearby.isDueForAutoPublish(since: 0, now: later, grace: grace, serverTakesComputer: true), "auto publish: a nearby game")
+    var vsComputer = record
+    vsComputer.computer = ComputerSeat(rank: "5k", colour: .white)
+    expect(!vsComputer.isDueForAutoPublish(since: 0, now: later, grace: grace, serverTakesComputer: false), "auto publish: a computer game to a server that does not know it")
+    expect(vsComputer.isDueForAutoPublish(since: 0, now: later, grace: grace, serverTakesComputer: true), "auto publish: a computer game to one that does")
+    var resigned = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil)
+    resigned.events += [.resign(color: .white)].map(StoredGameEvent.init)
+    expect(resigned.isFinished, "auto publish: a resigned game is finished")
+}
+
 // And once more with two devices: the guest's half of the game goes over a
 // link to the host, which referees it with the very same LocalTransport. The
 // link here is a pair of in-memory ends rather than MultipeerConnectivity —

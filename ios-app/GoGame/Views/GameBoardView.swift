@@ -263,6 +263,13 @@ struct GameBoardView: View {
         // .inactive for things like a Control Centre pull-down or the app
         // switcher, and reconnecting for those would just mean extra
         // refetches for a connection that was never actually interrupted.
+        // A game kept on this phone that has just been played out is due to
+        // go up to the account (see GamePublisher).
+        .onChange(of: game?.status) { _, status in
+            if status == "finished", isOfflineGameId(gameId) {
+                NotificationCenter.default.post(name: .offlineGameFinished, object: nil)
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:

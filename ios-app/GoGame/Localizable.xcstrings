@@ -16734,6 +16734,65 @@
         }
       }
     },
+    "Sends finished games played on this phone to your account, so they show up on your other devices. Turn off to publish them yourself, one by one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendet beendete Partien von diesem Telefon an das Konto, damit sie auf anderen Geräten erscheinen. Ausschalten, um sie einzeln selbst zu veröffentlichen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends finished games played on this phone to your account, so they show up on your other devices. Turn off to publish them yourself, one by one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoie les parties terminées jouées sur ce téléphone vers le compte, pour les retrouver sur les autres appareils. Désactivez pour les publier vous-même, une par une."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia all’account le partite concluse giocate su questo telefono, così compaiono sugli altri dispositivi. Disattiva per pubblicarle tu stesso, una alla volta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このスマートフォンで終了した対局をアカウントに送り、他の端末でも見られるようにします。オフにすると、自分で1局ずつ公開します。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysyła zakończone gry rozegrane na tym telefonie na Twoje konto, aby były widoczne na innych urządzeniach. Wyłącz, aby publikować je samodzielnie, pojedynczo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправляет завершённые партии, сыгранные на этом телефоне, в аккаунт, чтобы они были на других устройствах. Выключите, чтобы публиковать их самостоятельно, по одной."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Надсилає завершені партії, зіграні на цьому телефоні, до облікового запису, щоб вони були на інших пристроях. Вимкніть, щоб публікувати їх самостійно, по одній."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将在此手机上完成的对局发送到账号，以便在其他设备上查看。关闭后可自行逐局发布。"
+          }
+        }
+      }
+    },
     "Settings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18323,6 +18382,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "支持"
+          }
+        }
+      }
+    },
+    "Sync games to my account" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partien mit meinem Konto synchronisieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync games to my account"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchroniser les parties avec mon compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizza le partite con il mio account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対局をアカウントに同期"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizuj gry z moim kontem"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Синхронизировать партии с аккаунтом"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Синхронізувати партії з обліковим записом"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将对局同步到我的账号"
           }
         }
       }

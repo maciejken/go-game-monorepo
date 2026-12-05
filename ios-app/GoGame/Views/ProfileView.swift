@@ -5,6 +5,8 @@ import SwiftUI
 struct ProfileView: View {
     let userId: String
     @Environment(SessionStore.self) private var session
+    // Whether finished games played on this phone go up by themselves.
+    @AppStorage(GamePublisher.syncKey) private var syncGames = true
     @State private var profile: UserProfile?
     @State private var errorMessage: String?
     @State private var passwordChanged = false
@@ -114,6 +116,11 @@ struct ProfileView: View {
                                     .font(.footnote)
                                     .foregroundStyle(.red)
                             }
+                        }
+                        Section {
+                            Toggle("Sync games to my account", isOn: $syncGames)
+                        } footer: {
+                            Text("Sends finished games played on this phone to your account, so they show up on your other devices. Turn off to publish them yourself, one by one.")
                         }
                         Section {
                             BlockedUsersPicker()
