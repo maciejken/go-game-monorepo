@@ -293,11 +293,8 @@ struct ProgressChartView: View {
     private func presetLine(_ preset: ProgressPreset) -> String {
         var parts: [String] = []
         switch preset.mode {
-        case "gnugo":
-            parts.append(String(localized: "Vs. Computer"))
-            if let level = preset.gnugoLevel {
-                parts.append(String(localized: "level %lld", defaultValue: "level \(level)"))
-            }
+        case "katago", "computer":
+            parts.append(String(localized: "Vs. Computer (KataGo)"))
         case "remote":
             parts.append(preset.opponentUsername ?? String(localized: "Remote"))
         default:

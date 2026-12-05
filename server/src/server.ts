@@ -1795,6 +1795,10 @@ app.get('/api/auth/me', async (req, res) => {
       // opponent. A server that predates it would store both seats as the
       // publisher, so the app asks first.
       importOpponent: true,
+      // Whether the quick game preset can name the computer (KataGo played
+      // on the device). A server that predates it would store that as another
+      // mode, so the app asks first.
+      computerPreset: true,
     },
   });
 });
@@ -2666,8 +2670,16 @@ app.put('/api/quick-game-preset', async (req, res) => {
     return;
   }
 
+  // "computer" is KataGo played by the app on the device. The server never
+  // starts that game, so there is nothing here to be unavailable: it only
+  // keeps the preference, with the rest of the preset.
   const requestedMode =
-    req.body?.mode === 'local' || req.body?.mode === 'remote' || req.body?.mode === 'katago' ? req.body.mode : 'gnugo';
+    req.body?.mode === 'local' ||
+    req.body?.mode === 'remote' ||
+    req.body?.mode === 'katago' ||
+    req.body?.mode === 'computer'
+      ? req.body.mode
+      : 'local';
   // Saved as a local game instead of refused, in keeping with the rest of
   // this handler: a preset is a set of preferences, not a command. The
   // response says what was stored, so a client that asked for the
@@ -3687,12 +3699,8 @@ app.get('/api/progress', async (req, res) => {
       // Mode isn't a column — it is who the two players are.
       const againstAi = isAiOpponentGame(game);
       const alone = game.black_user_id === game.white_user_id;
-      if (preset.mode === 'gnugo') {
-        return (
-          againstAi && game.katago_rank === null && (preset.gnugo_level === null || game.gnugo_level === preset.gnugo_level)
-        );
-      }
-      if (preset.mode === 'katago') {
+      // "computer" is the same opponent played on the device and published.
+      if (preset.mode === 'katago' || preset.mode === 'computer') {
         return againstAi && game.katago_rank !== null && (preset.katago_rank === null || game.katago_rank === preset.katago_rank);
       }
       if (preset.mode === 'local') {

@@ -21,8 +21,7 @@ struct QuickGamePreset: Codable, Equatable {
     // nil is "unlimited" — the same null the server stores for a game
     // without a clock, rather than a third string to keep in sync.
     var timeControl: String?
-    var gnugoLevel: Int?
-    // The rank KataGo plays like, for the "katago" mode.
+    // The rank KataGo plays like, for the "computer" mode.
     var katagoRank: String?
     var color: String
     var opponentUsername: String?
@@ -32,19 +31,14 @@ struct QuickGamePreset: Codable, Equatable {
     var shakeToPlay: Bool
 
     // Only used until the first fetch lands; the server has its own copy
-    // of these defaults for a user who has never saved one — including
-    // whether that default is a game against GNU Go, which only a server
-    // that plays them will say. Local here because it is the one mode
-    // every server can start: showing a mode that might not exist, even
-    // for the moment before the fetch answers, is how "Vs. Computer"
-    // ended up selectable on a server without it.
+    // of these defaults for a user who has never saved one. Local here
+    // because it is the one mode every server can start.
     static let fallback = QuickGamePreset(
         mode: "local",
         size: 9,
         handicap: 0,
         komi: 6.5,
         timeControl: "standard",
-        gnugoLevel: 5,
         katagoRank: nil,
         color: "black",
         opponentUsername: nil,
@@ -53,11 +47,21 @@ struct QuickGamePreset: Codable, Equatable {
     )
 
     // The modes that never reach the server: the game is made and kept on
-    // this phone, so the preset is too. (The server would not know them: it
-    // turns any mode it does not recognise into GNU Go.) A game against the
-    // computer here keeps its rank in `katagoRank`.
+    // this phone, so the preset is too. (The server would not know them.) A
+    // game against the computer here keeps its rank in `katagoRank`.
     static let deviceModes = ["offline", "nearby", "computer"]
     var isOnDevice: Bool { Self.deviceModes.contains(mode) }
+
+    // A preset saved before the computer was one opponent says "katago",
+    // which the server used to play: the same opponent, now played on the
+    // phone. One saved for GNU Go, which is retired, is the plain game. A
+    // server not yet told so still sends both.
+    func readingRetiredModes() -> QuickGamePreset {
+        var copy = self
+        if copy.mode == "katago" { copy.mode = "computer" }
+        if copy.mode == "gnugo" { copy.mode = "local" }
+        return copy
+    }
 
     // createGame takes "unlimited" where the preset stores nil.
     var timeControlName: String { timeControl ?? "unlimited" }

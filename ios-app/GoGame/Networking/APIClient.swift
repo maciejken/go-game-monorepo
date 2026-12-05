@@ -419,9 +419,9 @@ enum APIClient {
         try await getText("api/games/\(id)/sgf")
     }
 
-    // Mirrors client/src/pages/Home.tsx's createGame call. `color`,
-    // `opponentUsername`, and `level` are only meaningful for "remote"/
-    // "gnugo" modes; Swift's synthesized Encodable calls encodeIfPresent
+    // Mirrors client/src/pages/Home.tsx's createGame call. `color` and
+    // `opponentUsername` are only meaningful for "remote" mode; Swift's
+    // synthesized Encodable calls encodeIfPresent
     // for Optional properties, so passing nil here omits the key from the
     // JSON entirely rather than sending `null` — matching Home.tsx's
     // conditional object-spread.
@@ -443,8 +443,6 @@ enum APIClient {
         timeControl: String,
         color: String?,
         opponentUsername: String?,
-        level: Int?,
-        rank: String? = nil,
         // Applied by the create endpoint itself, so a preset's tags land
         // with the game rather than in a follow-up request per tag.
         tags: [String] = []
@@ -458,8 +456,6 @@ enum APIClient {
             let timeControl: String
             let color: String?
             let opponentUsername: String?
-            let level: Int?
-            let rank: String?
             let tags: [String]
         }
         struct CreatedGame: Decodable { let id: String }
@@ -468,19 +464,18 @@ enum APIClient {
             body: Body(
                 size: size, handicap: handicap, komi: komi, title: title,
                 mode: mode, timeControl: timeControl,
-                color: color, opponentUsername: opponentUsername, level: level, rank: rank,
+                color: color, opponentUsername: opponentUsername,
                 tags: tags
             )
         )
         return created.id
     }
 
-    // Backs the new-game form's handicap/level auto-fill. Mirrors
+    // Backs the new-game form's handicap auto-fill. Mirrors
     // client/src/services/api.ts's recentGameVs — null means no prior game
     // exists against this opponent (or the computer), not an error.
     struct RecentGameVsOpponent: Decodable {
         let handicap: Int
-        let gnugoLevel: Int?
         let katagoRank: String?
     }
 
@@ -489,20 +484,15 @@ enum APIClient {
         return try await get("api/games/recent-vs?opponentUsername=\(encoded)")
     }
 
-    // `engine` is "gnugo" or "katago": each computer opponent has its own
-    // account, and so its own history.
-    static func recentGameVsAI(engine: String) async throws -> RecentGameVsOpponent? {
-        try await get("api/games/recent-vs?ai=\(engine)")
-    }
-
     // Backs the new-game form's opponent autocomplete. Mirrors
     // client/src/services/api.ts's searchUsernames — the server returns []
     // for a query under its own minimum length rather than erroring.
     struct UsernameSearchResult: Decodable {
         let username: String
         let isAi: Bool
-        // "gnugo" or "katago" for a computer opponent; nil for a person, and
-        // from a server that predates KataGo.
+        // "gnugo" (retired, still listed for the games it played) or "katago"
+        // for a computer opponent; nil for a person, and from a server that
+        // predates KataGo.
         let engine: String?
     }
 
@@ -542,8 +532,8 @@ enum APIClient {
         return try await post("api/games/\(gameId)/resign", body: Body(color: color))
     }
 
-    // For when GNU Go's move seems stuck rather than just slow — most
-    // plausibly a server restart killed its search mid-thought, since
+    // For when the computer's move seems stuck rather than just slow — most
+    // plausibly the machine running KataGo was off when it was asked, since
     // nothing else re-triggers it once the human's own turn-ending action
     // has already happened. Fire-and-forget on the server; the eventual
     // move (if any) arrives the normal way, via the live socket.
@@ -603,14 +593,14 @@ enum APIClient {
 
     // The shake-to-play configuration, shared across this user's devices.
     static func getQuickGamePreset() async throws -> QuickGamePreset {
-        try await get("api/quick-game-preset")
+        try await (get("api/quick-game-preset") as QuickGamePreset).readingRetiredModes()
     }
 
     // Answers with the stored preset, which is the request normalized (an
     // out-of-range value falls back rather than failing), so the caller
     // should adopt what comes back instead of what it sent.
     static func setQuickGamePreset(_ preset: QuickGamePreset) async throws -> QuickGamePreset {
-        try await put("api/quick-game-preset", body: preset)
+        try await (put("api/quick-game-preset", body: preset) as QuickGamePreset).readingRetiredModes()
     }
 
     static func createGame(from preset: QuickGamePreset) async throws -> String {
@@ -623,8 +613,6 @@ enum APIClient {
             timeControl: preset.timeControlName,
             color: preset.mode == "local" ? nil : preset.color,
             opponentUsername: preset.mode == "remote" ? preset.opponentUsername : nil,
-            level: preset.mode == "gnugo" ? preset.gnugoLevel : nil,
-            rank: preset.mode == "katago" ? preset.katagoRank : nil,
             tags: preset.tags
         )
     }

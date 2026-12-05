@@ -55,6 +55,7 @@ final class QuickGameStore {
     /// new-game form does.
     func start(_ preset: QuickGamePreset, username: String?) async throws -> String {
         guard preset.isOnDevice else { return try await APIClient.createGame(from: preset) }
+        if preset.mode == "computer", !ComputerOpponent.isAvailable { throw ComputerOpponentError.modelsMissing }
         let name = username ?? (preset.mode == "nearby" ? UIDevice.current.name : nil)
         let record = try OfflineGameStore.shared.create(from: preset, myName: name)
         if preset.mode == "nearby" {

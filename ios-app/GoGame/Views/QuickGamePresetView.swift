@@ -57,27 +57,20 @@ struct QuickGamePresetView: View {
                     if isSignedIn {
                         Text("Local").tag("local")
                         Text("Remote").tag("remote")
-                        // Kept in the list for a preset that already names it,
-                        // so a server that has since switched GNU Go off shows
-                        // what the preset actually says rather than a blank.
-                        if session.features.gnugo || preset.mode == "gnugo" {
-                            Text("Vs. Computer (GNU Go)").tag("gnugo")
-                        }
-                        if session.features.katago == true || preset.mode == "katago" {
-                            Text("Vs. Computer (KataGo)").tag("katago")
+                        // Only on a server that can keep it: an older one would
+                        // turn it into another mode.
+                        if (ComputerOpponent.isAvailable && session.features.computerPreset == true) || preset.mode == "computer" {
+                            Text("Vs. Computer (KataGo)").tag("computer")
                         }
                     } else {
-                        if ComputerOpponent.isAvailable {
-                            Text("Vs. Computer (on this iPhone)").tag("computer")
+                        if ComputerOpponent.isAvailable || preset.mode == "computer" {
+                            Text("Vs. Computer (KataGo)").tag("computer")
                         }
                         Text("Offline").tag("offline")
                         Text("Nearby").tag("nearby")
                     }
                 }
-                if preset.mode == "gnugo" {
-                    Stepper("GNU Go level: \(preset.gnugoLevel ?? 5)", value: gnugoLevelBinding, in: 1...10)
-                }
-                if preset.mode == "katago" || preset.mode == "computer" {
+                if preset.mode == "computer" {
                     Picker("KataGo rank", selection: katagoRankBinding) {
                         ForEach(KataGo.ranks, id: \.self) { rank in
                             Text(rank).tag(rank)
@@ -149,7 +142,7 @@ struct QuickGamePresetView: View {
             // No section header: the picker's own label already says
             // "Time control", and the two read as a stutter. Games on the
             // phone have no clock.
-            if isSignedIn {
+            if isSignedIn && preset.mode != "computer" {
                 Section {
                     Picker("Time control", selection: timeControlBinding) {
                         Text("10 minutes").tag("standard")
@@ -211,16 +204,6 @@ struct QuickGamePresetView: View {
         )
     }
 
-    private var gnugoLevelBinding: Binding<Int> {
-        Binding(
-            get: { preset.gnugoLevel ?? 5 },
-            set: { newValue in
-                preset.gnugoLevel = newValue
-                save()
-            }
-        )
-    }
-
     private var katagoRankBinding: Binding<String> {
         Binding(
             get: { preset.katagoRank ?? KataGo.defaultRank },
@@ -243,8 +226,7 @@ struct QuickGamePresetView: View {
 
     // Mirrors NewGameView's own cross-field behaviour: a bigger handicap
     // than the board allows, a komi that stops being offered once there's
-    // a handicap, and GNU Go giving away the handicap stones (so you take
-    // black).
+    // a handicap.
     private func reconcile() {
         if preset.handicap > maxHandicap {
             preset.handicap = maxHandicap
@@ -254,9 +236,6 @@ struct QuickGamePresetView: View {
         }
         if preset.handicap > 0 && !komiOptions.contains(preset.komi) {
             preset.komi = 0.5
-        }
-        if (preset.mode == "gnugo" || preset.mode == "katago") && preset.handicap > 0 {
-            preset.color = "black"
         }
         if preset.mode != "remote" {
             usernameSuggestions = []

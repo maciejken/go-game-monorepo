@@ -17,7 +17,7 @@ struct NewGameView: View {
     @Environment(QuickGameStore.self) private var quickGame
 
     @State private var title = ""
-    @State private var mode = "remote" // "offline" | "nearby" | "local" | "remote" | "gnugo" | "katago" | "computer"
+    @State private var mode = "remote" // "offline" | "nearby" | "local" | "remote" | "computer"
     // Without an account there is nothing else to pick, and the picker
     // shows only these two.
     // Nearby games come in two halves: one device offers the game, the
@@ -30,10 +30,8 @@ struct NewGameView: View {
     @State private var timeControl = "unlimited" // "standard" | "correspondence" | "unlimited"
     @State private var opponentUsername = ""
     @State private var color = "black" // "black" | "white" | "random"
-    @State private var gnugoLevel = 10
-    @State private var katagoRank = KataGo.defaultRank
-    // The computer that plays on this device, which is a different thing
-    // from the KataGo the server runs and keeps its own setting.
+    // KataGo, played by the app on this device: the same opponent whether
+    // or not anyone is signed in.
     @State private var computerRank = KataGo.defaultRank
     @State private var isCreating = false
     @State private var errorMessage: String?
@@ -75,12 +73,25 @@ struct NewGameView: View {
         guard isSignedIn else {
             return preset.isOnDevice && (preset.mode != "computer" || ComputerOpponent.isAvailable)
         }
-        if preset.isOnDevice || session.isOffline { return false }
-        if preset.mode == "gnugo" && !session.features.gnugo { return false }
-        if preset.mode == "katago" && session.features.katago != true { return false }
+        // A game kept on this phone is never in a server preset, bar the
+        // computer, which is a preference there and needs no server to play.
+        if preset.mode == "offline" || preset.mode == "nearby" { return false }
+        if preset.mode == "computer" { return ComputerOpponent.isAvailable }
+        if session.isOffline { return false }
         return true
     }
     private var fromPreset: Bool { canUsePreset && !customising }
+
+    // Whether a signed-in person's preset can hold this mode: not a game
+    // kept on the phone, bar the computer, and that only on a server that
+    // knows the mode (an older one would keep it as another).
+    private func canKeepOnAccount(_ mode: String) -> Bool {
+        switch mode {
+        case "offline", "nearby": return false
+        case "computer": return session.features.computerPreset == true
+        default: return true
+        }
+    }
 
     private func setCustomising(_ value: Bool) {
         errorMessage = nil
@@ -136,28 +147,19 @@ struct NewGameView: View {
                             // full-width rule like every other row.
                             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         Picker("Mode", selection: $mode) {
-                            // The first three are games the server keeps: a
-                            // local game belongs to an account, a remote one
-                            // needs somebody to invite, and GNU Go runs there.
+                            // The first two are games the server keeps: a
+                            // local game belongs to an account, and a remote
+                            // one needs somebody to invite.
                             if session.currentUser != nil {
                                 Text("Local").tag("local")
                                 Text("Remote").tag("remote")
-                                // Only where there is a GNU Go to play: a
-                                // server can have it switched off.
-                                if session.features.gnugo {
-                                    Text("Vs. Computer (GNU Go)").tag("gnugo")
-                                }
-                                // Only while the machine that runs KataGo
-                                // answers: the server checks it again as it goes.
-                                if session.features.katago == true {
-                                    Text("Vs. Computer (KataGo)").tag("katago")
-                                }
                             }
-                            // Needs no account and no network: the networks
-                            // are in the app. Absent from a build made without
+                            // KataGo comes from the app, not the server: the
+                            // networks are in it, so it needs no account and
+                            // no network. Absent from a build made without
                             // them.
                             if ComputerOpponent.isAvailable {
-                                Text("Vs. Computer (on this iPhone)").tag("computer")
+                                Text("Vs. Computer (KataGo)").tag("computer")
                             }
                             Text("Offline").tag("offline")
                             Text("Nearby").tag("nearby")
@@ -175,31 +177,6 @@ struct NewGameView: View {
                             // Only even games for now: the network's input for a
                             // handicap game has not been checked against KataGo.
                             if newMode == "computer" { handicap = 0 }
-                            if newMode == "gnugo" || newMode == "katago" {
-                                timeControl = "standard"
-                                if handicap > 0 { color = "black" }
-                                // Picking up where the last game against the
-                                // computer left off. Plain assignment to
-                                // `handicap` is enough to re-trigger its own
-                                // .onChange below (color/komi side effects),
-                                // unlike the web version, which has to route
-                                // through its handleHandicapChange explicitly.
-                                Task {
-                                    guard let recent = await recentGameVsAIQuiet(engine: newMode) else { return }
-                                    handicap = recent.handicap
-                                    // Each engine keeps its own setting from the
-                                    // last game it played.
-                                    if newMode == "gnugo", let level = recent.gnugoLevel {
-                                        gnugoLevel = level
-                                    }
-                                    if newMode == "katago", let rank = recent.katagoRank {
-                                        katagoRank = rank
-                                    }
-                                }
-                            }
-                        }
-                        if mode == "gnugo" {
-                            Stepper("GNU Go level: \(gnugoLevel)", value: $gnugoLevel, in: 1...10)
                         }
                         if mode == "computer" {
                             Picker("KataGo rank", selection: $computerRank) {
@@ -208,18 +185,10 @@ struct NewGameView: View {
                                 }
                             }
                         }
-                        if mode == "katago" {
-                            Picker("KataGo rank", selection: $katagoRank) {
-                                ForEach(KataGo.ranks, id: \.self) { rank in
-                                    Text(rank).tag(rank)
-                                }
-                            }
-                        }
-                        // Effectively only ever populated by a local/gnugo
-                        // creation failure (see create()'s catch below) — GNU
-                        // Go's one-open-game limit is the practical case — so
-                        // it belongs right under the control that caused it
-                        // rather than at the bottom of an unrelated form.
+                        // Effectively only ever populated by a creation failure
+                        // (see create()'s catch below), so it belongs right
+                        // under the control that caused it rather than at the
+                        // bottom of an unrelated form.
                         if let errorMessage {
                             Text(errorMessage).foregroundStyle(.red)
                         }
@@ -281,7 +250,7 @@ struct NewGameView: View {
                         }
                     }
 
-                    if mode == "remote" || mode == "gnugo" || mode == "katago" || mode == "computer" || (mode == "nearby" && nearbyRole == "host") {
+                    if mode == "remote" || mode == "computer" || (mode == "nearby" && nearbyRole == "host") {
                         Section("Your color") {
                             Picker("Color", selection: $color) {
                                 Text("Black").tag("black")
@@ -311,7 +280,6 @@ struct NewGameView: View {
                                 }
                             }
                             .onChange(of: handicap) { _, newHandicap in
-                                if (mode == "gnugo" || mode == "katago") && newHandicap > 0 { color = "black" }
                                 if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
                             }
                         }
@@ -358,7 +326,7 @@ struct NewGameView: View {
                     // Signed in the preset is the server's, which cannot hold a
                     // game kept on this phone; signed out it is the phone's,
                     // which holds nothing else.
-                    if isSignedIn != QuickGamePreset.deviceModes.contains(mode) {
+                    if !isSignedIn || canKeepOnAccount(mode) {
                         Section {
                             Toggle("Shake to play", isOn: $shakeToPlay)
                         } footer: {
@@ -494,8 +462,7 @@ struct NewGameView: View {
             handicap: mode == "computer" ? 0 : handicap,
             komi: komi,
             timeControl: timeControl == "unlimited" ? nil : timeControl,
-            gnugoLevel: mode == "gnugo" ? gnugoLevel : nil,
-            katagoRank: mode == "katago" ? katagoRank : (mode == "computer" ? computerRank : nil),
+            katagoRank: mode == "computer" ? computerRank : nil,
             color: color,
             opponentUsername: mode == "remote" ? opponent : nil,
             tags: tags,
@@ -527,26 +494,20 @@ struct NewGameView: View {
         try? await APIClient.recentGameVs(username: username)
     }
 
-    private func recentGameVsAIQuiet(engine: String) async -> APIClient.RecentGameVsOpponent? {
-        try? await APIClient.recentGameVsAI(engine: engine)
-    }
-
     // Selecting the computer's or your own username switches mode instead
     // of filling in an opponent — those aren't real remote opponents, and
-    // assigning `mode` re-triggers its own .onChange above (gnugo
-    // prefill/color-forcing), unlike a route that skipped straight to
-    // creating the game.
+    // assigning `mode` re-triggers its own .onChange above, unlike a route
+    // that skipped straight to creating the game.
     private func selectSuggestion(_ suggestion: APIClient.UsernameSearchResult) {
         usernameSuggestions = []
         opponentError = nil
         if suggestion.isAi {
             opponentUsername = ""
-            // Each computer opponent is its own account, so choosing one
-            // chooses its mode — unless this server cannot play it.
-            let engine = suggestion.engine ?? "gnugo"
-            if engine == "katago" ? session.features.katago == true : session.features.gnugo {
-                mode = engine
-            }
+            // Choosing KataGo chooses its mode — unless this build cannot play
+            // it (it is played on the phone). GNU Go is retired: it stays in
+            // the list for the games it played, and there is nothing to
+            // switch to.
+            if suggestion.engine == "katago", ComputerOpponent.isAvailable { mode = "computer" }
         } else if suggestion.username == session.currentUser?.username {
             opponentUsername = ""
             mode = "local"
@@ -595,8 +556,14 @@ struct NewGameView: View {
                 if mode == "nearby" {
                     NearbyHost().start(record: record, hostName: playerName)
                 }
-                if shakeToPlay && !isSignedIn {
-                    quickGame.saveDevice(preset)
+                // Signed out the preset is the phone's; signed in the computer
+                // is the one game on the phone a server preset can name.
+                if shakeToPlay {
+                    if !isSignedIn {
+                        quickGame.saveDevice(preset)
+                    } else if canKeepOnAccount(mode) {
+                        await saveAsQuickPreset(opponent: "")
+                    }
                 }
                 onCreated(record.id)
                 return
@@ -608,10 +575,8 @@ struct NewGameView: View {
                 title: trimmedTitle.isEmpty ? nil : trimmedTitle,
                 mode: mode,
                 timeControl: timeControl,
-                color: (mode == "remote" || mode == "gnugo" || mode == "katago") ? color : nil,
+                color: mode == "remote" ? color : nil,
                 opponentUsername: mode == "remote" ? trimmedOpponent : nil,
-                level: mode == "gnugo" ? gnugoLevel : nil,
-                rank: mode == "katago" ? katagoRank : nil,
                 tags: tags
             )
             if shakeToPlay {

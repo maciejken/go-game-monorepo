@@ -219,6 +219,7 @@ expect(
 // kind of publish, without an opponent, is the cases above and unchanged.
 const features = (await call('GET', '/api/auth/me')).body?.features;
 expect(features?.importOpponent === true, `features: importOpponent is ${features?.importOpponent}, expected true`);
+expect(features?.computerPreset === true, `features: computerPreset is ${features?.computerPreset}, expected true`);
 
 const computerEvents = [move('black', 2, 2), move('white', 6, 6), pass('black'), pass('white')];
 const publishVsComputer = (opponent) =>
@@ -272,6 +273,20 @@ expect(
 );
 const first = (progress?.games ?? []).find((entry) => entry.gameId === asBlack.body?.id);
 expect(first?.margin === -6.5 && first?.opponent === 'katago', `progress: margin ${first?.margin}, opponent ${first?.opponent}`);
+
+// The app keeps a "computer" preset (KataGo played on the device): the server
+// stores it as it is and counts the same games for it.
+const computerSaved = await call('PUT', '/api/quick-game-preset', {
+  mode: 'computer', size: 9, handicap: 0, komi: 6.5, timeControl: 'unlimited', color: 'black', katagoRank: '5k',
+});
+expect(computerSaved.status === 200 && computerSaved.body?.mode === 'computer', `computer preset: ${JSON.stringify(computerSaved.body)}`);
+expect(computerSaved.body?.katagoRank === '5k', `computer preset rank: ${computerSaved.body?.katagoRank}`);
+const computerProgress = (await call('GET', '/api/progress')).body;
+const countedByComputer = (computerProgress?.games ?? []).map((entry) => entry.gameId);
+expect(
+  countedByComputer.includes(asBlack.body?.id) && !countedByComputer.includes(asWhite.body?.id) && !countedByComputer.includes(otherRank.body?.id),
+  `progress for a computer preset: ${countedByComputer.length} games`,
+);
 
 const opponentRefusals = [
   { what: 'an engine the server does not have', opponent: { engine: 'gnugo', rank: '5k', colour: 'white' } },

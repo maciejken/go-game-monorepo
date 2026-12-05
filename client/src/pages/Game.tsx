@@ -730,7 +730,9 @@ function GameView({ gameId }: GameViewProps) {
   };
 
   // The move on the board, which is where Continue playing starts from.
-  const continueFrom = finished && isParticipant ? (reviewMoveNumber ?? latestMoveNumber) : null;
+  // Not for a game against KataGo: the browser has none to play, so that is
+  // continued in the iOS app, where it runs.
+  const continueFrom = finished && isParticipant && !katagoRank ? (reviewMoveNumber ?? latestMoveNumber) : null;
   const handleContinue = (moveNumber: number) => {
     setResultOpen(false);
     continueGame(gameId, moveNumber)

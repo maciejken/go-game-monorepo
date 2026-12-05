@@ -31,23 +31,10 @@ const KOMI_OPTIONS_EVEN = [6.5, 5.5, 0.5, 0];
 // only ever a tie-breaker: the standard 0.5, or 0 for no tie-breaker at all.
 const KOMI_OPTIONS_HANDICAP = [0.5, 0];
 
-// GTP --level's range is 1-10; the server's own fallback (GNUGO_LEVEL) is
-// deliberately lower for reliability, but this form's default is the
-// strongest setting since a player choosing gnugo mode explicitly wants a
-// real opponent.
-const GNUGO_LEVEL_DEFAULT = 10;
-const GNUGO_LEVEL_MIN = 1;
-const GNUGO_LEVEL_MAX = 10;
-
-// The ranks a KataGo opponent can play like, weakest first. The same list as
-// KATAGO_RANKS in server/src/katago.ts, which is what actually checks it.
-const KATAGO_RANKS = [
-  ...Array.from({ length: 20 }, (_, i) => `${20 - i}k`),
-  ...Array.from({ length: 9 }, (_, i) => `${i + 1}d`),
-];
-const KATAGO_RANK_DEFAULT = '5k';
-
-type Mode = 'local' | 'remote' | 'gnugo' | 'katago';
+// There is no game against the computer here: the browser has none to play
+// against. KataGo runs in the iOS app, on the device, and a game played
+// there appears in this list once it is published.
+type Mode = 'local' | 'remote';
 
 // Ascending "how much time you get", ending at unlimited — matches the
 // board-size/handicap sliders' low-to-high feel.
@@ -74,7 +61,7 @@ function SliderTicks({ count }: { count: number }) {
 }
 
 function Home() {
-  const { user, features, isAdmin, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
   const [games, setGames] = useState<GameSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,8 +73,6 @@ function Home() {
   const [timeControl, setTimeControl] = useState<TimeControlName>('unlimited');
   const [opponentUsername, setOpponentUsername] = useState('');
   const [color, setColor] = useState<Color | 'random'>('black');
-  const [gnugoLevel, setGnugoLevel] = useState(GNUGO_LEVEL_DEFAULT);
-  const [katagoRank, setKatagoRank] = useState(KATAGO_RANK_DEFAULT);
   const [usernameSuggestions, setUsernameSuggestions] = useState<UsernameSearchResult[]>([]);
   // The name last chosen from the suggestions, so filling it in is not mistaken
   // for typing it — see the search effect below.
@@ -184,38 +169,10 @@ function Home() {
   const handleModeChange = (newMode: Mode) => {
     setMode(newMode);
     setOpponentError(null);
-    if (newMode === 'gnugo' || newMode === 'katago') {
-      // 10-min defaults for a computer opponent; a handicap game only makes
-      // sense if the human — not GNU Go — receives the free stones.
-      setTimeControl('standard');
-      if (handicap > 0) {
-        setColor('black');
-      }
-      // Picking up where the last game against the computer left off —
-      // routed through handleHandicapChange so its color/komi side effects
-      // still apply to the prefilled value, not just a manual pick.
-      recentGameVs({ ai: newMode })
-        .then((recent) => {
-          if (recent) {
-            handleHandicapChange(recent.handicap);
-            // Each engine keeps its own setting from the last game it played.
-            if (newMode === 'gnugo' && recent.gnugoLevel != null) {
-              setGnugoLevel(recent.gnugoLevel);
-            }
-            if (newMode === 'katago' && recent.katagoRank != null) {
-              setKatagoRank(recent.katagoRank);
-            }
-          }
-        })
-        .catch(() => {});
-    }
   };
 
   const handleHandicapChange = (newHandicap: number) => {
     setHandicap(newHandicap);
-    if ((mode === 'gnugo' || mode === 'katago') && newHandicap > 0) {
-      setColor('black');
-    }
     // A handicap game only offers 0.5/0 — fall back to the default rather
     // than submit a now-invalid even-game value like 6.5.
     if (newHandicap > 0 && !(KOMI_OPTIONS_HANDICAP as number[]).includes(komi)) {
@@ -225,8 +182,8 @@ function Home() {
 
   // 2s after the user stops typing a remote opponent's username, check
   // whether there's a previous game against them and, if so, prefill the
-  // same handicap — routed through handleHandicapChange for the same
-  // reason as the gnugo prefill above. An unknown/not-yet-valid username
+  // same handicap — routed through handleHandicapChange so its komi side
+  // effects apply to the prefilled value. An unknown/not-yet-valid username
   // just means no prefill; the real "no such user" error still surfaces at
   // submit time, same as today.
   useEffect(() => {
@@ -282,23 +239,16 @@ function Home() {
     return () => clearTimeout(timeoutId);
   }, [mode, opponentUsername]);
 
-  // Selecting the computer's or your own username switches mode instead of
-  // filling in an opponent — those aren't real remote opponents, and
-  // handleModeChange already carries the gnugo prefill/color-forcing logic
-  // a plain setMode wouldn't.
+  // Selecting the computer's or your own username doesn't fill in an
+  // opponent — those aren't real remote opponents. Yours switches to a local
+  // game; the computer's, which is not played in a browser, leaves the field
+  // empty.
   const handleSuggestionSelect = (suggestion: UsernameSearchResult) => {
     setUsernameSuggestions([]);
     setOpponentError(null);
     pickedUsername.current = suggestion.username;
     if (suggestion.isAi) {
       setOpponentUsername('');
-      // Each computer opponent is its own account, so choosing one chooses
-      // its mode — unless this server cannot play it, in which case there
-      // is nothing to switch to.
-      const engine = suggestion.engine ?? 'gnugo';
-      if (engine === 'katago' ? features.katago : features.gnugo) {
-        handleModeChange(engine);
-      }
     } else if (user && suggestion.username === user.username) {
       setOpponentUsername('');
       handleModeChange('local');
@@ -319,8 +269,6 @@ function Home() {
       mode,
       timeControl,
       ...(mode === 'remote' ? { color, opponentUsername: opponentUsername.trim() } : {}),
-      ...(mode === 'gnugo' ? { color, level: gnugoLevel } : {}),
-      ...(mode === 'katago' ? { color, rank: katagoRank } : {}),
     })
       .then((game) => navigate(`/games/${game.id}`))
       .catch((err: Error) => {
@@ -414,10 +362,6 @@ function Home() {
               <select value={mode} onChange={(e) => handleModeChange(e.target.value as Mode)}>
                 <option value="local">{t('Local')}</option>
                 <option value="remote">{t('Remote')}</option>
-                {/* Only where there is a GNU Go to play: a server can have
-                    it switched off, or not have it installed at all. */}
-                {features.gnugo && <option value="gnugo">{t('Vs. Computer (GNU Go)')}</option>}
-                {features.katago && <option value="katago">{t('Vs. Computer (KataGo)')}</option>}
               </select>
             </label>
             {mode === 'remote' && (
@@ -462,7 +406,7 @@ function Home() {
                 ))}
               </select>
             </label>
-            {(mode === 'remote' || mode === 'gnugo' || mode === 'katago') && (
+            {mode === 'remote' && (
               <div className="modal-wide-row">
                 <div className="modal-wide-row-label">
                   <span className="modal-form-label">{t('Your color')}</span>
@@ -509,38 +453,6 @@ function Home() {
                 <SliderTicks count={BOARD_SIZES.length} />
               </div>
             </div>
-            {mode === 'gnugo' && (
-              <div className="modal-wide-row">
-                <div className="modal-wide-row-label">
-                  <span className="modal-form-label">{t('GNU Go level')}</span>
-                  <span>{gnugoLevel}</span>
-                </div>
-                <div className="modal-slider-wrap">
-                  <input
-                    type="range"
-                    className="modal-slider"
-                    min={GNUGO_LEVEL_MIN}
-                    max={GNUGO_LEVEL_MAX}
-                    step={1}
-                    value={gnugoLevel}
-                    onChange={(e) => setGnugoLevel(Number(e.target.value))}
-                  />
-                  <SliderTicks count={GNUGO_LEVEL_MAX - GNUGO_LEVEL_MIN + 1} />
-                </div>
-              </div>
-            )}
-            {mode === 'katago' && (
-              <label className="modal-form-row">
-                <span className="modal-form-label">{t('KataGo rank')}</span>
-                <select value={katagoRank} onChange={(e) => setKatagoRank(e.target.value)}>
-                  {KATAGO_RANKS.map((rank) => (
-                    <option key={rank} value={rank}>
-                      {rank}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <div className="modal-wide-row">
               <div className="modal-wide-row-label">
                 <span className="modal-form-label">{t('Handicap')}</span>
@@ -641,9 +553,6 @@ function GameListItem({ game }: GameListItemProps) {
     username === 'katago' && game.katagoRank ? `KataGo ${game.katagoRank}` : (username ?? '—');
   if (game.myColor !== 'both') {
     metaParts.push(t('%@ vs %@', playerName(game.blackUsername), playerName(game.whiteUsername)));
-  }
-  if (game.isAiOpponent && game.gnugoLevel !== null) {
-    metaParts.push(t('level %lld', game.gnugoLevel));
   }
   if (game.handicap > 0) {
     metaParts.push(t('handicap %lld', game.handicap));
