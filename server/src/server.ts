@@ -1786,7 +1786,16 @@ app.get('/api/auth/me', async (req, res) => {
     // Only so the web client knows to offer the reports link; the reports
     // routes check the username themselves.
     isAdmin: !!user && !!adminUsername && user.username === adminUsername,
-    features: { gnugo: await isGnuGoAvailable(), katago: await isKatagoAvailable(), gnugoDebugPerformance, undo: undoEnabled },
+    features: {
+      gnugo: await isGnuGoAvailable(),
+      katago: await isKatagoAvailable(),
+      gnugoDebugPerformance,
+      undo: undoEnabled,
+      // Whether a game published from a device can name the computer as its
+      // opponent. A server that predates it would store both seats as the
+      // publisher, so the app asks first.
+      importOpponent: true,
+    },
   });
 });
 
@@ -3173,6 +3182,30 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   const komi = allowedKomi.includes(requestedKomi) ? requestedKomi : handicap > 0 ? 0.5 : 6.5;
   const title = sanitizeTitle(req.body?.title);
 
+  // A game played against the computer on the device: the computer's seat
+  // goes to its account and the other to whoever is publishing, so it reads
+  // back as the computer game it was. A game without one keeps both seats
+  // with the publisher, as before. What the request says cannot be checked
+  // — the moves are legal whoever made them — so it only decides whose list
+  // and progress chart the game lands in.
+  let blackUserId = user.id;
+  let whiteUserId = user.id;
+  let katagoRank: string | null = null;
+  const rawOpponent = req.body?.opponent;
+  if (rawOpponent !== undefined && rawOpponent !== null) {
+    const colour = rawOpponent.colour;
+    if (rawOpponent.engine !== 'katago' || !KATAGO_RANKS.includes(rawOpponent.rank) || (colour !== 'black' && colour !== 'white')) {
+      fail(res, 400, "That opponent isn't one this server knows");
+      return;
+    }
+    if (colour === 'black') {
+      blackUserId = getAiUserId('katago');
+    } else {
+      whiteUserId = getAiUserId('katago');
+    }
+    katagoRank = rawOpponent.rank;
+  }
+
   const rawEvents: unknown = req.body?.events;
   if (!Array.isArray(rawEvents)) {
     fail(res, 400, 'A published game needs its moves');
@@ -3311,17 +3344,18 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   const now = Date.now();
   const tags = sanitizePresetTags(req.body?.tags);
 
-  // Both seats belong to whoever published it, exactly as a local game's do:
-  // the other player may have no account here, and inventing one for them
-  // would put a game in a stranger's list.
+  // Both seats belong to whoever published it, exactly as a local game's do
+  // (the other player may have no account here, and inventing one for them
+  // would put a game in a stranger's list) — unless the other is the
+  // computer, which does have one.
   db.transaction(() => {
     db.prepare(`
       INSERT INTO games (
         id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
-        komi, result, end_reason
+        komi, result, end_reason, katago_rank
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, size, handicap, title, now, now, 'finished', user.id, user.id, komi, result, ending);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, size, handicap, title, now, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank);
 
     if (handicapPoints.length > 0) {
       const placed = createEmptyBoard(size);

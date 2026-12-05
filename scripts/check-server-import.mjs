@@ -214,6 +214,79 @@ expect(
   `after the refusals: ${finalList.length} games in the list, expected the 3 that were accepted`,
 );
 
+// A game against the computer on the device. Its seat goes to the engine's
+// account and the game reads back as the computer game it was; the old
+// kind of publish, without an opponent, is the cases above and unchanged.
+const features = (await call('GET', '/api/auth/me')).body?.features;
+expect(features?.importOpponent === true, `features: importOpponent is ${features?.importOpponent}, expected true`);
+
+const computerEvents = [move('black', 2, 2), move('white', 6, 6), pass('black'), pass('white')];
+const publishVsComputer = (opponent) =>
+  call('POST', '/api/games/import', {
+    size: 9,
+    handicap: 0,
+    komi: 6.5,
+    events: computerEvents,
+    deadPoints: [],
+    sekiPoints: [],
+    opponent,
+  });
+
+const asBlack = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' });
+expect(asBlack.status === 201, `vs computer, person black: got ${asBlack.status} (${asBlack.body?.error})`);
+if (asBlack.body?.id) {
+  const state = (await call('GET', `/api/games/${asBlack.body.id}`)).body;
+  expect(state.isAiOpponent === true, 'vs computer, person black: not marked as a computer game');
+  expect(state.katagoRank === '5k', `vs computer, person black: rank ${state.katagoRank}`);
+  expect(state.whiteUsername === 'katago', `vs computer, person black: white is ${state.whiteUsername}`);
+  expect(state.blackUsername === username, `vs computer, person black: black is ${state.blackUsername}`);
+  expect(state.myColor === 'black', `vs computer, person black: myColor ${state.myColor}`);
+  expect(state.status === 'finished' && state.shortResult === 'W+6.5', `vs computer, person black: ${state.status} ${state.shortResult}`);
+}
+
+const asWhite = await publishVsComputer({ engine: 'katago', rank: '1d', colour: 'black' });
+expect(asWhite.status === 201, `vs computer, person white: got ${asWhite.status} (${asWhite.body?.error})`);
+if (asWhite.body?.id) {
+  const state = (await call('GET', `/api/games/${asWhite.body.id}`)).body;
+  expect(state.blackUsername === 'katago' && state.whiteUsername === username, `vs computer, person white: seats ${state.blackUsername}/${state.whiteUsername}`);
+  expect(state.myColor === 'white' && state.katagoRank === '1d', `vs computer, person white: ${state.myColor}/${state.katagoRank}`);
+}
+
+const otherRank = await publishVsComputer({ engine: 'katago', rank: '12k', colour: 'white' });
+expect(otherRank.status === 201, `vs computer, 12k: got ${otherRank.status}`);
+
+// The progress chart counts them for a preset that matches, and by rank.
+const presetSaved = await call('PUT', '/api/quick-game-preset', {
+  mode: 'katago', size: 9, handicap: 0, komi: 6.5, timeControl: 'unlimited', color: 'black', katagoRank: '5k',
+});
+expect(presetSaved.status === 200, `preset: got ${presetSaved.status}`);
+const progress = (await call('GET', '/api/progress')).body;
+const counted5k = (progress?.games ?? []).map((entry) => entry.gameId);
+expect(
+  asBlack.body?.id && counted5k.includes(asBlack.body.id),
+  'progress: the published 5k game is not in a 5k KataGo series',
+);
+expect(
+  !counted5k.includes(asWhite.body?.id) && !counted5k.includes(otherRank.body?.id),
+  'progress: a game against another rank is in the 5k series',
+);
+const first = (progress?.games ?? []).find((entry) => entry.gameId === asBlack.body?.id);
+expect(first?.margin === -6.5 && first?.opponent === 'katago', `progress: margin ${first?.margin}, opponent ${first?.opponent}`);
+
+const opponentRefusals = [
+  { what: 'an engine the server does not have', opponent: { engine: 'gnugo', rank: '5k', colour: 'white' } },
+  { what: 'a rank that does not exist', opponent: { engine: 'katago', rank: '30k', colour: 'white' } },
+  { what: 'a colour that is neither', opponent: { engine: 'katago', rank: '5k', colour: 'green' } },
+  { what: 'an opponent with no colour', opponent: { engine: 'katago', rank: '5k' } },
+  { what: 'an opponent that is not an object', opponent: 'katago' },
+];
+for (const refusal of opponentRefusals) {
+  const response = await publishVsComputer(refusal.opponent);
+  expect(response.status === 400, `${refusal.what}: got ${response.status}, expected a refusal`);
+}
+const afterRefusals = (await call('GET', '/api/games?scope=mine')).body;
+expect(afterRefusals.length === 6, `after the opponent refusals: ${afterRefusals.length} games, expected the 6 accepted`);
+
 if (failures.length === 0) {
   console.log(`Server accepts and refuses published games as it should (${checked} assertions).`);
   process.exit(0);
