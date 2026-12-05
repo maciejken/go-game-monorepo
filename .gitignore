@@ -17,3 +17,6 @@ ios-app/**/DerivedData/
 # The two converted KataGo networks (83 MB): not in git, see scripts/fetch-katago-models.sh
 ios-app/GoGame/KataGoModels/
 ios-app/.katago-models.sha256
+
+# The online-go.com test boards the dead-stone experiment measures against (Apache-2.0, fetched on demand).
+scripts/katago/autoscore-boards/

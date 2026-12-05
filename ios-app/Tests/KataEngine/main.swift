@@ -59,6 +59,9 @@ struct ReferenceNet: Decodable {
     let policy: [String: Double]
     let pass: Double
     let whiteWin: Double
+    // KataGo's ownership of every point, from White's side (+1 is White's),
+    // for the main network. Absent from a fixture made before it was added.
+    let whiteOwnership: [Double]?
 }
 
 struct ReferencePosition: Decodable {
@@ -295,6 +298,8 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
     var winError = 0.0, humanPassError = 0.0
     var worst: [(Double, String)] = []
     var passAgree = 0, passPlays = 0, mainPassError = 0.0
+    var ownershipPositions = 0, ownershipPoints = 0, ownershipConfident = 0, ownershipSignFlips = 0
+    var ownershipError = 0.0, ownershipWorst = 0.0
     func compare(_ output: KataOutput, _ net: ReferenceNet) -> (topSame: Bool, kl: Double) {
         // Passing is one of the options, and where a game is ending nearly all of the probability.
         var kl = net.pass > 1e-9 ? net.pass * log(net.pass / max(Double(output.pass), 1e-9)) : 0.0
@@ -329,10 +334,34 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
         humanPassError = max(humanPassError, abs(Double(h.pass) - position.human.pass))
         let whiteWin = encoding.next == .white ? Double(m.winForMover) : 1 - Double(m.winForMover)
         winError += abs(whiteWin - position.main.whiteWin)
+        if let reference = position.main.whiteOwnership, reference.count == m.ownership.count {
+            ownershipPositions += 1
+            for (i, theirs) in reference.enumerated() {
+                // The network's ownership is the mover's: +1 is the side to play.
+                let mine = Double(m.ownership[i])
+                let white = encoding.next == .white ? mine : -mine
+                let difference = abs(white - theirs)
+                ownershipError += difference
+                ownershipWorst = max(ownershipWorst, difference)
+                ownershipPoints += 1
+                if abs(theirs) > 0.5 {
+                    ownershipConfident += 1
+                    if (white > 0) != (theirs > 0) { ownershipSignFlips += 1 }
+                }
+            }
+        }
     }
     let n = Double(reference.positions.count)
     print(String(format: "group 3: human top-1 %d/%d, mean KL %.5f, max pass diff %.4f | main top-1 %d/%d, mean KL %.5f, mean win-rate diff %.4f",
                  humanTop1, reference.positions.count, humanKL / n, humanPassError, mainTop1, reference.positions.count, mainKL / n, winError / n))
+    if ownershipPoints > 0 {
+        print(String(format: "group 3: main ownership over %d positions: mean difference %.4f, largest %.3f, side disagrees at %d of %d points KataGo is sure of",
+                     ownershipPositions, ownershipError / Double(ownershipPoints), ownershipWorst, ownershipSignFlips, ownershipConfident))
+    }
+    check(ownershipPoints == 0 || ownershipError / Double(ownershipPoints) < 0.005,
+          "the main network's ownership is off by \(ownershipError / Double(max(ownershipPoints, 1))) on average")
+    check(ownershipWorst < 0.05, "the main network's ownership is off by \(ownershipWorst) at one point")
+    check(ownershipSignFlips == 0, "the main network's ownership names the other side at \(ownershipSignFlips) points KataGo is sure of")
     print("  main network passes as KataGo's does in \(passAgree)/\(reference.positions.count) positions (\(passPlays) of them passes); largest pass probability difference \(String(format: "%.4f", mainPassError))")
     check(passAgree == reference.positions.count, "the main network's decision to pass differs from KataGo's in \(reference.positions.count - passAgree) positions")
     check(mainPassError < 0.06, "the main network's pass probability is off by \(mainPassError)")
