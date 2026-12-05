@@ -5,13 +5,16 @@ import Foundation
 //
 //   kata-engine-checks FIXTURE.json [MODELS_DIR]
 //
-// Four groups:
+// Five groups:
 //   1. the encoder and the flat board, against the app's own referee;
 //   2. the player's decisions, with stand-in networks;
 //   3. the real networks against KataGo's own outputs (needs the models);
 //   4. whole games between the engine and itself, refereed by GameFlow
+//      (needs the models);
+//   5. a person against the real computer through LocalTransport and the
+//      actor that owns the networks, which is the path the board takes
 //      (needs the models).
-// Groups 3 and 4 are skipped, loudly, when the models are not there.
+// Groups 3 to 5 are skipped, loudly, when the models are not there.
 
 // MARK: - A tiny harness
 
@@ -373,6 +376,62 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
         check(state.status == .scoring, "\(size)x\(size) rank \(rank): the game did not end by two passes in \(events.count) moves")
         print(String(format: "group 4: %dx%d rank %d ended after %d moves in %.1f s", size, size, rank, events.count, Date().timeIntervalSince(started)))
     }
+    // Group 5: the path the board screen takes. A person (random legal moves)
+    // against the real computer through LocalTransport and the actor that
+    // owns the networks, with the networks let go of half way.
+    func runBlocking<T>(_ work: @escaping () async throws -> T) throws -> T {
+        let semaphore = DispatchSemaphore(value: 0)
+        var outcome: Result<T, Error>!
+        Task {
+            do { outcome = .success(try await work()) } catch { outcome = .failure(error) }
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return try outcome.get()
+    }
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("kata-engine-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    let computer = ComputerOpponent(locate: { (humanURL, mainURL) })
+    let transport = LocalTransport(store: OfflineGameStore(directory: scratch), computer: computer)
+    let record = try transport.store.create(
+        size: 9, handicap: 0, komi: nil as Double?, title: nil, computer: ComputerSeat(rank: "5k", colour: .white)
+    )
+    var person = SplitMix64(state: 77)
+    let began = Date()
+    var computerTime = 0.0
+    var played = 0
+    for turn in 0..<30 {
+        if turn == 10 { try runBlocking { await computer.unload() } }
+        let state = try runBlocking { try await transport.state(gameId: record.id) }
+        if state.status != "in_progress" { break }
+        // The first point the referee takes, from a random start.
+        let start = Int(person.next() % 81)
+        var moved = false
+        for offset in 0..<81 {
+            let p = (start + offset) % 81
+            let x = p % 9, y = p / 9
+            if try runBlocking({ try await transport.validateMove(gameId: record.id, x: x, y: y, color: .black) }).valid {
+                _ = try runBlocking { try await transport.makeMove(gameId: record.id, x: x, y: y, color: .black) }
+                moved = true
+                break
+            }
+        }
+        check(moved, "group 5: the person had no legal move at turn \(turn)")
+        let before = Date()
+        try runBlocking { try await transport.playComputerTurn(gameId: record.id) }
+        computerTime += Date().timeIntervalSince(before)
+        played += 1
+    }
+    let events = try transport.store.load(record.id).gameEvents
+    let colours = events.map { event -> StoneColor? in
+        switch event {
+        case let .move(colour, _), let .pass(colour): return colour
+        default: return nil
+        }
+    }
+    check(events.count == played * 2, "group 5: \(events.count) events after \(played) turns")
+    check(colours.enumerated().allSatisfy { $0.element == ($0.offset % 2 == 0 ? .black : .white) }, "group 5: the colours do not alternate")
+    print(String(format: "group 5: %d turns through LocalTransport and the actor in %.1f s (computer %.1f s, first move included)", played, Date().timeIntervalSince(began), computerTime))
 }
 
 print("\(checks) checks, \(failures) failed")

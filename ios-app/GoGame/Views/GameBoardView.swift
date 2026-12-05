@@ -16,6 +16,16 @@ struct GameBoardView: View {
     // without this nothing on screen would acknowledge it.
     @State private var noticeMessage: String?
     @State private var isBusy = false
+    // The computer's turn in a game it plays on this device. Working while
+    // it chooses; slow once that has taken long enough to say why (the
+    // first run after an install or an update prepares the networks for the
+    // GPU, which takes a while); failed with the reason if it couldn't.
+    // The kick is bumped to ask again: after Try again, and on coming back
+    // from the background, where the GPU can't be used.
+    @State private var isComputerWorking = false
+    @State private var computerIsSlow = false
+    @State private var computerFailure: String?
+    @State private var computerKick = 0
     @State private var markMode: MarkMode = .dead
     // Point keys ("x,y") marked dead/seki during the scoring phase — local
     // until Finalize is tapped, mirroring client/src/pages/Game.tsx's
@@ -137,6 +147,9 @@ struct GameBoardView: View {
         guard session.currentUser != nil else { return nil }
         guard isOfflineGameId(gameId), NearbySessions.shared.transport(forGameId: gameId) == nil else { return nil }
         guard let record = try? OfflineGameStore.shared.load(gameId), record.publishedGameId == nil else { return nil }
+        // Not yet: the server would put both seats on the publisher, which
+        // loses who the opponent was. Publishing learns about it next.
+        guard record.computer == nil else { return nil }
         let flow = GameFlow.replay(record.gameEvents, configuration: record.configuration)
         let isFinished = record.scoredResult != nil || flow.status == .finished
         return isFinished ? record : nil
@@ -204,6 +217,22 @@ struct GameBoardView: View {
         .task {
             startHostingIfShared()
             await load()
+            // While the person thinks about their first move the networks
+            // get ready, so a first-time preparation is mostly spent before
+            // the computer is asked for anything.
+            if isComputerGame, game?.status == "in_progress" {
+                try? await ComputerOpponent.shared.prepare()
+            }
+        }
+        // The computer's turn, whenever it comes round: after the person's
+        // move or pass, when a game is opened on its turn, and when scoring
+        // is reopened. Not a .task(id:), whose task would be cancelled by
+        // the very reload the computer's move causes.
+        .onChange(of: computerTurnKey, initial: true) { _, _ in
+            Task { await playComputerTurn() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            if isComputerGame { Task { await ComputerOpponent.shared.unload() } }
         }
         // Keyed on socketGeneration so coming back from the background
         // tears the old socket down and starts a fresh one: a connection
@@ -241,6 +270,7 @@ struct GameBoardView: View {
             case .active:
                 if wasBackgrounded {
                     wasBackgrounded = false
+                    if isComputerGame { computerKick += 1 }
                     nearbyHost?.resume()
                     NearbySessions.shared.guest?.resume()
                     socketGeneration += 1
@@ -258,6 +288,9 @@ struct GameBoardView: View {
         .onDisappear {
             quickGame.isBoardOpen = false
             UIApplication.shared.isIdleTimerDisabled = false
+            // The networks take 60 to 200 MB; they are not needed while no
+            // computer game is open, and come back quickly.
+            if isComputerGame { Task { await ComputerOpponent.shared.unload() } }
             // Hosting lives with the board: there is nothing to play on
             // while it isn't open, so the game stops being offered rather
             // than being advertised out of sight.
@@ -291,7 +324,7 @@ struct GameBoardView: View {
                 Menu {
                     // Only meaningful while actually waiting on GNU Go —
                     // the escape hatch for a request that died mid-thought.
-                    if let game, isAiTurn(game) {
+                    if let game, isAiTurn(game), !isOfflineGameId(gameId) {
                         Button {
                             Task { await recomputeAiMove() }
                         } label: {
@@ -511,6 +544,7 @@ struct GameBoardView: View {
                 // it: a game that cannot proceed should say so before you
                 // study the position wondering whose move it is.
                 aiStalledNotice(game)
+                computerNotice
                 BoardGridView(
                     board: displayedBoard(game),
                     size: game.size,
@@ -979,7 +1013,7 @@ struct GameBoardView: View {
             return String(localized: "Nearby game")
         }
         if isOfflineGameId(gameId) {
-            return String(localized: "Offline game")
+            return game.isAiOpponent ? String(localized: "Game vs computer") : String(localized: "Offline game")
         }
         if game.isAiOpponent {
             return String(localized: "Game vs computer")
@@ -1436,7 +1470,7 @@ struct GameBoardView: View {
     // for a game shared with a nearby device, where the other player is
     // tied to this one.
     private func canContinue(_ game: GameState) -> Bool {
-        let isNearby = isNearbyGuest || (isOfflineGameId(gameId) && game.myColor != .both)
+        let isNearby = isNearbyGuest || (isOfflineGameId(gameId) && game.myColor != .both && !game.isAiOpponent)
         return game.myColor != nil && !isNearby && reviewMoveNumber != nil
     }
 
@@ -1710,6 +1744,70 @@ struct GameBoardView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
+            .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal)
+        }
+    }
+
+    // A game this device plays against the computer, as opposed to the
+    // server's computer opponents, which move on their own.
+    private var isComputerGame: Bool {
+        isOfflineGameId(gameId) && game?.isAiOpponent == true
+    }
+
+    // Changes whenever the turn does, which is when the computer may be due.
+    private var computerTurnKey: String {
+        guard isComputerGame, let game else { return "" }
+        return "\(game.status)-\(game.currentColor.rawValue)-\(computerKick)"
+    }
+
+    private func playComputerTurn() async {
+        guard let game, isComputerGame, isAiTurn(game), !isComputerWorking else { return }
+        isComputerWorking = true
+        computerFailure = nil
+        // Only said once the wait is long enough to need explaining.
+        let slow = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { computerIsSlow = true }
+        }
+        defer {
+            slow.cancel()
+            computerIsSlow = false
+            isComputerWorking = false
+        }
+        do {
+            try await transport.playComputerTurn(gameId: gameId)
+            await load(surfacingErrors: false)
+        } catch {
+            computerFailure = error.localizedDescription
+        }
+    }
+
+    @ViewBuilder
+    private var computerNotice: some View {
+        if let computerFailure, game?.status == "in_progress" {
+            VStack(spacing: 8) {
+                Text("The computer couldn't play its move.")
+                    .font(.subheadline)
+                Text(computerFailure)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Try again") { computerKick += 1 }
+                    .buttonStyle(.igo5Secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal)
+        } else if computerIsSlow {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Getting the computer ready. The first time takes up to half a minute, then it is quick.")
+                    .font(.subheadline)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
             .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal)
         }

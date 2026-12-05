@@ -20510,6 +20510,124 @@
         }
       }
     },
+    "The computer couldn't play its move." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Computer konnte seinen Zug nicht spielen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer couldn't play its move."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ordinateur n’a pas pu jouer son coup."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il computer non è riuscito a giocare la sua mossa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータが手を打てませんでした。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komputer nie mógł wykonać ruchu."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Компьютер не смог сделать ход."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Комп’ютер не зміг зробити хід."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑无法落子。"
+          }
+        }
+      }
+    },
+    "Getting the computer ready. The first time takes up to half a minute, then it is quick." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Computer wird vorbereitet. Beim ersten Mal dauert das bis zu einer halben Minute, danach geht es schnell."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting the computer ready. The first time takes up to half a minute, then it is quick."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation de l’ordinateur. La première fois, cela peut prendre jusqu’à une demi-minute, ensuite c’est rapide."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparazione del computer. La prima volta può richiedere fino a mezzo minuto, poi è veloce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータを準備しています。初回は最大30秒ほどかかりますが、次回からは速くなります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przygotowuję komputer. Za pierwszym razem trwa to do pół minuty, potem jest szybko."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Компьютер готовится. В первый раз это может занять до 30 секунд, потом всё происходит быстро."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Комп’ютер готується. Уперше це може тривати до 30 секунд, потім усе швидко."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在准备电脑对手。第一次最多需要约 30 秒，之后就很快了。"
+          }
+        }
+      }
+    },
     "W+%@" : {
       "extractionState" : "manual",
       "localizations" : {

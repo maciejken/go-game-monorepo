@@ -70,6 +70,16 @@ actor ComputerOpponent: ComputerPlaying {
             human: try KataCoreMLNetwork(url: urls.human, isHuman: true),
             main: try KataCoreMLNetwork(url: urls.main, isHuman: false)
         )
+        // The device prepares each model for its GPU the first time it is
+        // used (about twenty seconds on a first run, under a second after).
+        // Whether that lands in loading or in the first answer, one
+        // throwaway question here keeps it all in `prepare`, not in the
+        // middle of somebody's game.
+        let opening = KataEncoder.encode(
+            events: [], configuration: GameConfiguration(size: 9, handicap: 0, komi: 6.5), rank: 14
+        )
+        _ = try loaded.human.evaluate(opening.input, board: opening.board, next: kBlack)
+        _ = try loaded.main.evaluate(opening.input, board: opening.board, next: kBlack)
         networks = loaded
         return loaded
     }
