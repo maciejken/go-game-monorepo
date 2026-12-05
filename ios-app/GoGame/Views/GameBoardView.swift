@@ -147,9 +147,9 @@ struct GameBoardView: View {
         guard session.currentUser != nil else { return nil }
         guard isOfflineGameId(gameId), NearbySessions.shared.transport(forGameId: gameId) == nil else { return nil }
         guard let record = try? OfflineGameStore.shared.load(gameId), record.publishedGameId == nil else { return nil }
-        // Not yet: the server would put both seats on the publisher, which
-        // loses who the opponent was. Publishing learns about it next.
-        guard record.computer == nil else { return nil }
+        // Only to a server that keeps the computer as the opponent: an older
+        // one would put both seats on the publisher and lose who it was.
+        guard record.computer == nil || session.features.importOpponent == true else { return nil }
         let flow = GameFlow.replay(record.gameEvents, configuration: record.configuration)
         let isFinished = record.scoredResult != nil || flow.status == .finished
         return isFinished ? record : nil

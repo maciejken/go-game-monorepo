@@ -255,6 +255,53 @@ final class OfflineGameStore {
     }
 }
 
+// What POST /api/games/import is sent: the moves and settings of a finished
+// game, and the computer's seat when it played one. The result is not in
+// it; the server counts the game from the moves.
+struct PublishedGameBody: Encodable {
+    struct Event: Encodable {
+        let type: String
+        let color: String?
+        let x: Int?
+        let y: Int?
+    }
+
+    struct Opponent: Encodable {
+        let engine: String
+        let rank: String
+        // The computer's colour.
+        let colour: String
+    }
+
+    let size: Int
+    let handicap: Int
+    let komi: Double
+    let title: String?
+    let events: [Event]
+    let deadPoints: [Point]
+    let sekiPoints: [Point]
+    let tags: [String]
+    let opponent: Opponent?
+}
+
+extension OfflineGameRecord {
+    func publishedBody(tags: [String]) -> PublishedGameBody {
+        PublishedGameBody(
+            size: size,
+            handicap: handicap,
+            komi: komi,
+            title: title,
+            events: events.map { event in
+                PublishedGameBody.Event(type: event.type, color: event.color?.rawValue, x: event.point?.x, y: event.point?.y)
+            },
+            deadPoints: deadPoints,
+            sekiPoints: sekiPoints,
+            tags: tags,
+            opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) }
+        )
+    }
+}
+
 extension OfflineGameRecord {
     // The list shows server games and offline ones side by side, so an
     // offline game has to describe itself in the same shape.

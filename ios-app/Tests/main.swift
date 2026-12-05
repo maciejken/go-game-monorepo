@@ -888,6 +888,32 @@ do {
         (try runBlocking { try await transport.state(gameId: plain.id) }).isAiOpponent == false,
         "computer: a plain offline game claims a computer opponent"
     )
+
+    // What publishing sends: the computer's seat when it played one, and
+    // nothing of the kind when it did not.
+    func publishedJSON(_ record: OfflineGameRecord) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(record.publishedBody(tags: ["night"]))
+        return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+    }
+    let vsComputer = try transport.store.load(game.id)  // the computer was white, 5k
+    let sent = try publishedJSON(vsComputer)
+    let opponent = sent["opponent"] as? [String: Any]
+    expect(
+        opponent?["engine"] as? String == "katago" && opponent?["rank"] as? String == "5k" && opponent?["colour"] as? String == "white",
+        "publish: the opponent was \(String(describing: opponent))"
+    )
+    let sentEvents = sent["events"] as? [[String: Any]] ?? []
+    expect(
+        sentEvents.count == vsComputer.events.count && sentEvents.first?["type"] as? String == "move"
+            && sentEvents.first?["x"] as? Int == 0 && sentEvents.first?["color"] as? String == "black",
+        "publish: the moves did not go as they were played"
+    )
+    expect(sent["tags"] as? [String] == ["night"] && sent["komi"] as? Double == 6.5, "publish: tags or komi")
+    expect(try publishedJSON(try transport.store.load(plain.id))["opponent"] == nil, "publish: a game without a computer named one")
+    expect(
+        (try publishedJSON(try transport.store.load(first.id))["opponent"] as? [String: Any])?["colour"] as? String == "black",
+        "publish: the computer's colour when it took black"
+    )
 }
 
 if failures.isEmpty {

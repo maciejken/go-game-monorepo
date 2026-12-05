@@ -39,4 +39,8 @@ struct ServerFeatures: Codable {
     // property fails the decoding of the whole struct — which would be the
     // sign-in call itself.
     var katago: Bool?
+    // Whether a game published from this device may name the computer as
+    // its opponent. Absent from a server that predates it, which would
+    // keep both seats as the publisher's and lose who the opponent was.
+    var importOpponent: Bool?
 }
