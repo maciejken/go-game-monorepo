@@ -123,6 +123,13 @@ struct OfflineGameRecord: Codable {
 
     var tagList: [String] { tags ?? [] }
 
+    /// What the person is called in their own seat: the one that is not the
+    /// computer's, or either of the two when they hold both.
+    var personName: String? {
+        guard let computer else { return blackName ?? whiteName }
+        return computer.colour == .black ? whiteName : blackName
+    }
+
     /// The id the server knows this game by when it keeps it (sync): the
     /// device's own, without the prefix that says where the game lives.
     var serverId: String {
@@ -448,8 +455,10 @@ final class OfflineGameStore {
             .map { TagSuggestion(tag: $0.tag, isPublic: false, count: $0.count) }
     }
 
-    func delete(_ id: String) throws {
-        if let record = try? load(id), record.syncedAt != nil {
+    /// `queueingServerDelete` is false when the game is deleted here because
+    /// it was deleted on the server, which has nothing left to be told.
+    func delete(_ id: String, queueingServerDelete: Bool = true) throws {
+        if queueingServerDelete, let record = try? load(id), record.syncedAt != nil {
             let waiting = Self.pendingServerDeletes()
             if !waiting.contains(record.serverId) {
                 UserDefaults.standard.set(waiting + [record.serverId], forKey: Self.pendingDeletesKey)
@@ -520,6 +529,102 @@ extension OfflineGameRecord {
             tags: tags,
             opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) }
         )
+    }
+}
+
+// A game as the server keeps it for sync — what GET /api/games/:id/sync-log
+// answers, in the same shape a device sends one.
+struct SyncedLog: Decodable {
+    struct Event: Decodable {
+        let type: String
+        let color: StoneColor?
+        let x: Int?
+        let y: Int?
+    }
+
+    struct Opponent: Decodable {
+        let engine: String
+        let rank: String
+        let colour: StoneColor
+    }
+
+    let size: Int
+    let handicap: Int
+    let komi: Double
+    let title: String?
+    let opponent: Opponent?
+    let events: [Event]
+    let deadPoints: [Point]
+    let sekiPoints: [Point]
+    let scored: Bool
+    let tags: [String]
+    let updatedAt: Int?
+}
+
+extension OfflineGameStore {
+    /// Takes a game the server keeps into this phone, to be played here: the
+    /// computer's turn is answered by the phone that has the game open. The
+    /// newest copy wins, so a copy here that is at least as new stays as it
+    /// is, and one that is older is replaced (the id and the date it was
+    /// started stay). Nothing here counts as a change: it is what the server
+    /// has, so it is not sent back.
+    @discardableResult
+    func adopt(_ log: SyncedLog, serverId: String, myName: String?) throws -> OfflineGameRecord {
+        let id = offlineGameIdPrefix + serverId
+        let existing = try? load(id)
+        let serverAt = log.updatedAt ?? 0
+        if let existing, existing.updatedAt >= serverAt {
+            return existing
+        }
+
+        let configuration = GameConfiguration(size: log.size, handicap: log.handicap, komi: log.komi)
+        var events = GameFlow.openingEvents(configuration: configuration)
+        for event in log.events {
+            switch (event.type, event.color) {
+            case let ("move", colour?):
+                if let x = event.x, let y = event.y { events.append(.move(color: colour, point: Point(x: x, y: y))) }
+            case let ("pass", colour?):
+                events.append(.pass(color: colour))
+            case let ("resign", colour?):
+                events.append(.resign(color: colour))
+            default:
+                break
+            }
+        }
+
+        let computer = log.opponent.map { ComputerSeat(rank: $0.rank, colour: $0.colour) }
+        let computerName = computer.map { "KataGo \($0.rank)" }
+        var record = OfflineGameRecord(
+            id: id,
+            title: log.title,
+            size: log.size,
+            handicap: log.handicap,
+            komi: configuration.komi,
+            createdAt: existing?.createdAt ?? serverAt,
+            updatedAt: serverAt,
+            events: events.map(StoredGameEvent.init),
+            deadPoints: log.deadPoints,
+            sekiPoints: log.sekiPoints,
+            blackName: computer.map { $0.colour == .black ? computerName : myName } ?? myName,
+            whiteName: computer.map { $0.colour == .white ? computerName : myName } ?? myName,
+            hostColor: nil,
+            computer: computer,
+            tags: log.tags.isEmpty ? nil : log.tags,
+            syncedAt: serverAt,
+            scoredResult: nil,
+            scoredBlack: nil,
+            scoredWhite: nil
+        )
+        if log.scored {
+            let flow = GameFlow.replay(record.gameEvents, configuration: configuration)
+            let (effective, adjusted) = applyDeadStones(flow.board, flow.captures, log.deadPoints)
+            let score = scoreBoard(effective, adjusted, komi: configuration.komi, declaredSekiPoints: log.sekiPoints)
+            record.scoredResult = GameFlow.shortResult(forScore: score)
+            record.scoredBlack = score.black
+            record.scoredWhite = score.white
+        }
+        try save(record, touching: false)
+        return record
     }
 }
 

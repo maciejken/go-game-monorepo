@@ -437,6 +437,28 @@ enum APIClient {
         try await put("api/games/\(record.serverId)/sync", body: record.syncBody())
     }
 
+    /// What changed on the server since `since` (its own clock): the games kept
+    /// there by sync, with the device time of each copy, and the ones deleted.
+    struct SyncFeed: Decodable {
+        struct Entry: Decodable {
+            let id: String
+            let updatedAt: Int?
+        }
+
+        let now: Int
+        let games: [Entry]
+        let deleted: [String]
+    }
+
+    static func syncFeed(since: Int) async throws -> SyncFeed {
+        try await get("api/sync?since=\(since)")
+    }
+
+    /// The server's copy of a game it keeps by sync, as a device sends one.
+    static func syncLog(id: String) async throws -> SyncedLog {
+        try await get("api/games/\(id)/sync-log")
+    }
+
     struct SyncedGame: Decodable {
         let id: String
         let status: String

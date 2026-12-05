@@ -54,6 +54,10 @@ struct GameState: Codable {
     var scoringMarks: ScoringMarks? = nil
     var scoringConfirmedBy: [StoneColor]? = nil
     let isAiOpponent: Bool
+    // Played on a device and only stored on the server (sync): nothing can be
+    // done to it from here, and the app takes it onto the phone to carry on.
+    // Absent from a server that predates it.
+    var playedOnDevice: Bool? = nil
     // The computer ran out of time on this position and the server has stopped
     // waiting for it. Optional so the app still decodes against a server
     // that predates the field, where a stalled game simply looks like a

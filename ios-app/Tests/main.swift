@@ -769,6 +769,64 @@ do {
     expect(!OfflineGameStore.pendingServerDeletes().contains(changed.serverId), "sync: a queued delete would not clear")
 }
 
+// Taking a game the server keeps onto the phone: the newest copy wins.
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-adopt-\(UUID().uuidString)")
+    let store = OfflineGameStore(directory: scratch)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    func log(_ json: String) throws -> SyncedLog {
+        try JSONDecoder().decode(SyncedLog.self, from: Data(json.utf8))
+    }
+    let opening = try log("""
+    {"size":9,"handicap":0,"komi":6.5,"title":"From the other phone","opponent":{"engine":"katago","rank":"5k","colour":"black"},
+     "events":[{"type":"move","color":"black","x":4,"y":4},{"type":"move","color":"white","x":2,"y":2},{"type":"pass","color":"black"}],
+     "deadPoints":[],"sekiPoints":[],"scored":false,"tags":["blitz"],"updatedAt":5000}
+    """)
+    let serverId = "11111111-2222-3333-4444-555555555555"
+    let taken = try store.adopt(opening, serverId: serverId, myName: "Ada")
+    expect(taken.id == "offline-" + serverId && taken.serverId == serverId, "adopt: the id")
+    expect(taken.gameEvents.count == 3 && taken.title == "From the other phone" && taken.tagList == ["blitz"], "adopt: the log, title or tags")
+    expect(taken.computer == ComputerSeat(rank: "5k", colour: .black) && taken.myColor == .white, "adopt: the computer's seat")
+    expect(taken.blackName == "KataGo 5k" && taken.whiteName == "Ada", "adopt: names \(taken.blackName ?? "-")/\(taken.whiteName ?? "-")")
+    expect(taken.updatedAt == 5000 && taken.syncedAt == 5000 && !taken.isDueForSync(since: 0), "adopt: a game just taken in is due to be sent back")
+    expect(taken.scoredResult == nil && !taken.isFinished, "adopt: an unscored game is not finished")
+    let flow = GameFlow.replay(taken.gameEvents, configuration: taken.configuration)
+    expect(flow.currentColor == .white, "adopt: whose turn: \(flow.currentColor)")
+    let loaded = try store.load(taken.id)
+    expect(loaded.gameEvents.count == 3, "adopt: not kept")
+    expect(taken.personName == "Ada" && taken.myColor == .white, "adopt: the person's name is the one not on the computer's seat")
+
+    // The newest wins, in both directions.
+    let older = try log("""
+    {"size":9,"handicap":0,"komi":6.5,"title":null,"opponent":null,"events":[],"deadPoints":[],"sekiPoints":[],"scored":false,"tags":[],"updatedAt":4000}
+    """)
+    let kept = try store.adopt(older, serverId: serverId, myName: "Ada")
+    expect(kept.gameEvents.count == 3 && kept.updatedAt == 5000, "adopt: an older copy replaced a newer one")
+    let newer = try log("""
+    {"size":9,"handicap":0,"komi":6.5,"title":"Renamed","opponent":{"engine":"katago","rank":"5k","colour":"black"},
+     "events":[{"type":"move","color":"black","x":4,"y":4},{"type":"move","color":"white","x":2,"y":2},{"type":"pass","color":"black"},{"type":"pass","color":"white"}],
+     "deadPoints":[],"sekiPoints":[],"scored":true,"tags":[],"updatedAt":9000}
+    """)
+    let replaced = try store.adopt(newer, serverId: serverId, myName: "Ada")
+    expect(replaced.id == taken.id && replaced.createdAt == taken.createdAt && replaced.updatedAt == 9000, "adopt: a newer copy kept the old id or date")
+    expect(replaced.title == "Renamed" && replaced.gameEvents.count == 4 && replaced.tagList.isEmpty, "adopt: a newer copy was not taken")
+    expect(replaced.scoredResult != nil && replaced.isFinished, "adopt: a scored game is finished (\(replaced.scoredResult ?? "-"))")
+
+    // A game with handicap stones starts from them, and one played by hand has both seats.
+    let plain = try log("""
+    {"size":9,"handicap":2,"komi":0.5,"title":null,"opponent":null,"events":[{"type":"move","color":"white","x":4,"y":4}],
+     "deadPoints":[],"sekiPoints":[],"scored":false,"tags":[],"updatedAt":1000}
+    """)
+    let handicap = try store.adopt(plain, serverId: "99999999-2222-3333-4444-555555555555", myName: "Ada")
+    expect(handicap.gameEvents.count == 2 && handicap.computer == nil && handicap.blackName == "Ada" && handicap.whiteName == "Ada", "adopt: a game played by hand")
+    expect(handicap.myColor == .both, "adopt: both colours are the person's")
+
+    // Deleted on the server: gone here, with nothing to tell it.
+    try store.delete(handicap.id, queueingServerDelete: false)
+    expect(!OfflineGameStore.pendingServerDeletes().contains(handicap.serverId), "adopt: a delete of what the server deleted was queued")
+}
+
 // And once more with two devices: the guest's half of the game goes over a
 // link to the host, which referees it with the very same LocalTransport. The
 // link here is a pair of in-memory ends rather than MultipeerConnectivity —

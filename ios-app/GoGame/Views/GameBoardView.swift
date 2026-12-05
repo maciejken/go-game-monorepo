@@ -275,6 +275,13 @@ struct GameBoardView: View {
                 NotificationCenter.default.post(name: .offlineGameFinished, object: nil)
             }
         }
+        // A game the server only stores, because it is played on a device,
+        // is taken onto this phone to be carried on here.
+        .task(id: game?.playedOnDevice == true) { await adoptDeviceGame() }
+        // The server had a newer copy of this game and it has been brought in.
+        .onReceive(NotificationCenter.default.publisher(for: .offlineGamePulled)) { note in
+            if note.object as? String == gameId { Task { await load() } }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
@@ -2489,6 +2496,21 @@ struct GameBoardView: View {
 
     // The new game is opened the way a game link opens one, replacing this
     // board with its own.
+    // Opening a game that is played on a device, from the list or a link, shows
+    // what the server has — which it only stores. So the game is fetched into
+    // this phone and the board replaced by the phone's own, where the computer
+    // answers and the moves are kept and sent back.
+    private func adoptDeviceGame() async {
+        guard game?.playedOnDevice == true, !isOfflineGameId(gameId), session.currentUser != nil else { return }
+        do {
+            let log = try await APIClient.syncLog(id: gameId)
+            let record = try OfflineGameStore.shared.adopt(log, serverId: gameId, myName: session.currentUser?.username)
+            deepLinkRouter.targetGameId = record.id
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func continueGame() async {
         guard let reviewMoveNumber, !isBusy else { return }
         isBusy = true
