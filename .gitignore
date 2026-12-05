@@ -14,3 +14,6 @@ vision-service
 ios-app/**/xcuserdata/
 ios-app/**/*.xcuserstate
 ios-app/**/DerivedData/
+# The two converted KataGo networks (83 MB): not in git, see scripts/fetch-katago-models.sh
+ios-app/GoGame/KataGoModels/
+ios-app/.katago-models.sha256
