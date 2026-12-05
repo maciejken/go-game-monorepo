@@ -13,6 +13,9 @@ struct ProgressPreset: Codable {
     let komi: Double
     let timeControl: String?
     let opponentUsername: String?
+    // The rank of a series against KataGo; nil for any rank, and from a
+    // server that predates it.
+    let katagoRank: String?
 }
 
 struct ProgressGame: Codable, Identifiable {

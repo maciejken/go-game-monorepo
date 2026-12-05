@@ -296,7 +296,8 @@ struct ProgressChartView: View {
         var parts: [String] = []
         switch preset.mode {
         case "katago", "computer":
-            parts.append(String(localized: "Vs. Computer (KataGo)"))
+            // Named as it is everywhere else: "KataGo 5k".
+            parts.append(preset.katagoRank.map { "KataGo \($0)" } ?? "KataGo")
         case "remote":
             parts.append(preset.opponentUsername ?? String(localized: "Remote"))
         default:
@@ -314,14 +315,7 @@ struct ProgressChartView: View {
         // Always said, including when there is no clock: "no limit" is a
         // condition the games were played under as much as ten minutes is,
         // and leaving it out would read as the setting being unknown.
-        switch preset.timeControl {
-        case "standard":
-            parts.append(String(localized: "10 minutes"))
-        case "correspondence":
-            parts.append(String(localized: "24h per move"))
-        default:
-            parts.append(String(localized: "Unlimited"))
-        }
+        parts.append(timeDetail(preset.timeControl.flatMap(TimeControl.init(rawValue:))))
         return parts.joined(separator: " · ")
     }
 
