@@ -1247,7 +1247,10 @@ struct GameBoardView: View {
                             .fill(tint)
                             .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
                             .overlay { if confirming { tick } }
-                            .frame(width: 44, height: 44)
+                            // The glass button above renders 58 pt from a
+                            // 44 pt label (it pads the label); drawn by hand
+                            // this one has to be given the size itself.
+                            .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(confirming ? Text("Confirm move") : Text("."))
@@ -1308,7 +1311,10 @@ struct GameBoardView: View {
                         Button {
                             showResultSheet = true
                         } label: {
+                            // 52 pt of label in glass renders 66; the same
+                            // padding the glass adds, so this is as big.
                             label
+                                .padding(7)
                                 .background(tint, in: Circle())
                                 .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
                         }
