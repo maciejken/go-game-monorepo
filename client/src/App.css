@@ -1368,53 +1368,6 @@
   background: #0a0a0a;
 }
 
-/* Self-hosted DSEG7-Classic (SIL OFL 1.1 — see
-   public/fonts/dseg7-classic/LICENSE.txt), a seven-segment "digital clock"
-   style font used only for the level number below. */
-@font-face {
-  font-family: 'DSEG7-Classic';
-  src:
-    url('/fonts/dseg7-classic/DSEG7Classic-Regular.woff2') format('woff2'),
-    url('/fonts/dseg7-classic/DSEG7Classic-Regular.woff') format('woff');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* Fourteen-segment sibling of the above (SIL OFL 1.1 — see
-   public/fonts/dseg14-classic/LICENSE.txt) — DSEG7 has no segments to form
-   letters, so level 10 switches to this one to render as a single "X"
-   instead of two digits. */
-@font-face {
-  font-family: 'DSEG14-Classic';
-  src:
-    url('/fonts/dseg14-classic/DSEG14Classic-Regular.woff2') format('woff2'),
-    url('/fonts/dseg14-classic/DSEG14Classic-Regular.woff') format('woff');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* GNU Go's current search level, shown on the footer turn marker while
-   it's the AI's turn — normally just its configured difficulty, but a
-   slow position can force a step down (see ai_current_level server-side),
-   so this is the one place a human can see that happening live. */
-.go-stone-level {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-family: 'DSEG7-Classic', monospace;
-  font-size: 13px;
-  line-height: 1;
-  pointer-events: none;
-}
-
-/* The footer turn marker is a 44px stone, not a board-sized one. */
-.go-turn-toggle .go-stone-level {
-  font-size: 22px;
-}
-
 /* The tick on the turn button's stone while it confirms a move. */
 .go-stone-confirm {
   position: absolute;
@@ -1428,18 +1381,6 @@
 }
 
 .go-stone--white .go-stone-confirm {
-  color: #0a0a0a;
-}
-
-.go-stone-level--ten {
-  font-family: 'DSEG14-Classic', monospace;
-}
-
-.go-stone--black .go-stone-level {
-  color: #ffffff;
-}
-
-.go-stone--white .go-stone-level {
   color: #0a0a0a;
 }
 
@@ -1746,7 +1687,7 @@
   text-decoration: none;
 }
 
-/* Shown above the board when GNU Go timed out on a position, with the
+/* Shown above the board when the computer timed out on a position, with the
    nudge that is otherwise only in the menu. Mirrors the iOS notice:
    enough colour to be noticed over a board, not enough to read as an
    error — nothing is broken, the engine just gave up on one position. */
@@ -1790,92 +1731,6 @@
 
 .site-footer a {
   color: inherit;
-}
-
-/* The GNU Go performance report. A debug screen behind a server flag, so
-   it is plain: numbers, a chart, and a table saying the same thing for
-   anyone who cannot separate the two lighter series by colour. */
-.perf-page {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 16px;
-}
-
-.perf-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  margin: 16px 0 24px;
-}
-
-.perf-summary div {
-  min-width: 120px;
-}
-
-.perf-summary dt {
-  font-size: 13px;
-  color: var(--text);
-}
-
-.perf-summary dd {
-  margin: 2px 0 0;
-  font: 600 22px/1.2 var(--sans);
-  color: var(--text-h);
-}
-
-.perf-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  list-style: none;
-  padding: 0;
-  margin: 0 0 8px;
-  font-size: 14px;
-}
-
-.perf-legend li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.perf-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
-
-.perf-chart-scroll {
-  overflow-x: auto;
-  padding-bottom: 8px;
-}
-
-.perf-chart a:hover rect {
-  opacity: 0.75;
-}
-
-.perf-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 24px 0;
-  font: 14px/1.4 var(--mono);
-}
-
-.perf-table th,
-.perf-table td {
-  padding: 4px 8px;
-  text-align: right;
-  border-bottom: 1px solid var(--border);
-}
-
-.perf-table th:first-child,
-.perf-table td:first-child {
-  text-align: left;
-}
-
-.perf-table th {
-  color: var(--text);
-  font-weight: 500;
 }
 
 /* The admin pages (reports, users): a column of cards that stacks the same

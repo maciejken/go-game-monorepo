@@ -27,13 +27,6 @@ export const certPath = process.env.CERT_PATH;
 // Off where this process is the edge server, as it is on the Pi.
 export const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
 
-// Games against GNU Go, on or off for this server. Off unless asked for:
-// a host that has the binary and wants to spawn a process per move says
-// GNUGO_ENABLED=true, and everywhere else — including a machine that
-// happens to have gnugo installed for other reasons — the clients simply
-// don't offer the mode.
-export const gnugoEnabled = process.env.GNUGO_ENABLED === 'true';
-
 // Taking a move back, on or off for this server. On unless asked otherwise —
 // it has always been there — so the way to switch it off is UNDO_ENABLED=false.
 // Off, the undo endpoint refuses, the web client stops offering the button
@@ -43,11 +36,6 @@ export const gnugoEnabled = process.env.GNUGO_ENABLED === 'true';
 // when undo needs to be out of the way — the iOS app has no way to answer a
 // request, and while one is waiting nobody can move.
 export const undoEnabled = process.env.UNDO_ENABLED !== 'false';
-
-// Times every GNU Go move and keeps the numbers, for the per-game report.
-// Off unless asked for: the measuring is free, but a row per AI move on a
-// server nobody is watching is a table that only grows.
-export const gnugoDebugPerformance = process.env.GNUGO_DEBUG_PERFORMANCE === 'true';
 
 export const apnsKeyPath = process.env.APNS_KEY_PATH;
 export const apnsKeyId = process.env.APNS_KEY_ID;
@@ -70,7 +58,7 @@ export const loginLimit = Number(process.env.LOGIN_RATE_LIMIT) || 5;
 // big enough to hold its networks (this one is too small). Both must be set
 // for the mode to be offered; unset, nothing asks for it and nothing tries
 // to reach it. The token is what the service checks on every request.
-// And like GNU Go it is off unless asked for: KATAGO_ENABLED=true. Off, the
+// It is off unless asked for: KATAGO_ENABLED=true. Off, the
 // clients don't offer the mode, a game of it can't be started, the service
 // is never probed, and a move a game of it is waiting for is not asked for
 // (the game waits, as when the service does not answer).

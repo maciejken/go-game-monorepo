@@ -9,8 +9,8 @@ import Foundation
 // started it; both will arrive as further implementations, and the views
 // that call these methods will not be able to tell which one they have.
 //
-// Two of these are server-only ideas: only the server runs GNU Go, and only
-// the server has invitations to answer. Implementations that can't do them
+// Two of these are server-only ideas: only the server runs KataGo's service
+// (recomputing its move), and only the server has invitations to answer. Implementations that can't do them
 // throw GameTransportError.unsupported rather than pretending.
 protocol GameTransport {
     func state(gameId: String) async throws -> GameState

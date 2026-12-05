@@ -477,7 +477,6 @@ extension OfflineGameRecord {
             whiteUserId: nil,
             myColor: myColor,
             isAiOpponent: computer != nil,
-            gnugoLevel: nil,
             katagoRank: computer?.rank,
             timeControl: nil,
             starred: false,

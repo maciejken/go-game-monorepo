@@ -1,7 +1,7 @@
 {
   "name": "Igo5 Online",
   "short_name": "Igo5",
-  "description": "Play Go online — local, remote, or against GNU Go.",
+  "description": "Play Go online — on one board, or against another player.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

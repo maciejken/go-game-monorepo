@@ -44,7 +44,7 @@ struct GameState: Codable {
     // point count to break down). Mirrors client/src/services/api.ts's
     // resultBreakdown.
     let resultBreakdown: ResultBreakdown?
-    // Reopen-scoring negotiation state + whether the opponent is GNU Go —
+    // Reopen-scoring negotiation state + whether the opponent is the computer —
     // mirrors client/src/services/api.ts's pendingReopenBy/isAiOpponent,
     // used by the reopen-scoring button's label/behavior (immediate for a
     // local or AI game, request-then-confirm between two real players).
@@ -54,14 +54,11 @@ struct GameState: Codable {
     var scoringMarks: ScoringMarks? = nil
     var scoringConfirmedBy: [StoneColor]? = nil
     let isAiOpponent: Bool
-    // GNU Go ran out of time on this position and the server has stopped
+    // The computer ran out of time on this position and the server has stopped
     // waiting for it. Optional so the app still decodes against a server
     // that predates the field, where a stalled game simply looks like a
     // thinking one, as it always did.
     let aiStalled: Bool?
-    // nil for a human game; the level GNU Go was created to play at
-    // otherwise. Shown under GNU Go's name in the result sheet.
-    let gnugoLevel: Int?
     // The rank KataGo was created to play like; nil for any other game, and
     // from a server that predates it.
     var katagoRank: String?

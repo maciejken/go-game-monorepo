@@ -12,7 +12,6 @@ struct ProgressPreset: Codable {
     let handicap: Int
     let komi: Double
     let timeControl: String?
-    let gnugoLevel: Int?
     let opponentUsername: String?
 }
 

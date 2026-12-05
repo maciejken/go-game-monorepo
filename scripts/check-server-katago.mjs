@@ -95,7 +95,6 @@ expect(opened.body?.katagoRank === '1d', `rank was ${opened.body?.katagoRank}`);
 expect(opened.body?.isAiOpponent === true, 'the opponent is not the computer account');
 // The computer plays as its own account, not as GNU Go.
 expect(opened.body?.blackUsername === 'katago', `KataGo played as ${opened.body?.blackUsername}`);
-expect(opened.body?.gnugoLevel === null, `a KataGo game carries a GNU Go level: ${opened.body?.gnugoLevel}`);
 
 const [first] = await requestsSeen();
 expect(first?.size === 9 && first?.komi === 6.5, `size/komi sent: ${JSON.stringify(first)}`);
@@ -155,13 +154,11 @@ expect(recovered.body?.aiStalled === false, 'the game still says it is stalled a
 
 const recent = await player('GET', '/api/games/recent-vs?ai=katago');
 expect(recent.body?.katagoRank === '5k', `the remembered rank: ${JSON.stringify(recent.body)}`);
-expect(recent.body?.gnugoLevel === null, `a rank came back as a GNU Go level: ${recent.body?.gnugoLevel}`);
 
-// Each computer opponent has its own history: none of these games was
-// against GNU Go, so asking about it (as an older client does, with ai=1)
-// finds nothing to carry over.
+// GNU Go is retired, so asking about it (as an older client does, with
+// ai=1) is a question without an opponent in it.
 const gnugoHistory = await player('GET', '/api/games/recent-vs?ai=1');
-expect(gnugoHistory.body === null, `GNU Go's history held KataGo games: ${JSON.stringify(gnugoHistory.body)}`);
+expect(gnugoHistory.status === 400, `asking for GNU Go's history: got ${gnugoHistory.status}, expected a refusal`);
 
 const saved = await player('PUT', '/api/quick-game-preset', {
   mode: 'katago', size: 9, handicap: 0, komi: 6.5, timeControl: 'standard', color: 'black', katagoRank: '3d',

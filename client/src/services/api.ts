@@ -41,8 +41,8 @@ export interface UserProfile {
   // Whether *you* block this person. Never the other way round: a block is
   // meant to be invisible to whoever it is aimed at.
   blocked: boolean;
-  // GNU Go's own account, which is nobody's doing and so offers neither
-  // blocking nor reporting. Optional, so an older server still decodes.
+  // A computer opponent's account, which is nobody's doing and so offers
+  // neither blocking nor reporting. Optional, so an older server still decodes.
   isAi?: boolean;
   // Only in the admin's view of somebody else: when they were suspended.
   suspendedAt?: number | null;
@@ -100,11 +100,9 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   scoringMarks?: { dead: Point[]; seki: Point[] } | null;
   scoringConfirmedBy?: Color[] | null;
   isAiOpponent: boolean;
-  gnugoLevel: number | null;
   // Optional: a server that predates KataGo games never sends it.
   katagoRank?: string | null;
-  aiCurrentLevel: number | null;
-  // GNU Go ran out of time on this position and the server stopped
+  // The computer ran out of time on this position and the server stopped
   // waiting. Optional: a server that predates the field simply never
   // says so, and a stalled game looks like a thinking one, as before.
   aiStalled?: boolean;
@@ -134,7 +132,6 @@ export interface GameSummary {
   whiteUserId: string | null;
   myColor: MyColor;
   isAiOpponent: boolean;
-  gnugoLevel: number | null;
   katagoRank?: string | null;
   timeControl: StoredTimeControl;
   starred: boolean;
@@ -310,18 +307,13 @@ export async function listGames(
 
 export interface RecentGameVsOpponent {
   handicap: number;
-  gnugoLevel: number | null;
   katagoRank?: string | null;
 }
 
-// Backs the new-game form's handicap/level auto-fill — the most recent
-// past game against this opponent (a human by username, or the computer
-// via `ai: 'gnugo' | 'katago'`), or null if there isn't one.
-export function recentGameVs(
-  opponent: { username: string } | { ai: 'gnugo' | 'katago' },
-): Promise<RecentGameVsOpponent | null> {
-  const params =
-    'ai' in opponent ? new URLSearchParams({ ai: opponent.ai }) : new URLSearchParams({ opponentUsername: opponent.username });
+// Backs the new-game form's handicap auto-fill — the most recent past game
+// against this opponent (a human, by username), or null if there isn't one.
+export function recentGameVs(opponent: { username: string }): Promise<RecentGameVsOpponent | null> {
+  const params = new URLSearchParams({ opponentUsername: opponent.username });
   return fetch(`${API_BASE}/games/recent-vs?${params}`).then((res) => handle<RecentGameVsOpponent | null>(res));
 }
 
@@ -366,13 +358,10 @@ export interface CreateGameOptions {
   handicap?: number;
   komi?: number;
   title?: string;
-  mode?: 'local' | 'remote' | 'gnugo' | 'katago';
+  mode?: 'local' | 'remote';
   timeControl?: TimeControlName;
   color?: Color | 'random';
   opponentUsername?: string;
-  level?: number;
-  // One of the ranks KataGo can play like ('5k', '1d'), for mode 'katago'.
-  rank?: string;
 }
 
 export function createGame(options: CreateGameOptions = {}): Promise<GameResponse> {
@@ -429,7 +418,7 @@ export function removeGameTag(id: string, tag: string): Promise<{ tags: string[]
   }).then((res) => handle<{ tags: string[]; publicTags?: string[] }>(res));
 }
 
-// Asks the server to have GNU Go think again about the move it owes —
+// Asks the server to have the computer think again about the move it owes —
 // the escape hatch for a request that died mid-thought (see the same
 // endpoint's use from the iOS app).
 export function recomputeAiMove(id: string): Promise<void> {
@@ -571,17 +560,13 @@ export async function logout(): Promise<void> {
   await fetch(`${API_BASE}/auth/logout`, { method: 'POST' });
 }
 
-// What the server this client is talking to can do. A server either plays
-// GNU Go games or it doesn't, and that doesn't change while it runs, so it
-// rides along with the launch call that asks who is signed in.
+// What the server this client is talking to can do. It doesn't change while
+// the server runs, so it rides along with the launch call that asks who is
+// signed in.
 export interface ServerFeatures {
-  gnugo: boolean;
   // Whether this server can reach a KataGo to play against right now.
   // Optional: a server that predates it has none.
   katago?: boolean;
-  // Whether this server times GNU Go moves — if it doesn't, there is no
-  // report to offer and the link stays hidden.
-  gnugoDebugPerformance?: boolean;
   // Whether this server lets players take moves back. Optional: a server
   // that predates the switch simply does, so absent means yes.
   undo?: boolean;
@@ -589,7 +574,7 @@ export interface ServerFeatures {
 
 // True for a server old enough not to say, which is how every server
 // behaved before there was anything to ask.
-export const DEFAULT_FEATURES: ServerFeatures = { gnugo: true, gnugoDebugPerformance: false };
+export const DEFAULT_FEATURES: ServerFeatures = {};
 
 export function getMe(): Promise<{ user: AuthUser | null; features: ServerFeatures; isAdmin: boolean }> {
   return fetch(`${API_BASE}/auth/me`)
@@ -733,24 +718,4 @@ async function patchSetting(body: Record<string, unknown>): Promise<void> {
     const data = await res.json().catch(() => null);
     throw new Error(data?.error ?? 'Failed to update setting');
   }
-}
-
-// What one GNU Go move cost, split into the phases it is made of. Only
-// collected on a server running with GNUGO_DEBUG_PERFORMANCE.
-export interface GnugoTiming {
-  moveNumber: number;
-  level: number;
-  boardSize: number;
-  movesReplayed: number;
-  queueWaitMs: number;
-  setupMs: number;
-  replayMs: number;
-  genmoveMs: number;
-  totalMs: number;
-  // Linux only — null where /proc isn't there to read.
-  cpuMs: number | null;
-}
-
-export function listGnugoTimings(gameId: string): Promise<GnugoTiming[]> {
-  return fetch(`${API_BASE}/games/${gameId}/gnugo-timings`).then((res) => handle<GnugoTiming[]>(res));
 }

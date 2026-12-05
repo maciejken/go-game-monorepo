@@ -134,7 +134,7 @@ struct MainTabView: View {
         }
     }
 
-    // The one-open-short-game limits, GNU Go's availability and whether
+    // The one-open-short-game limits, the opponent's availability and whether
     // the saved opponent still accepts invitations are all decided by the
     // create endpoint, so a shake can legitimately fail — hence the alert
     // rather than silence. Routing through deepLinkRouter reuses the same

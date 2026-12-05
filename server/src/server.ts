@@ -32,7 +32,7 @@ import {
 } from 'shared';
 
 import {
-  dbPath, port, httpsPort, keyPath, certPath, trustProxy, aasaApp, registerLimit, gnugoDebugPerformance, adminUsername,
+  dbPath, port, httpsPort, keyPath, certPath, trustProxy, aasaApp, registerLimit, adminUsername,
   supportEmail, loginLimit, undoEnabled,
 } from './config.js';
 import {
@@ -52,7 +52,6 @@ import {
 } from './auth.js';
 import { seedDefaultUser, seedAiUsers, getAiUserId, getAiUserIds, aiEngineOf } from './seed.js';
 import { attachWebSocketServer, broadcastGameUpdate, broadcastGamesListUpdate } from './ws.js';
-import { generateAiMove, isGnuGoAvailable, type AiMoveOutcome, type AiMoveTimings } from './gnugo.js';
 import type { AiMoveResult, ReplayMove } from './gtp.js';
 import { generateKatagoMove, isKatagoAvailable, KATAGO_RANKS } from './katago.js';
 import { isApnsConfigured, sendPushNotification, type PushData } from './apns.js';
@@ -258,10 +257,8 @@ interface GameRow {
   black_periods_left: number | null;
   white_periods_left: number | null;
   turn_started_at: number | null;
-  gnugo_level: number | null;
   katago_rank: string | null;
   komi: number | null;
-  ai_current_level: number | null;
   invited_user_id: string | null;
   invite_status: string | null;
 }
@@ -289,7 +286,7 @@ function getGameRow(id: string): GameRow | undefined {
            scoring_marks, scoring_confirmed_by,
            time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
            black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-           gnugo_level, katago_rank, komi, ai_current_level, invited_user_id, invite_status
+           katago_rank, komi, invited_user_id, invite_status
     FROM games WHERE id = ?
   `).get(id) as GameRow | undefined;
 }
@@ -341,11 +338,6 @@ function readScoringConfirmed(game: GameRow): Color[] {
 // black_user_id/white_user_id are the inviter and invitee, nobody else).
 function inviterIdFor(game: GameRow): string | null {
   return game.invited_user_id === game.black_user_id ? game.white_user_id : game.black_user_id;
-}
-
-function setAiCurrentLevel(gameId: string, level: number): void {
-  db.prepare('UPDATE games SET ai_current_level = ? WHERE id = ?').run(level, gameId);
-  broadcastGameUpdate(gameId);
 }
 
 // Falls back to the handicap-derived default for games created before the
@@ -417,7 +409,7 @@ function isValidVisionToken(req: express.Request, gameId: string): boolean {
   return row?.game_id === gameId;
 }
 
-// GNU Go has a row in users like anybody else. Asked in two places —
+// The computer opponents have a row in users like anybody else. Asked in two places —
 // search, so a client can mark it, and the profile, so a client knows not
 // to offer Block or Report — and they must not be able to disagree.
 function isAiUser(userId: string | null): boolean {
@@ -439,10 +431,10 @@ function aiDisplayName(userId: string | null): string | null {
 // gates new AI-game creation so that engine is never committed to a second
 // 'standard' (10-minute) game while one is already open, server-wide,
 // regardless of who's asking. Per engine, because what it protects is that
-// engine's own CPU: GNU Go's is this machine's, KataGo's is another's. "Open" covers both in_progress and scoring: nothing left
-// for a human to do in either once the other player is GNU Go, since it
-// can't mark dead stones either. A correspondence or unlimited game against
-// GNU Go is deliberately not "open" for this check — it can sit for days
+// engine's own CPU. "Open" covers both in_progress and scoring: nothing left
+// for a human to do in either once the other player is the computer, since
+// it can't mark dead stones either. A correspondence or unlimited game
+// against it is deliberately not "open" for this check — it can sit for days
 // without demanding anything from it right now, unlike a short game that
 // does want its attention/CPU, so it shouldn't block a fresh game.
 function hasOpenAiGame(aiId: string): boolean {
@@ -492,11 +484,11 @@ function pushToUser(userId: string, alert: string, data?: PushData): void {
 // who obviously doesn't need telling) and whenever the *next* mover is the
 // AI itself (no device to push to; maybeTriggerAiMove handles that turn
 // instead, immediately, without waiting on a human). Deliberately not
-// gated on isAiOpponentGame(game) generally: GNU Go's own move is applied
+// gated on isAiOpponentGame(game) generally: the computer's own move is applied
 // via this same function (see applyMoveToGame's shared use below), fired
 // off asynchronously after the human's move response already went out —
 // so the human backgrounding the app right after their own move would
-// otherwise never learn GNU Go replied.
+// otherwise never learn the computer replied.
 function notifyOpponentOfMove(game: Participants & { id: string; title: string | null }, moverColor: Color, nextColor: Color): void {
   const opponentId = nextColor === 'black' ? game.black_user_id : game.white_user_id;
   const moverId = moverColor === 'black' ? game.black_user_id : game.white_user_id;
@@ -525,7 +517,7 @@ function notifyOpponentOfResign(game: Participants & { id: string; title: string
 }
 
 // A pass is a turn like any other for the player waiting on it, so it is
-// announced the same way a move is — including when it is GNU Go's. The
+// announced the same way a move is — including when it is the computer's. The
 // second of two passes ends play instead, and says so: the other player is
 // now being asked to mark dead stones, not to move.
 function notifyOpponentOfPass(
@@ -934,7 +926,7 @@ function getLastEventType(gameId: string, moveNumber: number): string | undefine
   return row?.event_type;
 }
 
-// The game replayed as a flat move list for GNU Go to `play` back in via
+// The game replayed as a flat move list for the engine to `play` back in via
 // GTP before it's asked to generate its own move — handicap stones count
 // as black plays, passes carry a null point.
 function getReplayMoves(gameId: string): ReplayMove[] {
@@ -1424,43 +1416,8 @@ function applyResignToGame(game: GameRow, color: Color): string {
   return gameResult;
 }
 
-// Lower level = faster and weaker (GNU Go's own description) — the main
-// lever against the deep-reading blowups that make some positions slow.
-// Trading some strength for reliability by default; both tunable without a
-// code change if you want to dial strength back up (more hang risk) or
-// down further (less).
-const GNUGO_LEVEL = Number(process.env.GNUGO_LEVEL) || 5;
-
 // What a game against KataGo plays like when the request does not say.
 const DEFAULT_KATAGO_RANK = '5k';
-
-// Kept only when asked for. The table is created either way — one empty
-// table costs nothing and saves a migration if the flag is ever turned
-// on — but nothing writes to it unless GNUGO_DEBUG_PERFORMANCE is set.
-function recordGnugoTimings(game: GameRow, moveNumber: number, level: number, timings: AiMoveTimings): void {
-  if (!gnugoDebugPerformance) {
-    return;
-  }
-  db.prepare(
-    `INSERT OR REPLACE INTO gnugo_timings
-       (game_id, move_number, level, board_size, moves_replayed,
-        queue_wait_ms, setup_ms, replay_ms, genmove_ms, total_ms, cpu_ms, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    game.id,
-    moveNumber,
-    level,
-    game.size,
-    timings.movesReplayed,
-    timings.queueWaitMs,
-    timings.setupMs,
-    timings.replayMs,
-    timings.genmoveMs,
-    timings.totalMs,
-    timings.cpuMs,
-    Date.now(),
-  );
-}
 
 // Games whose last AI move timed out. Deliberately in memory rather than
 // a column: it describes an attempt, not the game, and a restart is one
@@ -1499,53 +1456,34 @@ async function maybeTriggerAiMove(gameId: string): Promise<void> {
     return;
   }
 
+  // GNU Go no longer plays: a game of its that was still open when it went
+  // is left as it stands, and can be resigned or deleted like any other.
+  if (!game.katago_rank) {
+    return;
+  }
+
   const baseRequest = {
     size: game.size,
     komi: resolveKomi(game),
     moves: getReplayMoves(game.id),
     colorToMove: currentColor,
   };
-  // Per-game difficulty, chosen at creation time — falls back to the
-  // server's own default when the game predates this setting or didn't
-  // specify one.
-  const configuredLevel = game.gnugo_level ?? GNUGO_LEVEL;
 
-  // One attempt, and never a random move. Stepping the level down and
-  // trying again used to happen here, which on a slow machine turned one
-  // long think into several and changed the opponent's strength without
-  // saying so. A position GNU Go cannot read inside a minute is now the
-  // player's to know about: the game is marked as stalled and left
-  // waiting, and they can ask for another go — or undo and play
-  // something else, which they could always do.
-  const level = configuredLevel;
+  // One attempt, and never a random move. A game whose engine does not
+  // answer — the machine running it is off, say — is marked as stalled and
+  // left waiting, to be tried again on the player's next nudge.
   let aiResult: AiMoveResult;
-  let outcome: AiMoveOutcome | null = null;
-  if (game.katago_rank) {
-    // Same rule for KataGo: one attempt, and a game whose engine does not
-    // answer — the machine running it is off, say — is marked as stalled and
-    // left waiting, to be tried again on the player's next nudge.
-    try {
-      aiResult = await generateKatagoMove({ ...baseRequest, rank: game.katago_rank });
-    } catch (err) {
-      console.error(`KataGo (${game.katago_rank}) failed to respond (${(err as Error).message}).`);
-      markAiStalled(game.id);
-      return;
-    }
-  } else {
-    setAiCurrentLevel(game.id, level);
-    try {
-      outcome = await generateAiMove({ ...baseRequest, level });
-    } catch (err) {
-      console.error(`GNU Go (level ${level}) failed to respond (${(err as Error).message}).`);
-      markAiStalled(game.id);
-      return;
-    }
-    aiResult = outcome.result;
+  try {
+    aiResult = await generateKatagoMove({ ...baseRequest, rank: game.katago_rank });
+  } catch (err) {
+    console.error(`KataGo (${game.katago_rank}) failed to respond (${(err as Error).message}).`);
+    markAiStalled(game.id);
+    return;
   }
   clearAiStalled(game.id);
 
   // Re-check: state may have moved on (e.g. an undo), or the AI's own clock
-  // may have run out, while GNU Go was thinking.
+  // may have run out, while the engine was thinking.
   let freshGame = getGameRow(game.id);
   if (!freshGame || freshGame.status !== 'in_progress') {
     return;
@@ -1555,16 +1493,10 @@ async function maybeTriggerAiMove(gameId: string): Promise<void> {
     return;
   }
 
-  // Recorded against the move number this move is about to take, before
-  // anything is applied — afterwards the counter has moved on.
-  if (outcome) {
-    recordGnugoTimings(freshGame, getNextMoveNumber(freshGame.id), level, outcome.timings);
-  }
-
   if (aiResult.type === 'move') {
     const applied = applyMoveToGame(freshGame, aiResult.point.x, aiResult.point.y, currentColor);
     if (!applied.ok) {
-      console.error(`GNU Go proposed an illegal move (${applied.error}).`);
+      console.error(`KataGo proposed an illegal move (${applied.error}).`);
     }
   } else if (aiResult.type === 'resign') {
     applyResignToGame(freshGame, currentColor);
@@ -1777,8 +1709,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 // Also what this server can do, since both clients call this at launch and
-// nothing here changes while it runs: a server with GNU Go switched off (or
-// simply not installed) shouldn't be offering games against it.
+// nothing here changes while it runs.
 app.get('/api/auth/me', async (req, res) => {
   const user = getSessionUser(req);
   res.json({
@@ -1787,9 +1718,10 @@ app.get('/api/auth/me', async (req, res) => {
     // routes check the username themselves.
     isAdmin: !!user && !!adminUsername && user.username === adminUsername,
     features: {
-      gnugo: await isGnuGoAvailable(),
+      // GNU Go is retired. Still said, as false, because an app released
+      // before that assumes a server that does not say plays it.
+      gnugo: false,
       katago: await isKatagoAvailable(),
-      gnugoDebugPerformance,
       undo: undoEnabled,
       // Whether a game published from a device can name the computer as its
       // opponent. A server that predates it would store both seats as the
@@ -1860,8 +1792,8 @@ app.post('/api/auth/password', (req, res) => {
 // open on someone else's device shouldn't be enough to end an account.
 //
 // Games are the awkward part, because half of one belongs to somebody
-// else. A game this account played alone — both colours, or against GNU Go
-// — is nobody else's record and goes with it. A game against another
+// else. A game this account played alone — both colours, or against a computer
+// opponent — is nobody else's record and goes with it. A game against another
 // player is that player's game too, so it stays, and the row that used to
 // be an account becomes a marker with nothing personal left on it: no
 // name, no password that can be used, no settings, no tags. The games keep
@@ -2063,7 +1995,7 @@ app.get('/api/users/:id', (req, res) => {
     username: row.username,
     createdAt: row.created_at,
     acceptsInvitations: row.accepts_invitations === 1,
-    // GNU Go has a row in users like anyone else, but it is not a person:
+    // A computer opponent has a row in users like anyone else, but it is not a person:
     // nothing about its name or its play is somebody's doing, so a client
     // shouldn't offer to block or report it.
     isAi: isAiUser(row.id),
@@ -2498,10 +2430,10 @@ app.get('/api/apns-status', (req, res) => {
   res.json({ configured: isApnsConfigured() });
 });
 
-// Backs the new-game form's handicap/level auto-fill: given an opponent
-// (by username, or the reserved AI account via `ai=1`), find the most
-// recent game against that same opponent and return its handicap/gnugo
-// level and KataGo rank — or null if there's no prior game to base a prefill on. Reuses
+// Backs the new-game form's handicap auto-fill: given an opponent
+// (by username, or the reserved KataGo account via `ai=katago`), find the most
+// recent game against that same opponent and return its handicap and
+// KataGo rank — or null if there's no prior game to base a prefill on. Reuses
 // the exact username→id resolution POST /api/games's remote branch uses,
 // so "no such user" behaves identically in both places.
 app.get('/api/games/recent-vs', (req, res) => {
@@ -2511,9 +2443,8 @@ app.get('/api/games/recent-vs', (req, res) => {
   }
 
   let opponentId: string;
-  // `ai=1` is how a client that predates KataGo asks about the computer.
-  if (req.query.ai === '1' || req.query.ai === 'gnugo' || req.query.ai === 'katago') {
-    opponentId = getAiUserId(req.query.ai === 'katago' ? 'katago' : 'gnugo');
+  if (req.query.ai === 'katago') {
+    opponentId = getAiUserId('katago');
   } else {
     const opponentUsername = typeof req.query.opponentUsername === 'string' ? req.query.opponentUsername.trim() : '';
     if (!opponentUsername) {
@@ -2539,19 +2470,12 @@ app.get('/api/games/recent-vs', (req, res) => {
     res.json(null);
     return;
   }
-  // Each engine's setting is remembered on its own: the latest game against
-  // the computer may have been played against the other one, and that must
-  // not make this one forget what it was last set to.
-  const lastLevel = db
-    .prepare(`SELECT gnugo_level FROM games WHERE ${between} AND gnugo_level IS NOT NULL ORDER BY created_at DESC LIMIT 1`)
-    .get(...players) as { gnugo_level: number } | undefined;
   const lastRank = db
     .prepare(`SELECT katago_rank FROM games WHERE ${between} AND katago_rank IS NOT NULL ORDER BY created_at DESC LIMIT 1`)
     .get(...players) as { katago_rank: string } | undefined;
 
   res.json({
     handicap: row.handicap,
-    gnugoLevel: lastLevel?.gnugo_level ?? null,
     katagoRank: lastRank?.katago_rank ?? null,
   });
 });
@@ -2559,7 +2483,7 @@ app.get('/api/games/recent-vs', (req, res) => {
 // One saved new-game configuration per user, behind the iOS app's
 // shake-to-play gesture. Deliberately stores only what the new-game form
 // collects: shaking calls POST /api/games with these values, so every rule
-// that endpoint enforces (one open short game, GNU Go availability, invite
+// that endpoint enforces (one open short game, the opponent's availability, invite
 // eligibility) still applies at the moment the game is actually created.
 interface QuickGamePresetRow {
   mode: string;
@@ -2567,7 +2491,6 @@ interface QuickGamePresetRow {
   handicap: number;
   komi: number;
   time_control: string | null;
-  gnugo_level: number | null;
   katago_rank: string | null;
   color: string;
   opponent_username: string | null;
@@ -2576,14 +2499,13 @@ interface QuickGamePresetRow {
 }
 
 // What a user who has never saved one gets: the quickest game there is,
-// a small board against the computer.
+// a small board on one device.
 const DEFAULT_QUICK_GAME_PRESET: QuickGamePresetRow = {
-  mode: 'gnugo',
+  mode: 'local',
   size: 9,
   handicap: 0,
   komi: 6.5,
   time_control: 'standard',
-  gnugo_level: 5,
   katago_rank: null,
   color: 'black',
   opponent_username: null,
@@ -2593,12 +2515,13 @@ const DEFAULT_QUICK_GAME_PRESET: QuickGamePresetRow = {
 
 function quickGamePresetResponse(row: QuickGamePresetRow) {
   return {
-    mode: row.mode,
+    // A preset saved when GNU Go still played says "gnugo". There is no
+    // such game to start now, so it reads as the plain one.
+    mode: row.mode === 'gnugo' ? 'local' : row.mode,
     size: row.size,
     handicap: row.handicap,
     komi: row.komi,
     timeControl: row.time_control,
-    gnugoLevel: row.gnugo_level,
     katagoRank: row.katago_rank,
     color: row.color,
     opponentUsername: row.opponent_username,
@@ -2650,14 +2573,7 @@ app.get('/api/quick-game-preset', async (req, res) => {
     res.json(quickGamePresetResponse(row));
     return;
   }
-  // The default is only a default where it can actually be played. A
-  // server with GNU Go switched off would otherwise hand every new user a
-  // preset for a game it refuses to create, which the clients then show
-  // as the chosen mode.
-  const fallback = (await isGnuGoAvailable())
-    ? DEFAULT_QUICK_GAME_PRESET
-    : { ...DEFAULT_QUICK_GAME_PRESET, mode: 'local' };
-  res.json(quickGamePresetResponse(fallback));
+  res.json(quickGamePresetResponse(DEFAULT_QUICK_GAME_PRESET));
 });
 
 // Validated the same way POST /api/games validates its body, so a preset
@@ -2684,10 +2600,7 @@ app.put('/api/quick-game-preset', async (req, res) => {
   // this handler: a preset is a set of preferences, not a command. The
   // response says what was stored, so a client that asked for the
   // impossible sees the correction.
-  const mode =
-    (requestedMode === 'gnugo' && !(await isGnuGoAvailable())) || (requestedMode === 'katago' && !(await isKatagoAvailable()))
-      ? 'local'
-      : requestedMode;
+  const mode = requestedMode === 'katago' && !(await isKatagoAvailable()) ? 'local' : requestedMode;
   const requestedSize = Number(req.body?.size);
   const size = ALLOWED_BOARD_SIZES.includes(requestedSize) ? requestedSize : 9;
   const maxHandicap = size === 19 ? 9 : 5;
@@ -2697,8 +2610,6 @@ app.put('/api/quick-game-preset', async (req, res) => {
   const komi = allowedKomi.includes(requestedKomi) ? requestedKomi : handicap > 0 ? 0.5 : 6.5;
   const timeControl =
     req.body?.timeControl === 'standard' || req.body?.timeControl === 'correspondence' ? req.body.timeControl : null;
-  const requestedLevel = Number(req.body?.gnugoLevel);
-  const gnugoLevel = Number.isInteger(requestedLevel) && requestedLevel >= 1 && requestedLevel <= 10 ? requestedLevel : 5;
   const katagoRank = KATAGO_RANKS.includes(req.body?.katagoRank) ? req.body.katagoRank : DEFAULT_KATAGO_RANK;
   const color = req.body?.color === 'white' || req.body?.color === 'random' ? req.body.color : 'black';
   // Not checked against the users table here: who is accepting invitations
@@ -2720,7 +2631,6 @@ app.put('/api/quick-game-preset', async (req, res) => {
     handicap,
     komi,
     time_control: timeControl,
-    gnugo_level: gnugoLevel,
     katago_rank: katagoRank,
     color,
     opponent_username: opponentUsername,
@@ -2730,15 +2640,14 @@ app.put('/api/quick-game-preset', async (req, res) => {
 
   db.prepare(
     `INSERT INTO quick_game_presets
-       (user_id, mode, size, handicap, komi, time_control, gnugo_level, katago_rank, color, opponent_username, tags, shake_to_play, updated_at)
-     VALUES (@user_id, @mode, @size, @handicap, @komi, @time_control, @gnugo_level, @katago_rank, @color, @opponent_username, @tags, @shake_to_play, @updated_at)
+       (user_id, mode, size, handicap, komi, time_control, katago_rank, color, opponent_username, tags, shake_to_play, updated_at)
+     VALUES (@user_id, @mode, @size, @handicap, @komi, @time_control, @katago_rank, @color, @opponent_username, @tags, @shake_to_play, @updated_at)
      ON CONFLICT(user_id) DO UPDATE SET
        mode = excluded.mode,
        size = excluded.size,
        handicap = excluded.handicap,
        komi = excluded.komi,
        time_control = excluded.time_control,
-       gnugo_level = excluded.gnugo_level,
        katago_rank = excluded.katago_rank,
        color = excluded.color,
        opponent_username = excluded.opponent_username,
@@ -2817,7 +2726,6 @@ app.get('/api/games', (req, res) => {
     whiteUserId: row.white_user_id,
     myColor: getMyColor(row, currentUser?.id ?? null),
     isAiOpponent: isAiOpponentGame(row),
-    gnugoLevel: row.gnugo_level,
     katagoRank: row.katago_rank,
     timeControl: row.time_control,
     starred: isStarred(row.id, currentUser?.id ?? null),
@@ -2854,7 +2762,6 @@ app.post('/api/games', async (req, res) => {
 
   let blackUserId = user.id;
   let whiteUserId = user.id;
-  let gnugoLevel: number | null = null;
   let katagoRank: string | null = null;
   let invitedOpponentId: string | null = null;
 
@@ -2902,23 +2809,10 @@ app.post('/api/games', async (req, res) => {
     whiteUserId = color === 'white' ? user.id : opponent.id;
     invitedOpponentId = opponent.id;
   } else if (req.body?.mode === 'gnugo') {
-    if (!(await isGnuGoAvailable())) {
-      fail(res, 400, 'Games against GNU Go are unavailable on this server.');
-      return;
-    }
-    const aiId = getAiUserId('gnugo');
-    if (hasOpenAiGame(aiId)) {
-      fail(res, 400, 'GNU Go already has a short game in progress — finish or delete it before starting another.');
-      return;
-    }
-    const color = resolveColor(req.body?.color);
-    blackUserId = color === 'black' ? user.id : aiId;
-    whiteUserId = color === 'white' ? user.id : aiId;
-
-    const requestedLevel = Number(req.body?.level);
-    if (Number.isInteger(requestedLevel) && requestedLevel >= 1 && requestedLevel <= 10) {
-      gnugoLevel = requestedLevel;
-    }
+    // Retired. An app released while it played still offers it, and must be
+    // told so rather than handed a game of its own with nobody to play.
+    fail(res, 400, 'Games against GNU Go are unavailable on this server.');
+    return;
   } else if (req.body?.mode === 'katago') {
     if (!(await isKatagoAvailable())) {
       fail(res, 400, 'Games against KataGo are unavailable right now.');
@@ -2945,9 +2839,9 @@ app.post('/api/games', async (req, res) => {
       id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
       time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
       black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-      gnugo_level, katago_rank, komi, invited_user_id, invite_status
+      katago_rank, komi, invited_user_id, invite_status
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id, size, handicap, title, now, now, 'in_progress', blackUserId, whiteUserId,
     preset ? timeControlName : null,
@@ -2960,7 +2854,7 @@ app.post('/api/games', async (req, res) => {
     // accepts it, so no clock time (or timeout) accrues against either
     // player before they've actually agreed to play.
     initialTimeMs, initialTimeMs, initialPeriods, initialPeriods, invitedOpponentId ? null : now,
-    gnugoLevel, katagoRank, komi,
+    katagoRank, komi,
     invitedOpponentId,
     invitedOpponentId ? 'pending' : null,
   );
@@ -3067,19 +2961,18 @@ app.post('/api/games/:id/continue', async (req, res) => {
   let invitedOpponentId: string | null = null;
 
   if (isAiOpponentGame(source)) {
-    const katago = source.katago_rank !== null;
-    if (!(await (katago ? isKatagoAvailable() : isGnuGoAvailable()))) {
-      fail(res, 400, katago ? 'Games against KataGo are unavailable right now.' : 'Games against GNU Go are unavailable on this server.');
+    // Only KataGo still plays: a game of GNU Go's can be looked at, not
+    // carried on.
+    if (source.katago_rank === null) {
+      fail(res, 400, 'Games against GNU Go are unavailable on this server.');
       return;
     }
-    if (hasOpenAiGame(getAiUserId(katago ? 'katago' : 'gnugo'))) {
-      fail(
-        res,
-        400,
-        katago
-          ? 'KataGo already has a short game in progress — finish or delete it before starting another.'
-          : 'GNU Go already has a short game in progress — finish or delete it before starting another.',
-      );
+    if (!(await isKatagoAvailable())) {
+      fail(res, 400, 'Games against KataGo are unavailable right now.');
+      return;
+    }
+    if (hasOpenAiGame(getAiUserId('katago'))) {
+      fail(res, 400, 'KataGo already has a short game in progress — finish or delete it before starting another.');
       return;
     }
   } else if (opponentId && opponentId !== user.id) {
@@ -3114,15 +3007,15 @@ app.post('/api/games/:id/continue', async (req, res) => {
         id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
         time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
         black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-        gnugo_level, katago_rank, komi, invited_user_id, invite_status
+        katago_rank, komi, invited_user_id, invite_status
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, source.size, source.handicap, source.title, now, now, 'in_progress', source.black_user_id, source.white_user_id,
       source.time_control, source.main_time_seconds, source.byoyomi_seconds, source.byoyomi_periods,
       initialTimeMs, initialTimeMs, source.byoyomi_periods, source.byoyomi_periods,
       invitedOpponentId ? null : now,
-      source.gnugo_level, source.katago_rank, source.komi,
+      source.katago_rank, source.komi,
       invitedOpponentId,
       invitedOpponentId ? 'pending' : null,
     );
@@ -3460,10 +3353,8 @@ app.get('/api/games/:id', (req, res) => {
     scoringMarks: game.status === 'scoring' && isSharedScoring(game) ? readScoringMarks(game) : null,
     scoringConfirmedBy: game.status === 'scoring' && isSharedScoring(game) ? readScoringConfirmed(game) : null,
     isAiOpponent: isAiOpponentGame(game),
-    gnugoLevel: game.gnugo_level,
     katagoRank: game.katago_rank,
-    aiCurrentLevel: game.ai_current_level,
-    // GNU Go didn't answer in time for this game. Shown to the player so
+    // The engine didn't answer in time for this game. Shown to the player so
     // a waiting board isn't mistaken for a thinking one.
     aiStalled: stalledAiGames.has(game.id),
     timeControl: game.time_control,
@@ -3674,14 +3565,13 @@ app.get('/api/progress', async (req, res) => {
   }
 
   // Falls back exactly as GET /api/quick-game-preset does, so the series
-  // is filtered by the preset the preset screen actually shows — not by a
-  // GNU Go default on a server that doesn't play it.
+  // is filtered by the preset the preset screen actually shows — including
+  // a preset saved for GNU Go, which that screen now shows as the plain one.
   const saved = db.prepare('SELECT * FROM quick_game_presets WHERE user_id = ?').get(user.id) as
     | QuickGamePresetRow
     | undefined;
-  const preset =
-    saved ??
-    ((await isGnuGoAvailable()) ? DEFAULT_QUICK_GAME_PRESET : { ...DEFAULT_QUICK_GAME_PRESET, mode: 'local' });
+  const stored = saved ?? DEFAULT_QUICK_GAME_PRESET;
+  const preset = stored.mode === 'gnugo' ? { ...stored, mode: 'local' } : stored;
 
   const candidates = db
     .prepare(
@@ -3746,55 +3636,11 @@ app.get('/api/progress', async (req, res) => {
       handicap: preset.handicap,
       komi: preset.komi,
       timeControl: preset.time_control,
-      gnugoLevel: preset.gnugo_level,
       katagoRank: preset.katago_rank,
       opponentUsername: preset.opponent_username,
     },
     games: series,
   });
-});
-
-// What each GNU Go move cost, for the per-game performance report. 404
-// rather than an empty list when the server isn't measuring, so a client
-// can tell "nothing collected" from "not collecting".
-app.get('/api/games/:id/gnugo-timings', (req, res) => {
-  const game = getGameRow(req.params.id);
-  if (!game) {
-    fail(res, 404, 'Game not found');
-    return;
-  }
-  const user = requireAuth(req, res);
-  if (!user) {
-    return;
-  }
-  if (!gnugoDebugPerformance) {
-    fail(res, 404, 'This server is not measuring GNU Go performance');
-    return;
-  }
-  // The same trust level as the rest of a game's detail: anyone signed in
-  // can look at a game, so anyone signed in can look at its timings.
-  const rows = db
-    .prepare(
-      `SELECT move_number, level, board_size, moves_replayed,
-              queue_wait_ms, setup_ms, replay_ms, genmove_ms, total_ms, cpu_ms
-         FROM gnugo_timings WHERE game_id = ? ORDER BY move_number`,
-    )
-    .all(game.id) as Record<string, number | null>[];
-
-  res.json(
-    rows.map((row) => ({
-      moveNumber: row.move_number,
-      level: row.level,
-      boardSize: row.board_size,
-      movesReplayed: row.moves_replayed,
-      queueWaitMs: row.queue_wait_ms,
-      setupMs: row.setup_ms,
-      replayMs: row.replay_ms,
-      genmoveMs: row.genmove_ms,
-      totalMs: row.total_ms,
-      cpuMs: row.cpu_ms,
-    })),
-  );
 });
 
 app.get('/api/games/:id/history', (req, res) => {
@@ -3869,7 +3715,6 @@ function deleteGameRecord(gameId: string): void {
 
   db.prepare('DELETE FROM game_tags WHERE game_id = ?').run(gameId);
   db.prepare('DELETE FROM stars WHERE game_id = ?').run(gameId);
-  db.prepare('DELETE FROM gnugo_timings WHERE game_id = ?').run(gameId);
   // A token for a game that no longer exists can't authorize anything, but
   // there is no reason to keep the row around either.
   db.prepare('DELETE FROM vision_tokens WHERE game_id = ?').run(gameId);
@@ -4458,9 +4303,9 @@ app.post('/api/games/:id/undo', (req, res) => {
   const now = Date.now();
   const moveNumbersToDelete = [lastEvent.move_number];
 
-  // If GNU Go already answered the human's move before Undo was clicked —
+  // If the computer already answered the human's move before Undo was clicked —
   // a real race, since maybeTriggerAiMove fires immediately after every
-  // move — a plain "undo the last event" would only remove GNU Go's reply
+  // move — a plain "undo the last event" would only remove the computer's reply
   // and leave the human's own move in place. Undo both together instead,
   // landing back at the human's own turn, which is what they actually
   // wanted to reconsider.
@@ -4547,16 +4392,15 @@ app.post('/api/games/:id/resign', (req, res) => {
   res.json({ status: 'finished', result: gameResult });
 });
 
-// Re-fires maybeTriggerAiMove for a game already waiting on GNU Go — for
-// when a human suspects it's genuinely stuck rather than just thinking, most
-// plausibly because a server restart (e.g. a deploy) killed the gnugo
-// process mid-search without ever getting a chance to retry: nothing else
-// re-triggers it, since the trigger points are all human actions (move,
-// pass, resign, create) that already happened. maybeTriggerAiMove's own
-// re-check of whose turn it is after computing a move makes this safe to
-// call even if a first attempt is still genuinely in flight — the queue in
-// gnugo.ts serializes them, and whichever finishes second will see the
-// turn's already moved on and simply do nothing.
+// Re-fires maybeTriggerAiMove for a game already waiting on the computer —
+// for when a human suspects it's genuinely stuck rather than just thinking,
+// most plausibly because the machine running KataGo was off when it was
+// asked: nothing else re-triggers it, since the trigger points are all human
+// actions (move, pass, resign, create) that already happened.
+// maybeTriggerAiMove's own re-check of whose turn it is after computing a
+// move makes this safe to call even if a first attempt is still genuinely in
+// flight — whichever finishes second will see the turn's already moved on
+// and simply do nothing.
 app.post('/api/games/:id/recompute-ai-move', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
@@ -4581,7 +4425,7 @@ app.post('/api/games/:id/recompute-ai-move', (req, res) => {
   const currentColor = getCurrentColor(turnMoveNumber(moveNumber, game.handicap));
   const colorUserId = currentColor === 'black' ? game.black_user_id : game.white_user_id;
   if (!isAiUser(colorUserId)) {
-    fail(res, 400, game.katago_rank ? "It isn't KataGo's turn" : "It isn't GNU Go's turn");
+    fail(res, 400, "It isn't KataGo's turn");
     return;
   }
 

@@ -315,7 +315,6 @@ struct LocalTransport: GameTransport {
             pendingReopenBy: nil,
             isAiOpponent: record.computer != nil,
             aiStalled: nil,
-            gnugoLevel: nil,
             katagoRank: record.computer?.rank,
             komi: record.komi,
             createdAt: record.createdAt,

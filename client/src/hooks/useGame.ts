@@ -45,9 +45,7 @@ export function useGame(gameId: string) {
   const [scoringMarks, setScoringMarks] = useState<{ dead: Point[]; seki: Point[] } | null>(null);
   const [scoringConfirmedBy, setScoringConfirmedBy] = useState<Color[] | null>(null);
   const [isAiOpponent, setIsAiOpponent] = useState(false);
-  const [gnugoLevel, setGnugoLevel] = useState<number | null>(null);
   const [katagoRank, setKatagoRank] = useState<string | null>(null);
-  const [aiCurrentLevel, setAiCurrentLevel] = useState<number | null>(null);
   const [aiStalled, setAiStalled] = useState(false);
   const [timeControl, setTimeControl] = useState<StoredTimeControl>(null);
   const [mainTimeSeconds, setMainTimeSeconds] = useState<number | null>(null);
@@ -92,9 +90,7 @@ export function useGame(gameId: string) {
         setScoringMarks(game.scoringMarks ?? null);
         setScoringConfirmedBy(game.scoringConfirmedBy ?? null);
         setIsAiOpponent(game.isAiOpponent);
-        setGnugoLevel(game.gnugoLevel);
         setKatagoRank(game.katagoRank ?? null);
-        setAiCurrentLevel(game.aiCurrentLevel);
         setAiStalled(game.aiStalled === true);
         setTimeControl(game.timeControl);
         setMainTimeSeconds(game.mainTimeSeconds);
@@ -303,9 +299,7 @@ export function useGame(gameId: string) {
     markScoring,
     confirmScoring,
     isAiOpponent,
-    gnugoLevel,
     katagoRank,
-    aiCurrentLevel,
     aiStalled,
     timeControl,
     mainTimeSeconds,

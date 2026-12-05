@@ -36,7 +36,6 @@ struct GameSummary: Codable, Identifiable {
     let whiteUserId: String?
     let myColor: MyColor?
     let isAiOpponent: Bool
-    let gnugoLevel: Int?
     // Set for a game against KataGo; nil from a server that predates it.
     var katagoRank: String?
     let timeControl: TimeControl?

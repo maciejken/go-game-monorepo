@@ -569,7 +569,7 @@ do {
     preset.komi = 5.5
     expect(!preset.isOnDevice, "preset: the default mode is a server one")
     expect(QuickGamePreset.deviceModes.allSatisfy { mode in var p = preset; p.mode = mode; return p.isOnDevice }, "preset: device modes")
-    expect(["local", "remote", "gnugo", "katago"].allSatisfy { mode in var p = preset; p.mode = mode; return !p.isOnDevice }, "preset: server modes")
+    expect(["local", "remote", "katago"].allSatisfy { mode in var p = preset; p.mode = mode; return !p.isOnDevice }, "preset: server modes")
 
     preset.mode = "offline"
     let offline = try store.create(from: preset, myName: "Ada")

@@ -285,9 +285,7 @@ function GameView({ gameId }: GameViewProps) {
     scoringConfirmedBy,
     isAiOpponent,
     aiStalled,
-    gnugoLevel,
     katagoRank,
-    aiCurrentLevel,
     timeControl,
     mainTimeSeconds,
     byoyomiSeconds,
@@ -645,7 +643,7 @@ function GameView({ gameId }: GameViewProps) {
   const isMyTurn = myColor === 'both' || myColor === currentColor;
   // status === 'in_progress' already rules out isReviewing being true.
   const canInteract = status === 'in_progress' && isMyTurn;
-  // Only while actually waiting on GNU Go: an AI game in progress whose
+  // Only while actually waiting on the computer: an AI game in progress whose
   // turn it currently is. Mirrors GameBoardView.swift's isAiTurn.
   const isAiTurn =
     isAiOpponent && status === 'in_progress' && myColor !== null && myColor !== 'both' && currentColor !== myColor;
@@ -667,16 +665,12 @@ function GameView({ gameId }: GameViewProps) {
   // Local games and AI games undo immediately (no negotiation) — same split
   // describeUndoAction uses to pick a label.
   const plainResult = describeResult(shortResult);
-  // Per-player setup details, shown under that player's name: GNU Go's
-  // level under whichever side it played (it plays through one shared
-  // account literally named "gnugo"; KataGo's rank goes under the account
+  // Per-player setup details, shown under that player's name: KataGo's rank
+  // under whichever side it played (it plays through one shared account
   // named "katago"), the handicap stones under black, who receives them.
   const playerDetails = (color: Color): string[] => {
     const details: string[] = [];
     const username = color === 'black' ? blackUsername : whiteUsername;
-    if (isAiOpponent && gnugoLevel !== null && username === 'gnugo') {
-      details.push(t('level %lld', gnugoLevel));
-    }
     if (isAiOpponent && katagoRank && username === 'katago') {
       details.push(t('rank %@', katagoRank));
     }
@@ -795,13 +789,6 @@ function GameView({ gameId }: GameViewProps) {
                   )}
             </p>
           </div>
-        )}
-        {/* Where someone reviewing a finished game already is, which is
-            the same place the chart's links send them back to. */}
-        {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
-          <Link className="btn btn-ghost" to={`/games/${gameId}/performance`} onClick={() => setResultOpen(false)}>
-            GNU Go performance
-          </Link>
         )}
         {/* The primary only where there is nothing to continue. */}
         <button
@@ -1026,7 +1013,7 @@ function GameView({ gameId }: GameViewProps) {
   };
 
   // Mirrors the iOS app's menu item of the same name: the server re-asks
-  // GNU Go for the move it owes, and the usual live refresh delivers it.
+  // the computer for the move it owes, and the usual live refresh delivers it.
   const handleRecomputeAiMove = () => {
     recomputeAiMove(gameId).catch((err: Error) => alertDialog(err.message));
   };
@@ -1122,7 +1109,7 @@ function GameView({ gameId }: GameViewProps) {
           </button>
           {menuOpen && (
             <div className="go-menu-dropdown">
-              {/* Only meaningful while actually waiting on GNU Go — the
+              {/* Only meaningful while actually waiting on the computer — the
                   escape hatch for a request that died mid-thought. */}
               {isAiTurn && (
                 <button
@@ -1132,15 +1119,8 @@ function GameView({ gameId }: GameViewProps) {
                     handleRecomputeAiMove();
                   }}
                 >
-                  {katagoRank ? t("Recompute KataGo's move") : t("Recompute GNU Go's move")}
+                  {t("Recompute KataGo's move")}
                 </button>
-              )}
-              {/* Only where the server is measuring, and only for games
-                  against GNU Go — there is nothing to report otherwise. */}
-              {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
-                <Link to={`/games/${gameId}/performance`} onClick={() => setMenuOpen(false)}>
-                  GNU Go performance
-                </Link>
               )}
               {/* Open to anyone logged in: a spectator can't edit the title
                   or tags (the modal shows them read-only, as does the
@@ -1202,7 +1182,7 @@ function GameView({ gameId }: GameViewProps) {
           GameBoardView.swift's aiStalledNotice. */}
       {aiStalled && isAiTurn && (
         <div className="ai-stalled">
-          <p>{katagoRank ? t("KataGo didn't answer in time.") : t("GNU Go didn't answer in time.")}</p>
+          <p>{t("KataGo didn't answer in time.")}</p>
           <button type="button" onClick={handleRecomputeAiMove}>
             {t('Try again')}
           </button>
@@ -1429,11 +1409,6 @@ function GameView({ gameId }: GameViewProps) {
                       <svg className="go-stone-confirm" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
                         <path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
                       </svg>
-                    )}
-                    {isAiOpponent && !isMyTurn && aiCurrentLevel !== null && (
-                      <span className={`go-stone-level${aiCurrentLevel === 10 ? ' go-stone-level--ten' : ''}`}>
-                        {aiCurrentLevel === 10 ? 'X' : aiCurrentLevel}
-                      </span>
                     )}
                   </span>
                 </button>

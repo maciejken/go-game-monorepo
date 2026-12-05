@@ -49,7 +49,9 @@ export function seedDefaultUser(): void {
 }
 
 // One reserved account per computer opponent. Which engine plays a game is
-// who is on the other side of it, so each engine has to be somebody.
+// who is on the other side of it, so each engine has to be somebody. GNU Go
+// no longer plays, but its account stays, because the games it played are
+// still in the list with its name on them.
 const AI_USERNAMES = { gnugo: 'gnugo', katago: 'katago' } as const;
 export type AiEngine = keyof typeof AI_USERNAMES;
 const aiUserIds = new Map<AiEngine, string>();

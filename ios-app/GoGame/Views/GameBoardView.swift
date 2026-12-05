@@ -329,17 +329,13 @@ struct GameBoardView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    // Only meaningful while actually waiting on GNU Go —
+                    // Only meaningful while actually waiting on KataGo —
                     // the escape hatch for a request that died mid-thought.
                     if let game, isAiTurn(game), !isOfflineGameId(gameId) {
                         Button {
                             Task { await recomputeAiMove() }
                         } label: {
-                            if game.katagoRank != nil {
-                                Label("Recompute KataGo's move", systemImage: "arrow.clockwise")
-                            } else {
-                                Label("Recompute GNU Go's move", systemImage: "arrow.clockwise")
-                            }
+                            Label("Recompute KataGo's move", systemImage: "arrow.clockwise")
                         }
                     }
                     // Open to anyone: a spectator can't edit the title or
@@ -1036,7 +1032,7 @@ struct GameBoardView: View {
 
     // Whose move it is, put the way the person reading it would put it:
     // their own turn is "your move", and the other side is named when there
-    // is a name for it — "GNU Go's move" says more than "White to move".
+    // is a name for it — "KataGo's move" says more than "White to move".
     private func turnLabel(_ game: GameState) -> String {
         let colour = game.currentColor
         // One person holding both colours, or nobody's game to play: the
@@ -1407,7 +1403,7 @@ struct GameBoardView: View {
             // first line to read as crowding it.
             .padding(.top, 16)
             // Each player is a column of centred rows — colour and name,
-            // whatever sets them apart (handicap, GNU Go's level), and their
+            // whatever sets them apart (handicap), and their
             // own points, when there are any — with "vs" on the name line
             // between the two. The columns take only the width their text
             // needs, so the names sit close with just "vs" between them.
@@ -1536,25 +1532,14 @@ struct GameBoardView: View {
         }
     }
 
-    // Per-player setup details: GNU Go's level goes under whichever side it
-    // plays, and the handicap stones always under black, who receives them.
+    // Per-player setup details: the handicap stones go under black, who
+    // receives them.
     private func playerDetails(_ game: GameState, color: StoneColor) -> [String] {
         var details: [String] = []
-        if let level = game.gnugoLevel, isAiSide(game, color: color) {
-            details.append(String(localized: "level %lld", defaultValue: "level \(level)"))
-        }
         if color == .black, game.handicap > 0 {
             details.append(String(localized: "handicap %lld", defaultValue: "handicap \(game.handicap)"))
         }
         return details
-    }
-
-    // GNU Go plays through one shared account whose username is literally
-    // "gnugo" (server/src/seed.ts's AI_USERNAME), so matching on it is what
-    // tells the two sides apart — including for a spectator, whose own
-    // myColor is nil and so says nothing about which side the AI is on.
-    private func isAiSide(_ game: GameState, color: StoneColor) -> Bool {
-        game.isAiOpponent && (color == .black ? game.blackUsername : game.whiteUsername) == "gnugo"
     }
 
     // The settings both players share, mirroring the same two fields in
@@ -1613,7 +1598,7 @@ struct GameBoardView: View {
     // Mirrors client/src/pages/Game.tsx's describeReopenAction.
     private func reopenScoringLabel(_ game: GameState) -> String {
         // Immediate wherever there is nobody to ask: both colours on one
-        // device, a game against GNU Go, and any game stored on this
+        // device, a game against the computer, and any game stored on this
         // device — including the host's side of a nearby game, which
         // reopens through LocalTransport and comes back "confirmed"
         // without ever setting pendingReopenBy. Only two different people
@@ -1735,8 +1720,8 @@ struct GameBoardView: View {
         }
     }
 
-    // Gates the "Recompute GNU Go's move" menu item — only meaningful while
-    // actually waiting on GNU Go, i.e. an AI opponent whose turn it
+    // Gates the "Recompute KataGo's move" menu item — only meaningful while
+    // actually waiting on KataGo, i.e. an AI opponent whose turn it
     // currently is (myColor excludes .both, since a local game has no AI).
     // Waiting and stalled look identical on a board — a turn that never
     // comes — so the one case the player can do something about says so,
@@ -1745,14 +1730,8 @@ struct GameBoardView: View {
     private func aiStalledNotice(_ game: GameState) -> some View {
         if game.aiStalled == true, isAiTurn(game) {
             VStack(spacing: 8) {
-                Group {
-                    if game.katagoRank != nil {
-                        Text("KataGo didn't answer in time.")
-                    } else {
-                        Text("GNU Go didn't answer in time.")
-                    }
-                }
-                .font(.subheadline)
+                Text("KataGo didn't answer in time.")
+                    .font(.subheadline)
                 Button("Try again") {
                     Task { await recomputeAiMove() }
                 }
@@ -2779,7 +2758,7 @@ struct GameBoardView: View {
     }
 
     // Server call is fire-and-forget on its side too — it just re-triggers
-    // GNU Go's move generation and returns immediately, so the eventual
+    // the computer's move generation and returns immediately, so the eventual
     // move (if any) still arrives the normal way, via the live socket
     // triggering a reload. No local busy/loading state: tapping this
     // repeatedly is harmless (see the server route's own comment) and

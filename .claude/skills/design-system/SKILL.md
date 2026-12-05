@@ -185,8 +185,8 @@ outline colour. There is no role to turn the label red, so add
 
 - **Result modal** (`Game.tsx`): laid out like the iOS result sheet, with
   Reopen scoring (in all its wordings) secondary and, under it, Continue
-  playing the primary, with the focus, explained in a caption beneath. GNU Go
-  performance and Close are ghosts. Where there is nothing to continue (a
+  playing the primary, with the focus, explained in a caption beneath. Close
+  is a ghost. Where there is nothing to continue (a
   spectator), Close is the primary. The iOS sheet has the same two buttons
   and no Close.
 

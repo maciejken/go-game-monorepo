@@ -12,9 +12,6 @@ struct GameRowView: View {
             let white = playerName(game.whiteUsername)
             parts.append(String(localized: "%@ vs %@", defaultValue: "\(black) vs \(white)"))
         }
-        if game.isAiOpponent, let level = game.gnugoLevel {
-            parts.append(String(localized: "level %lld", defaultValue: "level \(level)"))
-        }
         if game.handicap > 0 {
             parts.append(String(localized: "handicap %lld", defaultValue: "handicap \(game.handicap)"))
         }

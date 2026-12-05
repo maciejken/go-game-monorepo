@@ -71,43 +71,31 @@ await leaver('PUT', '/api/quick-game-preset', { mode: 'local', size: 9, handicap
 
 // --- A preset only ever offers a game this server can start -------------
 
-// This server runs without GNU Go (nothing sets GNUGO_ENABLED), so the
-// preset a brand-new account gets must not name it: the clients show that
-// mode as the chosen one, and creating the game would then be refused.
-const gnugoOff = (await stayer('GET', '/api/auth/me')).body?.features?.gnugo === false;
-expect(gnugoOff, 'these checks assume a server without GNU Go, and this one has it');
+// GNU Go is retired: the preset a brand-new account gets must not name it,
+// and a preset saved for it before (or asked for by an app that still
+// offers it) comes back as the plain game. The server still says
+// features.gnugo is false, which is what an app released before that reads.
+const features = (await stayer('GET', '/api/auth/me')).body?.features;
+expect(features?.gnugo === false, `features.gnugo is ${features?.gnugo}, expected false`);
 const freshPreset = await stayer('GET', '/api/quick-game-preset');
 expect(
-  freshPreset.body?.mode !== 'gnugo',
-  `a server without GNU Go hands a new account mode "${freshPreset.body?.mode}"`,
+  freshPreset.body?.mode === 'local',
+  `a new account is handed mode "${freshPreset.body?.mode}", expected the plain game`,
 );
-// And one asked for anyway comes back as what was actually stored.
 const askedForGnugo = await stayer('PUT', '/api/quick-game-preset', {
   mode: 'gnugo',
   size: 9,
   handicap: 0,
   komi: 6.5,
-  gnugoLevel: 5,
 });
 expect(askedForGnugo.status === 200, `saving a gnugo preset: got ${askedForGnugo.status}`);
-expect(
-  askedForGnugo.body?.mode !== 'gnugo',
-  `a server without GNU Go stored mode "${askedForGnugo.body?.mode}"`,
-);
+expect(askedForGnugo.body?.mode === 'local', `a gnugo preset was stored as mode "${askedForGnugo.body?.mode}"`);
 const reread = await stayer('GET', '/api/quick-game-preset');
-expect(reread.body?.mode !== 'gnugo', `and reads it back as "${reread.body?.mode}"`);
+expect(reread.body?.mode === 'local', `and reads it back as "${reread.body?.mode}"`);
+// Nor can a game be started against it.
+const gnugoGame = await stayer('POST', '/api/games', { size: 9, mode: 'gnugo', color: 'black', timeControl: 'unlimited' });
+expect(gnugoGame.status === 400, `a game against GNU Go: got ${gnugoGame.status}, expected a refusal`);
 
-// Nor does it offer the performance report, which is a separate switch
-// again (GNUGO_DEBUG_PERFORMANCE) and off here too. A client reads the
-// feature to decide whether to show the screen at all; the endpoint
-// refuses either way, so neither is load-bearing on its own.
-const features = (await stayer('GET', '/api/auth/me')).body?.features;
-expect(
-  features?.gnugoDebugPerformance === false,
-  `features.gnugoDebugPerformance is ${features?.gnugoDebugPerformance}, expected false`,
-);
-const timings = await stayer('GET', `/api/games/${shared.id}/gnugo-timings`);
-expect(timings.status === 404, `timings with the switch off: got ${timings.status}, expected 404`);
 // Somebody else's list has this account on it, and should not keep it.
 await stayer('POST', '/api/blocks', { username: leaverName });
 
