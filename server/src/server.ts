@@ -3975,6 +3975,9 @@ app.get('/api/progress', async (req, res) => {
         // A game played alone has no opponent — naming the caller as
         // their own would just be their username on every row.
         opponent: alone ? null : getUsername(game.black_user_id === user.id ? game.white_user_id : game.black_user_id),
+        // The rank KataGo played at, for a game against it: its account is
+        // plain "katago", and a series of any rank has games of several.
+        katagoRank: game.katago_rank,
       };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);

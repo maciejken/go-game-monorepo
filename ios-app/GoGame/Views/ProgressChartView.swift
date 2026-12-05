@@ -250,7 +250,9 @@ struct ProgressChartView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(dateText(game.finishedAt))
-                if let caption = game.title?.isEmpty == false ? game.title : game.opponent {
+                if let caption = game.title?.isEmpty == false
+                    ? game.title
+                    : playerLabel(game.opponent, katagoRank: game.katagoRank) {
                     Text(caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)

@@ -273,6 +273,7 @@ expect(
 );
 const first = (progress?.games ?? []).find((entry) => entry.gameId === asBlack.body?.id);
 expect(first?.margin === -6.5 && first?.opponent === 'katago', `progress: margin ${first?.margin}, opponent ${first?.opponent}`);
+expect(first?.katagoRank === '5k', `progress: the opponent's rank is ${first?.katagoRank}`);
 
 // The app keeps a "computer" preset (KataGo played on the device): the server
 // stores it as it is and counts the same games for it.

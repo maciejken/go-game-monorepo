@@ -26,6 +26,9 @@ struct ProgressGame: Codable, Identifiable {
     let margin: Double
     // nil for a game played alone, where there is no other player.
     let opponent: String?
+    // The rank KataGo played at, for a game against it; from a server that
+    // predates it, or for any other opponent, nil.
+    let katagoRank: String?
 
     var id: String { gameId }
 }
