@@ -23,6 +23,26 @@ struct MainTabView: View {
     @State private var quickGameError: String?
     @State private var isCreatingQuickGame = false
 
+    // Before iOS 26 the bar hangs a symbol from a baseline of its own, which
+    // puts the person about 6 pt higher than the numeral beside it (a plain
+    // image, centred in its box). Drawn into the same 26 pt box as the
+    // numeral, the symbol lands on the same line.
+    private var accountTabImage: Image {
+        if #available(iOS 26.0, *) {
+            return Image(systemName: "person")
+        }
+        let box = CGSize(width: 26, height: 26)
+        let symbol = UIImage(
+            systemName: "person.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 23, weight: .regular)
+        )?.withRenderingMode(.alwaysTemplate)
+        guard let symbol else { return Image(systemName: "person") }
+        let centred = UIGraphicsImageRenderer(size: box).image { _ in
+            symbol.draw(at: CGPoint(x: (box.width - symbol.size.width) / 2, y: (box.height - symbol.size.height) / 2))
+        }
+        return Image(uiImage: centred.withRenderingMode(.alwaysTemplate))
+    }
+
     var body: some View {
         TabView(selection: $selectedTab) {
             GameListView(isActiveTab: selectedTab == .home)
@@ -45,7 +65,7 @@ struct MainTabView: View {
                     ProfileView(userId: id)
                 }
             }
-            .tabItem { Image(systemName: "person") }
+            .tabItem { accountTabImage }
             .tag(AppTab.account)
         }
         .environment(quickGame)
