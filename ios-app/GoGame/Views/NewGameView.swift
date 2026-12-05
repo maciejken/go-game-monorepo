@@ -12,7 +12,7 @@ struct NewGameView: View {
     @Environment(QuickGameStore.self) private var quickGame
 
     @State private var title = ""
-    @State private var mode = "remote" // "offline" | "nearby" | "local" | "remote" | "gnugo" | "katago"
+    @State private var mode = "remote" // "offline" | "nearby" | "local" | "remote" | "gnugo" | "katago" | "computer"
     // Without an account there is nothing else to pick, and the picker
     // shows only these two.
     // Nearby games come in two halves: one device offers the game, the
@@ -27,6 +27,9 @@ struct NewGameView: View {
     @State private var color = "black" // "black" | "white" | "random"
     @State private var gnugoLevel = 10
     @State private var katagoRank = KataGo.defaultRank
+    // The computer that plays on this device, which is a different thing
+    // from the KataGo the server runs and keeps its own setting.
+    @State private var computerRank = KataGo.defaultRank
     @State private var isCreating = false
     @State private var errorMessage: String?
     // A create-game failure specific to the opponent field (not found,
@@ -91,6 +94,12 @@ struct NewGameView: View {
                                 Text("Vs. Computer (KataGo)").tag("katago")
                             }
                         }
+                        // Needs no account and no network: the networks
+                        // are in the app. Absent from a build made without
+                        // them.
+                        if ComputerOpponent.isAvailable {
+                            Text("Vs. Computer (on this iPhone)").tag("computer")
+                        }
                         Text("Offline").tag("offline")
                         Text("Nearby").tag("nearby")
                     }
@@ -104,6 +113,9 @@ struct NewGameView: View {
                             usernameSuggestions = []
                             opponentError = nil
                         }
+                        // Only even games for now: the network's input for a
+                        // handicap game has not been checked against KataGo.
+                        if newMode == "computer" { handicap = 0 }
                         if newMode == "gnugo" || newMode == "katago" {
                             timeControl = "standard"
                             if handicap > 0 { color = "black" }
@@ -129,6 +141,13 @@ struct NewGameView: View {
                     }
                     if mode == "gnugo" {
                         Stepper("GNU Go level: \(gnugoLevel)", value: $gnugoLevel, in: 1...10)
+                    }
+                    if mode == "computer" {
+                        Picker("KataGo rank", selection: $computerRank) {
+                            ForEach(KataGo.ranks, id: \.self) { rank in
+                                Text(rank).tag(rank)
+                            }
+                        }
                     }
                     if mode == "katago" {
                         Picker("KataGo rank", selection: $katagoRank) {
@@ -203,7 +222,7 @@ struct NewGameView: View {
                     }
                 }
 
-                if mode == "remote" || mode == "gnugo" || mode == "katago" || (mode == "nearby" && nearbyRole == "host") {
+                if mode == "remote" || mode == "gnugo" || mode == "katago" || mode == "computer" || (mode == "nearby" && nearbyRole == "host") {
                     Section("Your color") {
                         Picker("Color", selection: $color) {
                             Text("Black").tag("black")
@@ -226,14 +245,16 @@ struct NewGameView: View {
                         if handicap > newMax { handicap = newMax }
                     }
 
-                    Picker("Handicap", selection: $handicap) {
-                        ForEach(handicapOptions, id: \.self) { h in
-                            Text(h == 0 ? "None" : "\(h)").tag(h)
+                    if mode != "computer" {
+                        Picker("Handicap", selection: $handicap) {
+                            ForEach(handicapOptions, id: \.self) { h in
+                                Text(h == 0 ? "None" : "\(h)").tag(h)
+                            }
                         }
-                    }
-                    .onChange(of: handicap) { _, newHandicap in
-                        if (mode == "gnugo" || mode == "katago") && newHandicap > 0 { color = "black" }
-                        if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
+                        .onChange(of: handicap) { _, newHandicap in
+                            if (mode == "gnugo" || mode == "katago") && newHandicap > 0 { color = "black" }
+                            if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
+                        }
                     }
 
                     Picker("Komi", selection: $komi) {
@@ -472,6 +493,25 @@ struct NewGameView: View {
                     title: trimmedTitle.isEmpty ? nil : trimmedTitle,
                     blackName: myName,
                     whiteName: myName
+                )
+                onCreated(record.id)
+                return
+            }
+            // A game against the computer is an offline game with the other
+            // seat taken: the log is kept here and the computer answers
+            // from the networks in the app (see LocalTransport).
+            if mode == "computer" {
+                let mine: StoneColor = color == "random" ? [.black, .white].randomElement()! : (color == "white" ? .white : .black)
+                let myName = session.currentUser?.username
+                let computerName = "KataGo \(computerRank)"
+                let record = try OfflineGameStore.shared.create(
+                    size: boardSize,
+                    handicap: 0,
+                    komi: komi,
+                    title: trimmedTitle.isEmpty ? nil : trimmedTitle,
+                    blackName: mine == .black ? myName : computerName,
+                    whiteName: mine == .white ? myName : computerName,
+                    computer: ComputerSeat(rank: computerRank, colour: mine == .black ? .white : .black)
                 )
                 onCreated(record.id)
                 return
