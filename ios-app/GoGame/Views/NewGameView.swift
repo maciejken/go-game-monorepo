@@ -4,6 +4,11 @@ import UIKit
 // Native Form port of client/src/pages/Home.tsx's new-game modal — the web
 // version uses hand-built range sliders with tick marks; SwiftUI's own
 // Picker/Stepper cover the same fields with standard iOS controls instead.
+private struct ExplainerHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 struct NewGameView: View {
     var onCreated: (String) -> Void
 
@@ -105,6 +110,9 @@ struct NewGameView: View {
                         }
                     } footer: {
                         Text("Starts a game with the settings you saved for Shake to play. Turn this off to choose the settings yourself.")
+                            .background(GeometryReader { proxy in
+                                Color.clear.preference(key: ExplainerHeightKey.self, value: proxy.size.height)
+                            })
                     }
                 }
 
@@ -359,6 +367,7 @@ struct NewGameView: View {
                     }
                 }
             }
+            .onPreferenceChange(ExplainerHeightKey.self) { explainerHeight = $0 }
             // Joining is the guest's "Start": the board opens as soon as
             // the host lets it in.
             .onChange(of: guest.phase) { _, phase in
@@ -394,7 +403,25 @@ struct NewGameView: View {
                 }
             }
         }
-        .presentationDetents(fromPreset ? [.height(compactSheetHeight)] : [.large])
+        // Both sizes stay available and the switch picks between them, so
+        // the sheet grows and shrinks as one motion with the form instead
+        // of jumping when the list of sizes changes. Dragging the sheet is
+        // the switch by another hand: up turns it off, down turns it on.
+        // Where the preset can't be started there is no short size, and
+        // pulling down closes the sheet.
+        .presentationDetents(
+            canUsePreset ? [.height(compactSheetHeight), .large] : [.large],
+            selection: Binding(
+                get: { fromPreset ? .height(compactSheetHeight) : .large },
+                set: { detent in
+                    if detent == .large {
+                        if fromPreset { setCustomising(true) }
+                    } else if !fromPreset && canUsePreset {
+                        setCustomising(false)
+                    }
+                }
+            )
+        )
     }
 
     // What the other device shows this player as. The remembered session's
