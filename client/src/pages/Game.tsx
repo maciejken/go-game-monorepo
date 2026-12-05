@@ -285,6 +285,7 @@ function GameView({ gameId }: GameViewProps) {
     scoringConfirmedBy,
     isAiOpponent,
     aiStalled,
+    playedOnDevice,
     katagoRank,
     timeControl,
     mainTimeSeconds,
@@ -424,7 +425,7 @@ function GameView({ gameId }: GameViewProps) {
           title={title}
           tags={tags}
           starred={starred}
-          canEdit={myColor !== null}
+          canEdit={myColor !== null && !playedOnDevice}
           onTitleChange={setTitle}
           publicTags={publicTags}
           onTagsChange={(updated, updatedPublic) => {
@@ -639,10 +640,15 @@ function GameView({ gameId }: GameViewProps) {
   const highlightedPoint = isReviewing ? (reviewEntry?.point ?? null) : lastMove;
   const displayedCaptures =
     isReviewing && history && reviewMoveNumber !== null ? sumCaptures(history, reviewMoveNumber) : captures;
-  const isParticipant = myColor !== null;
+  // A game played on a device is only stored here: whoever played it can
+  // look at it, delete it, and nothing else — moves, scoring and the rest
+  // are the app's. So for everything but deleting, its player is treated as
+  // one of the people looking on.
+  const ownsGame = myColor !== null;
+  const isParticipant = ownsGame && !playedOnDevice;
   const isMyTurn = myColor === 'both' || myColor === currentColor;
   // status === 'in_progress' already rules out isReviewing being true.
-  const canInteract = status === 'in_progress' && isMyTurn;
+  const canInteract = status === 'in_progress' && isMyTurn && !playedOnDevice;
   // Only while actually waiting on the computer: an AI game in progress whose
   // turn it currently is. Mirrors GameBoardView.swift's isAiTurn.
   const isAiTurn =
@@ -1156,7 +1162,7 @@ function GameView({ gameId }: GameViewProps) {
                   {t('End game')}
                 </button>
               )}
-              {isParticipant && (
+              {ownsGame && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1331,7 +1337,10 @@ function GameView({ gameId }: GameViewProps) {
             )}
           </p>
         )}
-        {!isParticipant && status !== 'finished' && (
+        {playedOnDevice && status !== 'finished' && (
+          <p>{t('This game is played in the iOS app. Open it there to carry on.')}</p>
+        )}
+        {!isParticipant && !playedOnDevice && status !== 'finished' && (
           <p>{t("You're viewing as a spectator — log in as a player in this game to make moves.")}</p>
         )}
         {isReviewing && (

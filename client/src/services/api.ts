@@ -100,6 +100,10 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   scoringMarks?: { dead: Point[]; seki: Point[] } | null;
   scoringConfirmedBy?: Color[] | null;
   isAiOpponent: boolean;
+  // Played on a device (the iOS app) and only stored here: there is nothing
+  // to do to it from a browser but look at it. Optional: a server that
+  // predates sync never says so.
+  playedOnDevice?: boolean;
   // Optional: a server that predates KataGo games never sends it.
   katagoRank?: string | null;
   // The computer ran out of time on this position and the server stopped
@@ -132,6 +136,7 @@ export interface GameSummary {
   whiteUserId: string | null;
   myColor: MyColor;
   isAiOpponent: boolean;
+  playedOnDevice?: boolean;
   katagoRank?: string | null;
   timeControl: StoredTimeControl;
   starred: boolean;

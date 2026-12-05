@@ -45,6 +45,7 @@ export function useGame(gameId: string) {
   const [scoringMarks, setScoringMarks] = useState<{ dead: Point[]; seki: Point[] } | null>(null);
   const [scoringConfirmedBy, setScoringConfirmedBy] = useState<Color[] | null>(null);
   const [isAiOpponent, setIsAiOpponent] = useState(false);
+  const [playedOnDevice, setPlayedOnDevice] = useState(false);
   const [katagoRank, setKatagoRank] = useState<string | null>(null);
   const [aiStalled, setAiStalled] = useState(false);
   const [timeControl, setTimeControl] = useState<StoredTimeControl>(null);
@@ -90,6 +91,7 @@ export function useGame(gameId: string) {
         setScoringMarks(game.scoringMarks ?? null);
         setScoringConfirmedBy(game.scoringConfirmedBy ?? null);
         setIsAiOpponent(game.isAiOpponent);
+        setPlayedOnDevice(game.playedOnDevice === true);
         setKatagoRank(game.katagoRank ?? null);
         setAiStalled(game.aiStalled === true);
         setTimeControl(game.timeControl);
@@ -299,6 +301,7 @@ export function useGame(gameId: string) {
     markScoring,
     confirmScoring,
     isAiOpponent,
+    playedOnDevice,
     katagoRank,
     aiStalled,
     timeControl,
