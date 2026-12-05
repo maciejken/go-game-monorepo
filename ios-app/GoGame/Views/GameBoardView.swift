@@ -32,6 +32,19 @@ struct GameBoardView: View {
     // pendingDead/pendingSeki.
     @State private var pendingDeadKeys: Set<String> = []
     @State private var pendingSekiKeys: Set<String> = []
+    // Scoring a game kept on this phone starts from a suggestion of dead stones
+    // by the main KataGo network: the stones it is unsure of, whether it has
+    // been made for this scoring phase, and whether it is being worked out.
+    @State private var uncertainKeys: Set<String> = []
+    @State private var marksSuggested = false
+    @State private var isSuggestingMarks = false
+    // What the last suggestion came to, so that a board with nothing to mark
+    // and one where it could not be made don't look like the same silence.
+    @State private var marksOutcome: MarksOutcome?
+    private enum MarksOutcome { case suggested, nothingFound, failed }
+    // The outcome is said for a few seconds, in a bar over the screen rather
+    // than in the layout, which it would push around.
+    @State private var marksOutcomeVisible = false
     @State private var showActionsSheet = false
     @State private var showSettingsSheet = false
     @State private var showResultSheet = false
@@ -300,6 +313,28 @@ struct GameBoardView: View {
         // is taken onto this phone to be carried on here.
         .task(id: game?.playedOnDevice == true) { await adoptDeviceGame() }
         // The server had a newer copy of this game and it has been brought in.
+        // The suggestion is made once each time scoring starts, as soon as the
+        // board is on screen, and is asked for again by the menu item.
+        .task(id: suggestsByItself) {
+            if suggestsByItself { await suggestMarks() }
+        }
+        .overlay(alignment: .top) {
+            marksSnackbar
+                .allowsHitTesting(false)
+                .animation(.smooth, value: isSuggestingMarks)
+                .animation(.smooth, value: marksOutcomeVisible)
+        }
+        .onChange(of: game?.status) { _, status in
+            if status != "scoring" {
+                marksSuggested = false
+                uncertainKeys = []
+                marksOutcome = nil
+                marksOutcomeVisible = false
+                // Marks belong to one scoring phase: the ones left from the
+                // last would stop the next from being suggested.
+                pendingSekiKeys = []
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .offlineGamePulled)) { note in
             if note.object as? String == gameId { Task { await load() } }
         }
@@ -362,6 +397,24 @@ struct GameBoardView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    // Scoring a game on this phone: the network's suggestion of
+                    // dead stones, asked for again from a clean board.
+                    if canSuggestMarks {
+                        Button {
+                            if let game, isSharedScoring(game) {
+                                Task { await suggestMarks(sharing: true) }
+                            } else {
+                                pendingDeadKeys = []
+                                pendingSekiKeys = []
+                                uncertainKeys = []
+                                marksOutcome = nil
+                                marksOutcomeVisible = false
+                                marksSuggested = false
+                            }
+                        } label: {
+                            Label("Suggest dead stones", systemImage: "sparkles")
+                        }
+                    }
                     // Only meaningful while actually waiting on KataGo —
                     // the escape hatch for a request that died mid-thought.
                     if let game, isAiTurn(game), !isOfflineGameId(gameId) {
@@ -598,6 +651,7 @@ struct GameBoardView: View {
                     blackTerritoryPoints: territoryKeys(livePreview(game)?.blackTerritoryPoints ?? []),
                     whiteTerritoryPoints: territoryKeys(livePreview(game)?.whiteTerritoryPoints ?? []),
                     sekiHighlightPoints: sekiActive(game) ? sekiKeysInForce(game) : [],
+                    uncertainPoints: uncertainKeys,
                     pendingMove: game.status == "in_progress" ? pendingMove : nil,
                     pendingMoveColor: game.currentColor,
                     highlightColumn: coordinateEntryEnabled && isInteractive(game)
@@ -2382,7 +2436,9 @@ struct GameBoardView: View {
             } else {
                 game = try await APIClient.withRetry { try await transport.state(gameId: gameId) }
             }
-            pendingDeadKeys = []
+            // Marks made in scoring stay through a reload while it goes on; they
+            // are dropped once it is over.
+            if game?.status != "scoring" { pendingDeadKeys = [] }
             // A pending (unconfirmed) move marker only makes sense for the
             // turn it was placed on — a fresh load always means the turn
             // has moved on one way or another (our own confirmed move, the
@@ -2532,6 +2588,118 @@ struct GameBoardView: View {
         }
     }
 
+    // Whether the phone can suggest dead stones for the board in scoring: any
+    // game the person is scoring (the guest of a nearby game is not: scoring
+    // is the host's), with the networks in the build.
+    private var canSuggestMarks: Bool {
+        guard let game, game.status == "scoring", game.myColor != nil, !isNearbyGuest else { return false }
+        return ComputerOpponent.isAvailable
+    }
+
+    // Whether it is made without being asked: when the marks are the person's
+    // own. Two people scoring together share theirs through the server, so
+    // for them it is made when one of them asks, and is that person's marks.
+    private var suggestsByItself: Bool {
+        guard canSuggestMarks, !marksSuggested, let game else { return false }
+        return !isSharedScoring(game)
+    }
+
+    private func suggestMarks(sharing: Bool = false) async {
+        guard let game, !isSuggestingMarks else { return }
+        isSuggestingMarks = true
+        defer {
+            isSuggestingMarks = false
+            marksSuggested = true
+        }
+        let cells = game.board.flatMap { row in
+            row.map { $0 == .black ? kBlack : ($0 == .white ? kWhite : kEmpty) }
+        }
+        let size = game.size
+        let suggestion: DeadStones.Suggestion
+        do {
+            suggestion = try await ComputerOpponent.shared.suggestDeadStones(cells: cells, size: size, komi: game.komi)
+        } catch {
+            announceMarksOutcome(.failed)
+            return
+        }
+        func key(_ p: Int) -> String { "\(p % size),\(p / size)" }
+        if sharing {
+            // Asked for by one of the two scoring: the marks go to the server
+            // as theirs, and both boards follow. The stones it is not sure of
+            // are only a ring on this one.
+            guard self.game?.status == "scoring" else { return }
+            do {
+                if !suggestion.dead.isEmpty {
+                    let points = suggestion.dead.map { Point(x: $0 % size, y: $0 / size) }
+                    try await APIClient.setScoringMarks(gameId: gameId, mode: "dead", points: points, marked: true)
+                    await load(surfacingErrors: false)
+                }
+            } catch {
+                guard !APIClient.isCancellation(error) else { return }
+                errorMessage = error.localizedDescription
+                return
+            }
+            uncertainKeys = Set(suggestion.uncertain.map(key))
+            announceMarksOutcome(suggestion.dead.isEmpty && suggestion.uncertain.isEmpty ? .nothingFound : .suggested)
+            return
+        }
+        // A board nobody has marked: whatever the person has marked is theirs.
+        guard self.game?.status == "scoring", pendingDeadKeys.isEmpty, pendingSekiKeys.isEmpty else { return }
+        pendingDeadKeys = Set(suggestion.dead.map(key))
+        uncertainKeys = Set(suggestion.uncertain.map(key))
+        announceMarksOutcome(suggestion.dead.isEmpty && suggestion.uncertain.isEmpty ? .nothingFound : .suggested)
+    }
+
+    // What the suggestion says while it works and when it is done: a bar at
+    // the top of the screen over whatever is there, translucent and never in
+    // the way of a tap, so the board does not move when it comes and goes.
+    @ViewBuilder
+    private var marksSnackbar: some View {
+        if canSuggestMarks, isSuggestingMarks {
+            snackbar {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Marking dead stones…")
+                }
+            }
+        } else if canSuggestMarks, marksOutcomeVisible, let marksOutcome {
+            snackbar {
+                switch marksOutcome {
+                case .suggested:
+                    Text("Dead stones suggested by KataGo. Stones it isn't sure about have a ring.")
+                case .nothingFound:
+                    Text("KataGo sees no dead stones here.")
+                case .failed:
+                    Text("Couldn't suggest dead stones.")
+                }
+            }
+        }
+    }
+
+    private func snackbar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    // Shows what the suggestion came to, and takes it away after a few
+    // seconds.
+    private func announceMarksOutcome(_ outcome: MarksOutcome) {
+        marksOutcome = outcome
+        marksOutcomeVisible = true
+        Task {
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            if marksOutcome == outcome { marksOutcomeVisible = false }
+        }
+    }
+
     private func continueGame() async {
         guard let reviewMoveNumber, !isBusy else { return }
         isBusy = true
@@ -2605,6 +2773,9 @@ struct GameBoardView: View {
         if markMode == .seki {
             keys.formUnion(findSekiPartnerStones(game.board, point).map { "\($0.x),\($0.y)" })
         }
+
+        // A stone the person has decided about is no longer one to check.
+        uncertainKeys.subtract(keys)
 
         // Two players marking together: the change goes to the server, and the
         // board follows the state that comes back — the same one the other

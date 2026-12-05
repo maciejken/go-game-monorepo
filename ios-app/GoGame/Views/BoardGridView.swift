@@ -26,6 +26,9 @@ struct BoardGridView: View {
     // board dims (without blurring or desaturating it) while the marked
     // group stays exactly as sharp as it always was.
     var sekiHighlightPoints: Set<String> = []
+    // Point keys of stones a suggestion of dead stones is not sure about —
+    // each gets a thin ring, which goes once the person decides about it.
+    var uncertainPoints: Set<String> = []
     // The "confirm moves" feature's not-yet-submitted point — rendered as a
     // dimmed stone of pendingMoveColor, mirrors client/src/App.css's
     // .go-stone--pending.
@@ -230,6 +233,12 @@ struct BoardGridView: View {
                     stoneShape(stone)
                         .padding(cell * 0.06)
                         .opacity(isDead ? 0.35 : 1)
+                    if uncertainPoints.contains(key) {
+                        Circle()
+                            .strokeBorder(Color.orange, lineWidth: max(1.5, cell * 0.08))
+                            .padding(cell * 0.02)
+                            .allowsHitTesting(false)
+                    }
                     if lastMove?.x == x, lastMove?.y == y {
                         Circle()
                             .fill(stone == .black ? Color.white : Color.black)

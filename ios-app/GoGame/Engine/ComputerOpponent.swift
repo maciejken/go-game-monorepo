@@ -84,6 +84,17 @@ actor ComputerOpponent: ComputerPlaying {
         return loaded
     }
 
+    /// Which stones on a board where play has ended the main network thinks are
+    /// dead, and which it is not sure of. A suggestion for the person to take
+    /// or change; the network makes and suggests no moves here.
+    func suggestDeadStones(cells: [KataColour], size: Int, komi: Double) throws -> DeadStones.Suggestion {
+        let networks = try loaded()
+        let ownership = try DeadStones.ownershipWhite(
+            cells: cells, size: size, komi: Float(komi), using: networks.main
+        )
+        return DeadStones.suggestion(from: DeadStones.chains(cells: cells, size: size, ownershipWhite: ownership))
+    }
+
     func choose(
         events: [GameEvent],
         configuration: GameConfiguration,

@@ -276,6 +276,52 @@ print("group 2: player decisions")
 
 // MARK: - 3 and 4. The real networks
 
+// MARK: - Dead stones, with a stand-in network
+
+// A network whose ownership is simply who has a stone there, from the mover's
+// side: enough to tell whether the symmetries are put back where they came from.
+struct StonesNetwork: KataEvaluating {
+    func evaluate(_ input: KataInput, board: KataBoard, next: KataColour) throws -> KataOutput {
+        KataOutput(
+            policy: [Float](repeating: 0, count: board.cells.count), pass: 0, winForMover: 0.5,
+            ownership: board.cells.map { $0 == kEmpty ? 0 : ($0 == next ? 1 : -1) }
+        )
+    }
+}
+
+do {
+    let n = 5
+    for k in 0..<8 {
+        let image = Set((0..<(n * n)).map { DeadStones.transform(k, $0, size: n) })
+        check(image.count == n * n, "dead stones: symmetry \(k) is not one-to-one")
+    }
+    check((0..<(n * n)).allSatisfy { DeadStones.transform(0, $0, size: n) == $0 }, "dead stones: the first symmetry moves a point")
+
+    // A board that no symmetry maps onto itself.
+    var cells = [KataColour](repeating: kEmpty, count: n * n)
+    cells[0] = kBlack; cells[1] = kBlack; cells[7] = kWhite; cells[8] = kWhite; cells[14] = kBlack; cells[22] = kWhite
+    let expected: [Float] = cells.map { $0 == kEmpty ? 0 : ($0 == kWhite ? 1 : -1) }
+    for symmetries in [1, 3, 8] {
+        let ownership = try DeadStones.ownershipWhite(
+            cells: cells, size: n, komi: 6.5, using: StonesNetwork(), settings: .init(symmetries: symmetries)
+        )
+        check(ownership == expected, "dead stones: with \(symmetries) symmetries the ownership came back moved: \(ownership)")
+    }
+
+    // Chains, and where the lines between dead, unsure and alive fall.
+    var ownership = [Float](repeating: 0, count: n * n)
+    ownership[0] = 0.9; ownership[1] = 0.9     // black stones the network thinks White owns: dead
+    ownership[7] = 0.8; ownership[8] = 0.8     // white stones it thinks White owns: alive
+    ownership[14] = -0.1                       // a black stone with nobody sure: unsure
+    ownership[22] = 0.95                       // a white stone that is white's: alive
+    let chains = DeadStones.chains(cells: cells, size: n, ownershipWhite: ownership)
+    check(chains.count == 4, "dead stones: \(chains.count) chains")
+    let suggestion = DeadStones.suggestion(from: chains)
+    check(Set(suggestion.dead) == [0, 1], "dead stones: dead \(suggestion.dead)")
+    check(Set(suggestion.uncertain) == [14], "dead stones: unsure \(suggestion.uncertain)")
+    check(DeadStones.suggestion(from: []).dead.isEmpty, "dead stones: stones on an empty board")
+}
+
 let modelsDirectory = arguments.count >= 3 ? arguments[2] : ""
 // The folder holds either the converter's .mlpackage or what Xcode makes of
 // it for the app, .mlmodelc; the second is how a build's own copy is checked.
@@ -461,6 +507,48 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
     check(events.count == played * 2, "group 5: \(events.count) events after \(played) turns")
     check(colours.enumerated().allSatisfy { $0.element == ($0.offset % 2 == 0 ? .black : .white) }, "group 5: the colours do not alternate")
     print(String(format: "group 5: %d turns through LocalTransport and the actor in %.1f s (computer %.1f s, first move included)", played, Date().timeIntervalSince(began), computerTime))
+
+    // 6. The suggestion of dead stones on two real games (shared/fixtures/dead-stones.json):
+    // the stones it marks, and the result the app then counts.
+    struct DeadStonesFixture: Decodable {
+        struct Game: Decodable {
+            let name: String
+            let size: Int
+            let handicap: Int
+            let komi: Double
+            let moves: [ReferenceMove]
+            let dead: [String]
+            let result: String
+        }
+        let games: [Game]
+    }
+    if let data = FileManager.default.contents(atPath: "shared/fixtures/dead-stones.json"),
+       let fixture = try? JSONDecoder().decode(DeadStonesFixture.self, from: data) {
+        let letters = Array("ABCDEFGHJKLMNOPQRST")
+        func number(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
+        for game in fixture.games {
+            let n = game.size
+            let configuration = GameConfiguration(size: n, handicap: game.handicap, komi: game.komi)
+            var events = GameFlow.openingEvents(configuration: configuration)
+            for m in game.moves {
+                let colour: StoneColor = m.c == "black" ? .black : .white
+                if let x = m.x, let y = m.y { events.append(.move(color: colour, point: Point(x: x, y: y))) } else { events.append(.pass(color: colour)) }
+            }
+            let flow = GameFlow.replay(events, configuration: configuration)
+            let cells: [KataColour] = flow.board.flatMap { $0.map { $0 == .black ? kBlack : ($0 == .white ? kWhite : kEmpty) } }
+            let ownership = try DeadStones.ownershipWhite(cells: cells, size: n, komi: Float(game.komi), using: main)
+            let suggestion = DeadStones.suggestion(from: DeadStones.chains(cells: cells, size: n, ownershipWhite: ownership))
+            let found = suggestion.dead.map { "\(letters[$0 % n])\(n - $0 / n)" }.sorted()
+            check(found == game.dead.sorted(), "group 6: \(game.name): the network marks \(found), expected \(game.dead.sorted())")
+            let (effective, captures) = applyDeadStones(flow.board, flow.captures, suggestion.dead.map { Point(x: $0 % n, y: $0 / n) })
+            let score = scoreBoard(effective, captures, komi: game.komi)
+            let counted = "\(score.winner == .black ? "Black" : "White") wins by \(number(score.margin)) (B: \(number(score.black)), W: \(number(score.white)))"
+            check(counted == game.result, "group 6: \(game.name): counts \(counted), expected \(game.result)")
+        }
+        print("group 6: dead stones on \(fixture.games.count) real games")
+    } else {
+        print("group 6 SKIPPED: no shared/fixtures/dead-stones.json (run from the repository root)")
+    }
 }
 
 print("\(checks) checks, \(failures) failed")

@@ -36,6 +36,31 @@ enum DeadStones {
         let best: Float
     }
 
+    // Where the lines are drawn, from what the network read on the boards it was
+    // measured on (scripts/katago/dead-stones-experiment.sh): below this a chain
+    // is dead (no live chain was killed at it), and up to the second figure the
+    // network is not sure either way, which is where nearly all its mistakes were.
+    static let deadBelow: Float = -0.6
+    static let uncertainBelow: Float = 0.4
+
+    /// Which points the network would mark dead, and which stones it is unsure of.
+    struct Suggestion {
+        var dead: [Int] = []
+        var uncertain: [Int] = []
+    }
+
+    static func suggestion(from chains: [Chain]) -> Suggestion {
+        var result = Suggestion()
+        for chain in chains {
+            if chain.ownership < deadBelow {
+                result.dead += chain.stones
+            } else if chain.ownership < uncertainBelow {
+                result.uncertain += chain.stones
+            }
+        }
+        return result
+    }
+
     /// Where the board's eight symmetries send a point.
     static func transform(_ k: Int, _ p: Int, size n: Int) -> Int {
         let x = p % n, y = p / n
