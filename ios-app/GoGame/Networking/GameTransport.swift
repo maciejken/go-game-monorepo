@@ -32,6 +32,11 @@ protocol GameTransport {
     func sgf(gameId: String) async throws -> String
     func respondToInvite(gameId: String, accept: Bool) async throws
     func recomputeAiMove(gameId: String) async throws
+    // The computer's turn in a game it plays on this device: it chooses and
+    // plays its move, or does nothing if it is not its turn (or this is not
+    // that kind of game). The server plays its own moves and a nearby game
+    // has no computer, so those answer without doing anything.
+    func playComputerTurn(gameId: String) async throws
 }
 
 enum GameTransportError: LocalizedError {

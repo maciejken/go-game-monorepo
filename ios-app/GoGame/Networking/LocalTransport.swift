@@ -9,9 +9,13 @@ import Foundation
 // two, driven through this by ios-app/Tests.
 struct LocalTransport: GameTransport {
     let store: OfflineGameStore
+    // Where the computer's moves come from. The real one runs the networks;
+    // checks hand in one that plays a script.
+    let computer: any ComputerPlaying
 
-    init(store: OfflineGameStore = .shared) {
+    init(store: OfflineGameStore = .shared, computer: any ComputerPlaying = ComputerOpponent.shared) {
         self.store = store
+        self.computer = computer
     }
 
     // MARK: - Reading
@@ -179,7 +183,8 @@ struct LocalTransport: GameTransport {
             komi: record.komi,
             title: record.title,
             blackName: record.blackName,
-            whiteName: record.whiteName
+            whiteName: record.whiteName,
+            computer: record.computer
         )
         next.events = GameFlow.continuationEvents(record.gameEvents, upTo: moveNumber).map(StoredGameEvent.init)
         try store.save(next)
@@ -203,6 +208,38 @@ struct LocalTransport: GameTransport {
 
     func recomputeAiMove(gameId: String) async throws {
         throw GameTransportError.unsupported("An offline game has no computer opponent.")
+    }
+
+    // The computer's move, when it is the computer's turn. Called by the board
+    // after every move of the person's and when a game is opened, so being
+    // asked out of turn is normal and answered by doing nothing.
+    func playComputerTurn(gameId: String) async throws {
+        let record = try store.load(gameId)
+        guard let seat = record.computer, let rank = KataEncoder.inverseRank(seat.rank) else { return }
+        let configuration = record.configuration
+        let flow = GameFlow.replay(record.gameEvents, configuration: configuration)
+        guard flow.status == .inProgress, flow.currentColor == seat.colour else { return }
+
+        let choice = try await computer.choose(
+            events: record.gameEvents, configuration: configuration, rank: rank
+        ) { point in
+            (try? GameFlow.move(point, as: seat.colour, in: flow, configuration: configuration)) != nil
+        }
+
+        // Thinking takes a moment, in which the person may have resigned or
+        // left and come back. A move chosen for a position that is gone is
+        // dropped, not played into the one that replaced it.
+        var latest = try store.load(gameId)
+        guard latest.events.count == record.events.count else { return }
+        let event: GameEvent
+        switch choice {
+        case let .move(point):
+            event = try GameFlow.move(point, as: seat.colour, in: flow, configuration: configuration)
+        case .pass:
+            event = try GameFlow.pass(as: seat.colour, in: flow)
+        }
+        latest.events.append(StoredGameEvent(event))
+        try store.save(latest)
     }
 
     // MARK: - Building the shapes the board expects
@@ -235,9 +272,10 @@ struct LocalTransport: GameTransport {
                 ResultBreakdown(black: black, white: record.scoredWhite ?? 0)
             },
             pendingReopenBy: nil,
-            isAiOpponent: false,
+            isAiOpponent: record.computer != nil,
             aiStalled: nil,
             gnugoLevel: nil,
+            katagoRank: record.computer?.rank,
             komi: record.komi,
             createdAt: record.createdAt,
             tags: [],

@@ -61,6 +61,15 @@ struct StoredGameEvent: Codable {
     }
 }
 
+// The computer's seat in a game played on the device against it: which side
+// it takes and how strong a person it plays like ("5k", "1d", the same
+// labels the server's KataGo opponent uses). Nothing else about it is kept:
+// the moves are chosen when its turn comes, from the log alone.
+struct ComputerSeat: Codable, Equatable {
+    var rank: String
+    var colour: StoneColor
+}
+
 struct OfflineGameRecord: Codable {
     let id: String
     var title: String?
@@ -88,6 +97,9 @@ struct OfflineGameRecord: Codable {
     // device plays, the guest taking the other. nil means nobody else is
     // playing and both colours are this player's.
     var hostColor: StoneColor?
+    // Set for a game against the computer on this device. Absent in every
+    // game saved before it existed, which is why it is optional.
+    var computer: ComputerSeat?
     // Only set once scoring has been finalised: a resignation's result is
     // derivable from the log, a counted one is not.
     var scoredResult: String?
@@ -103,8 +115,12 @@ struct OfflineGameRecord: Codable {
     }
 
     // Which side this device plays: one colour once the game is shared with
-    // a nearby device, both while it is nobody else's.
+    // a nearby device or played against the computer, both while it is
+    // nobody else's.
     var myColor: MyColor {
+        if let computer {
+            return computer.colour == .black ? .white : .black
+        }
         switch hostColor {
         case .black: return .black
         case .white: return .white
@@ -165,7 +181,8 @@ final class OfflineGameStore {
         title: String?,
         blackName: String? = nil,
         whiteName: String? = nil,
-        hostColor: StoneColor? = nil
+        hostColor: StoneColor? = nil,
+        computer: ComputerSeat? = nil
     ) throws -> OfflineGameRecord {
         let configuration = GameConfiguration(size: size, handicap: handicap, komi: komi)
         let now = Int(Date().timeIntervalSince1970 * 1000)
@@ -183,6 +200,7 @@ final class OfflineGameStore {
             blackName: blackName,
             whiteName: whiteName,
             hostColor: hostColor,
+            computer: computer,
             scoredResult: nil,
             scoredBlack: nil,
             scoredWhite: nil
@@ -250,8 +268,9 @@ extension OfflineGameRecord {
             blackUserId: nil,
             whiteUserId: nil,
             myColor: myColor,
-            isAiOpponent: false,
+            isAiOpponent: computer != nil,
             gnugoLevel: nil,
+            katagoRank: computer?.rank,
             timeControl: nil,
             starred: false,
             tags: []

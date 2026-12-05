@@ -176,6 +176,8 @@ struct PeerTransport: GameTransport {
         throw GameTransportError.unsupported("A nearby game has no computer opponent.")
     }
 
+    func playComputerTurn(gameId: String) async throws {}
+
     // MARK: - Asking
 
     private func ask(_ request: PeerRequest) async throws -> PeerReply {

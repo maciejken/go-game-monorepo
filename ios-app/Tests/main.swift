@@ -746,6 +746,139 @@ if let flowData = FileManager.default.contents(atPath: flowPath) {
     }
 }
 
+// The computer's turn on the device. The networks themselves are checked
+// against KataGo by scripts/check-katago-engine.sh; here a computer that plays
+// a script stands in, so what is checked is the transport: when it plays,
+// what it is allowed to play, and what happens if the game moved on meanwhile.
+final class ScriptedComputer: ComputerPlaying {
+    var asked = 0
+    var seenLegal: [String: Bool] = [:]  // "x,y" -> what the referee said
+    var next: KataChoice?
+    var whileThinking: (() -> Void)?
+
+    func choose(
+        events: [GameEvent], configuration: GameConfiguration, rank: Int, isLegal: (Point) -> Bool
+    ) async throws -> KataChoice {
+        asked += 1
+        for y in 0..<configuration.size {
+            for x in 0..<configuration.size { seenLegal["\(x),\(y)"] = isLegal(Point(x: x, y: y)) }
+        }
+        whileThinking?()
+        if let next { return next }
+        // The first point the referee takes, like a very unimaginative player.
+        for y in 0..<configuration.size {
+            for x in 0..<configuration.size where isLegal(Point(x: x, y: y)) { return .move(Point(x: x, y: y)) }
+        }
+        return .pass
+    }
+}
+
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-computer-\(UUID().uuidString)")
+    let script = ScriptedComputer()
+    let transport = LocalTransport(store: OfflineGameStore(directory: scratch), computer: script)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    func events(_ id: String) throws -> [GameEvent] { try transport.store.load(id).gameEvents }
+    func turn(_ id: String) throws { try runBlocking { try await transport.playComputerTurn(gameId: id) } }
+
+    expect(KataEncoder.inverseRank("20k") == 29 && KataEncoder.inverseRank("5k") == 14, "rank: kyu labels")
+    expect(KataEncoder.inverseRank("1k") == 10 && KataEncoder.inverseRank("1d") == 9, "rank: around 1k/1d")
+    expect(KataEncoder.inverseRank("9d") == 1, "rank: 9d")
+    expect(
+        ["0k", "21k", "10d", "5", "k", "", "5x"].allSatisfy { KataEncoder.inverseRank($0) == nil },
+        "rank: a label outside 20k...9d was accepted"
+    )
+
+    // The person is black, the computer white.
+    let game = try transport.store.create(
+        size: 9, handicap: 0, komi: nil as Double?, title: nil, blackName: "Ada", whiteName: "KataGo 5k",
+        computer: ComputerSeat(rank: "5k", colour: .white)
+    )
+    let opening = try runBlocking { try await transport.state(gameId: game.id) }
+    expect(
+        opening.isAiOpponent && opening.myColor == .black && opening.katagoRank == "5k" && opening.whiteUsername == "KataGo 5k",
+        "computer: how the game describes itself"
+    )
+    expect(transport.store.all().first?.summary.isAiOpponent == true, "computer: the list does not know it is a computer game")
+
+    // Not its turn: nothing happens and the computer isn't even asked.
+    try turn(game.id)
+    expect(try events(game.id).isEmpty && script.asked == 0, "computer: it moved on black's turn")
+
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 0, y: 0, color: .black) }
+    try turn(game.id)
+    let afterOne = try events(game.id)
+    expect(afterOne.count == 2, "computer: expected its reply, have \(afterOne.count) events")
+    if afterOne.count == 2 {
+        // (0, 0) is taken, so the first point the referee takes is (1, 0).
+        expect(afterOne[1] == .move(color: .white, point: Point(x: 1, y: 0)), "computer: played \(afterOne[1])")
+    }
+    expect(script.seenLegal["0,0"] == false, "computer: the referee allowed an occupied point")
+    expect(script.seenLegal["4,4"] == true, "computer: the referee refused an empty point")
+    let afterReply = try runBlocking { try await transport.state(gameId: game.id) }
+    expect(afterReply.currentColor == .black && afterReply.status == "in_progress", "computer: turn after its reply")
+
+    // Asking again before the person has moved changes nothing.
+    try turn(game.id)
+    expect(try events(game.id).count == 2, "computer: it moved twice in a row")
+
+    // The game moved on while it was thinking: the move is dropped.
+    script.whileThinking = {
+        var record = try! transport.store.load(game.id)
+        record.events.append(StoredGameEvent(.resign(color: .black)))
+        try! transport.store.save(record)
+    }
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 4, y: 4, color: .black) }
+    try turn(game.id)
+    let afterStale = try events(game.id)
+    expect(afterStale.count == 4 && afterStale.last == .resign(color: .black), "computer: a stale move was played: \(afterStale.suffix(2))")
+    script.whileThinking = nil
+
+    // Nothing more once the game is over, and it can be continued with the
+    // computer still in its seat.
+    try turn(game.id)
+    expect(try events(game.id).count == 4, "computer: it played in a finished game")
+    let continued = try runBlocking { try await transport.continueGame(gameId: game.id, moveNumber: 3) }
+    let carried = try transport.store.load(continued)
+    expect(carried.computer == ComputerSeat(rank: "5k", colour: .white), "computer: continuing lost the computer")
+
+    // A pass from the computer, then one from the person, ends play.
+    script.next = .pass
+    let passing = try transport.store.create(
+        size: 9, handicap: 0, komi: nil as Double?, title: nil, computer: ComputerSeat(rank: "20k", colour: .white)
+    )
+    _ = try runBlocking { try await transport.makeMove(gameId: passing.id, x: 4, y: 4, color: .black) }
+    try turn(passing.id)
+    expect(try events(passing.id).last == .pass(color: .white), "computer: it did not pass when it chose to")
+    _ = try runBlocking { try await transport.pass(gameId: passing.id, color: .black) }
+    let scoring = try runBlocking { try await transport.state(gameId: passing.id) }
+    expect(scoring.status == "scoring", "computer: two passes did not end play (\(scoring.status))")
+    let asked = script.asked
+    try turn(passing.id)
+    expect(script.asked == asked, "computer: it was asked to play while scoring")
+    script.next = nil
+
+    // The computer takes black: it opens the game, and the person is white.
+    let first = try transport.store.create(
+        size: 9, handicap: 0, komi: nil as Double?, title: nil, computer: ComputerSeat(rank: "1d", colour: .black)
+    )
+    let blackState = try runBlocking { try await transport.state(gameId: first.id) }
+    expect(blackState.myColor == .white && blackState.currentColor == .black, "computer: seats when it plays black")
+    try turn(first.id)
+    expect(try events(first.id).count == 1, "computer: it did not open as black")
+
+    // A game with nobody to play it, and one a person plays against another.
+    let plain = try transport.store.create(size: 9, handicap: 0, komi: nil as Double?, title: nil)
+    let askedBefore = script.asked
+    try turn(plain.id)
+    expect(try events(plain.id).isEmpty && script.asked == askedBefore, "computer: a game without one was played for")
+    expect(
+        (try runBlocking { try await transport.state(gameId: plain.id) }).isAiOpponent == false,
+        "computer: a plain offline game claims a computer opponent"
+    )
+}
+
 if failures.isEmpty {
     print("""
     Swift engine agrees with the TypeScript one: \(fixtures.moveSequences.count) sequences, \

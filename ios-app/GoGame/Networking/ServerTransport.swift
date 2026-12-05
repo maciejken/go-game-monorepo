@@ -58,6 +58,9 @@ struct ServerTransport: GameTransport {
     func recomputeAiMove(gameId: String) async throws {
         try await APIClient.recomputeAiMove(gameId: gameId)
     }
+
+    // The server's computer opponents move on their own.
+    func playComputerTurn(gameId: String) async throws {}
 }
 
 // Which transport a given game needs. Offline games carry a recognisable
