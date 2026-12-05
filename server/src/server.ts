@@ -261,6 +261,8 @@ interface GameRow {
   komi: number | null;
   invited_user_id: string | null;
   invite_status: string | null;
+  origin: string | null;
+  device_updated_at: number | null;
 }
 
 // Every error the clients put in front of a user goes out through here.
@@ -286,9 +288,21 @@ function getGameRow(id: string): GameRow | undefined {
            scoring_marks, scoring_confirmed_by,
            time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
            black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-           katago_rank, komi, invited_user_id, invite_status
+           katago_rank, komi, invited_user_id, invite_status, origin, device_updated_at
     FROM games WHERE id = ?
   `).get(id) as GameRow | undefined;
+}
+
+// A game kept here by sync is played on a device: this server only stores it.
+// Anything that would change it from here — a move, a pass, scoring, taking
+// one back, a new title — would be overwritten by the device's next push, so
+// it is refused, and the person is told where to carry on.
+function refuseDeviceGame(game: GameRow, res: Response): boolean {
+  if (game.origin !== 'device') {
+    return false;
+  }
+  fail(res, 400, 'This game is played in the iOS app. Open it there to carry on.');
+  return true;
 }
 
 // True only for the invited side, and only until they respond — used to
@@ -1448,6 +1462,10 @@ async function maybeTriggerAiMove(gameId: string): Promise<void> {
   if (game.status !== 'in_progress') {
     return;
   }
+  // The computer's turn in a game played on a device is the device's to take.
+  if (game.origin === 'device') {
+    return;
+  }
 
   const moveNumber = getNextMoveNumber(game.id);
   const currentColor = getCurrentColor(turnMoveNumber(moveNumber, game.handicap));
@@ -1731,6 +1749,8 @@ app.get('/api/auth/me', async (req, res) => {
       // on the device). A server that predates it would store that as another
       // mode, so the app asks first.
       computerPreset: true,
+      // Whether games played on a device can be kept here as they go (sync).
+      sync: true,
     },
   });
 });
@@ -2726,6 +2746,7 @@ app.get('/api/games', (req, res) => {
     whiteUserId: row.white_user_id,
     myColor: getMyColor(row, currentUser?.id ?? null),
     isAiOpponent: isAiOpponentGame(row),
+    playedOnDevice: row.origin === 'device',
     katagoRank: row.katago_rank,
     timeControl: row.time_control,
     starred: isStarred(row.id, currentUser?.id ?? null),
@@ -2936,6 +2957,9 @@ app.post('/api/games/:id/continue', async (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
+  if (refuseDeviceGame(source, res)) {
+    return;
+  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -3045,6 +3069,168 @@ app.post('/api/games/:id/continue', async (req, res) => {
   maybeTriggerAiMove(id);
 });
 
+// Who sits where in a game played on a device. Without a computer both seats
+// are the person's (the other player may have no account here, and inventing
+// one for them would put a game in a stranger's list); with one, its seat goes
+// to its account.
+function seatsFor(
+  rawOpponent: unknown,
+  userId: string,
+): { blackUserId: string; whiteUserId: string; katagoRank: string | null } | { error: string } {
+  if (rawOpponent === undefined || rawOpponent === null) {
+    return { blackUserId: userId, whiteUserId: userId, katagoRank: null };
+  }
+  const opponent = rawOpponent as { engine?: unknown; rank?: unknown; colour?: unknown };
+  if (
+    opponent.engine !== 'katago' ||
+    typeof opponent.rank !== 'string' ||
+    !KATAGO_RANKS.includes(opponent.rank) ||
+    (opponent.colour !== 'black' && opponent.colour !== 'white')
+  ) {
+    return { error: "That opponent isn't one this server knows" };
+  }
+  const aiId = getAiUserId('katago');
+  return {
+    blackUserId: opponent.colour === 'black' ? aiId : userId,
+    whiteUserId: opponent.colour === 'white' ? aiId : userId,
+    katagoRank: opponent.rank,
+  };
+}
+
+// The result line for a game counted out, from the board it ended on and the
+// groups marked dead or in seki.
+function countedResult(
+  board: ReturnType<typeof createEmptyBoard>,
+  captures: Captures,
+  komi: number,
+  deadPoints: Point[],
+  sekiPoints: Point[],
+): string {
+  const { board: effectiveBoard, captures: adjusted } = applyDeadStones(board, captures, deadPoints);
+  const score = scoreBoard(effectiveBoard, adjusted, komi, sekiPoints);
+  const winnerLabel = score.winner === 'black' ? 'Black' : 'White';
+  const marginLabel = Number.isInteger(score.margin) ? String(score.margin) : score.margin.toFixed(1);
+  return `${winnerLabel} wins by ${marginLabel} (B: ${score.black}, W: ${score.white})`;
+}
+
+type ReplayedEvent = {
+  moveNumber: number;
+  eventType: string;
+  payload: unknown;
+  snapshot?: { state: string; hash: string };
+};
+
+type LogReplay =
+  | { error: string }
+  | {
+      pending: ReplayedEvent[];
+      board: ReturnType<typeof createEmptyBoard>;
+      captures: Captures;
+      ending: 'resign' | 'scoring' | null;
+      resignedColor: Color;
+      handicapPoints: ReturnType<typeof getHandicapPoints>;
+    };
+
+// A device's log, played from the start under the same rules every game here
+// is played under. The placement of the handicap stones is derived here
+// rather than taken from the device, so a log can't invent its own stones.
+// Whatever comes out is the server's reading of the game: the device's own
+// word is never taken for a move being legal.
+function replayDeviceLog(size: number, handicap: number, rawEvents: unknown[]): LogReplay {
+  const board = createEmptyBoard(size);
+  const handicapPoints = getHandicapPoints(size, handicap);
+  for (const [x, y] of handicapPoints) {
+    board[y][x] = 'black';
+  }
+  let current = board;
+
+  // Mirrors getGameHistory: a handicap game's first position is the
+  // placement, a plain game's is the empty board.
+  const history: PositionRecord[] = [
+    { board: current, hash: hashBoard(current).toString(), nextColor: getCurrentColor(turnMoveNumber(1, handicap)) },
+  ];
+
+  const pending: ReplayedEvent[] = [];
+  const captures: Captures = { black: 0, white: 0 };
+  let played = 0;
+  let consecutivePasses = 0;
+  let ending: 'resign' | 'scoring' | null = null;
+  let resignedColor: Color = 'black';
+
+  for (const raw of rawEvents as Record<string, unknown>[]) {
+    if (ending) {
+      return { error: 'That game carries on after it ended' };
+    }
+    // The placement is the server's to make (above), so the device's own
+    // record of it is skipped rather than trusted.
+    if (raw?.type === 'handicap') {
+      continue;
+    }
+
+    const color: Color | null = raw?.color === 'black' || raw?.color === 'white' ? raw.color : null;
+    if (!color) {
+      return { error: 'A published game needs its moves' };
+    }
+    const moveNumber = played + 1;
+
+    if (raw.type === 'move') {
+      const x = Number(raw.x);
+      const y = Number(raw.y);
+      const validation = validateMove(current, { x, y }, color, turnMoveNumber(moveNumber, handicap), history);
+      if (!validation.valid) {
+        return { error: validation.error! };
+      }
+      current = validation.board!;
+      const capturedPoints = validation.capturedPoints!;
+      captures[color] += capturedPoints.length;
+      pending.push({
+        moveNumber,
+        eventType: 'MOVE',
+        payload: { x, y, color, capturedPoints },
+        // Keyframes, as a played game writes them.
+        snapshot:
+          moveNumber % SNAPSHOT_INTERVAL === 0
+            ? { state: JSON.stringify(current), hash: hashBoard(current).toString() }
+            : undefined,
+      });
+      history.push({
+        board: current,
+        hash: hashBoard(current).toString(),
+        nextColor: getCurrentColor(turnMoveNumber(moveNumber + 1, handicap)),
+      });
+      played += 1;
+      consecutivePasses = 0;
+      continue;
+    }
+
+    if (raw.type === 'pass') {
+      const currentColor = getCurrentColor(turnMoveNumber(moveNumber, handicap));
+      if (color !== currentColor) {
+        return { error: `It is ${currentColor}'s turn` };
+      }
+      pending.push({ moveNumber, eventType: 'PASS', payload: { color } });
+      played += 1;
+      consecutivePasses += 1;
+      if (consecutivePasses === 2) {
+        ending = 'scoring';
+      }
+      continue;
+    }
+
+    if (raw.type === 'resign') {
+      pending.push({ moveNumber, eventType: 'RESIGN', payload: { color } });
+      played += 1;
+      ending = 'resign';
+      resignedColor = color;
+      continue;
+    }
+
+    return { error: 'A published game needs its moves' };
+  }
+
+  return { pending, board: current, captures, ending, resignedColor, handicapPoints };
+}
+
 // A game played on a device — offline, or against someone nearby — sent up
 // to be kept. One way: a finished game comes in, is checked move by move
 // against the same rules every game here is played under, and is stored
@@ -3093,23 +3279,12 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   // with the publisher, as before. What the request says cannot be checked
   // — the moves are legal whoever made them — so it only decides whose list
   // and progress chart the game lands in.
-  let blackUserId = user.id;
-  let whiteUserId = user.id;
-  let katagoRank: string | null = null;
-  const rawOpponent = req.body?.opponent;
-  if (rawOpponent !== undefined && rawOpponent !== null) {
-    const colour = rawOpponent.colour;
-    if (rawOpponent.engine !== 'katago' || !KATAGO_RANKS.includes(rawOpponent.rank) || (colour !== 'black' && colour !== 'white')) {
-      fail(res, 400, "That opponent isn't one this server knows");
-      return;
-    }
-    if (colour === 'black') {
-      blackUserId = getAiUserId('katago');
-    } else {
-      whiteUserId = getAiUserId('katago');
-    }
-    katagoRank = rawOpponent.rank;
+  const seats = seatsFor(req.body?.opponent, user.id);
+  if ('error' in seats) {
+    fail(res, 400, seats.error);
+    return;
   }
+  const { blackUserId, whiteUserId, katagoRank } = seats;
 
   const rawEvents: unknown = req.body?.events;
   if (!Array.isArray(rawEvents)) {
@@ -3121,110 +3296,12 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
     return;
   }
 
-  // The same starting position the server would have built for a game with
-  // this handicap: the placement is derived here rather than taken from the
-  // device, so an import can't invent its own stones.
-  let board = createEmptyBoard(size);
-  const handicapPoints = getHandicapPoints(size, handicap);
-  for (const [x, y] of handicapPoints) {
-    board[y][x] = 'black';
-  }
-
-  // Mirrors getGameHistory: a handicap game's first position is the
-  // placement, a plain game's is the empty board.
-  const history: PositionRecord[] = [
-    { board, hash: hashBoard(board).toString(), nextColor: getCurrentColor(turnMoveNumber(1, handicap)) },
-  ];
-
-  type PendingEvent = {
-    moveNumber: number;
-    eventType: string;
-    payload: unknown;
-    snapshot?: { state: string; hash: string };
-  };
-  const pending: PendingEvent[] = [];
-  const captures: Captures = { black: 0, white: 0 };
-  let played = 0;
-  let consecutivePasses = 0;
-  let ending: 'resign' | 'scoring' | null = null;
-  let resignedColor: Color = 'black';
-
-  for (const raw of rawEvents as Record<string, unknown>[]) {
-    if (ending) {
-      fail(res, 400, 'That game carries on after it ended');
-      return;
-    }
-    // The placement is the server's to make (above), so the device's own
-    // record of it is skipped rather than trusted.
-    if (raw?.type === 'handicap') {
-      continue;
-    }
-
-    const color: Color | null = raw?.color === 'black' || raw?.color === 'white' ? raw.color : null;
-    if (!color) {
-      fail(res, 400, 'A published game needs its moves');
-      return;
-    }
-    const moveNumber = played + 1;
-
-    if (raw.type === 'move') {
-      const x = Number(raw.x);
-      const y = Number(raw.y);
-      const validation = validateMove(board, { x, y }, color, turnMoveNumber(moveNumber, handicap), history);
-      if (!validation.valid) {
-        fail(res, 400, validation.error!);
-        return;
-      }
-      board = validation.board!;
-      const capturedPoints = validation.capturedPoints!;
-      captures[color] += capturedPoints.length;
-      pending.push({
-        moveNumber,
-        eventType: 'MOVE',
-        payload: { x, y, color, capturedPoints },
-        // Keyframes, as a played game writes them.
-        snapshot:
-          moveNumber % SNAPSHOT_INTERVAL === 0
-            ? { state: JSON.stringify(board), hash: hashBoard(board).toString() }
-            : undefined,
-      });
-      history.push({
-        board,
-        hash: hashBoard(board).toString(),
-        nextColor: getCurrentColor(turnMoveNumber(moveNumber + 1, handicap)),
-      });
-      played += 1;
-      consecutivePasses = 0;
-      continue;
-    }
-
-    if (raw.type === 'pass') {
-      const currentColor = getCurrentColor(turnMoveNumber(moveNumber, handicap));
-      if (color !== currentColor) {
-        fail(res, 400, `It is ${currentColor}'s turn`);
-        return;
-      }
-      pending.push({ moveNumber, eventType: 'PASS', payload: { color } });
-      played += 1;
-      consecutivePasses += 1;
-      if (consecutivePasses === 2) {
-        ending = 'scoring';
-      }
-      continue;
-    }
-
-    if (raw.type === 'resign') {
-      pending.push({ moveNumber, eventType: 'RESIGN', payload: { color } });
-      played += 1;
-      ending = 'resign';
-      resignedColor = color;
-      continue;
-    }
-
-    fail(res, 400, 'A published game needs its moves');
+  const replay = replayDeviceLog(size, handicap, rawEvents);
+  if ('error' in replay) {
+    fail(res, 400, replay.error);
     return;
   }
-
+  const { pending, board, captures, ending, resignedColor, handicapPoints } = replay;
   if (!ending) {
     fail(res, 400, 'Only a finished game can be published');
     return;
@@ -3236,13 +3313,9 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   } else {
     // Counted here, from the board this replay arrived at — the device's
     // own result is never taken on trust, only which stones it marked.
-    const deadPoints = parsePointArray(req.body?.deadPoints, size);
-    const sekiPoints = parsePointArray(req.body?.sekiPoints, size);
-    const { board: effectiveBoard, captures: adjusted } = applyDeadStones(board, captures, deadPoints);
-    const score = scoreBoard(effectiveBoard, adjusted, komi, sekiPoints);
-    const winnerLabel = score.winner === 'black' ? 'Black' : 'White';
-    const marginLabel = Number.isInteger(score.margin) ? String(score.margin) : score.margin.toFixed(1);
-    result = `${winnerLabel} wins by ${marginLabel} (B: ${score.black}, W: ${score.white})`;
+    result = countedResult(
+      board, captures, komi, parsePointArray(req.body?.deadPoints, size), parsePointArray(req.body?.sekiPoints, size),
+    );
   }
 
   const id = randomUUID();
@@ -3301,6 +3374,271 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   res.status(201).json({ id, status: 'finished', result });
 });
 
+// --- Sync -----------------------------------------------------------------
+//
+// A game played on a device, kept here as it goes so that another of the
+// person's devices can carry on with it. The device's log is the game: every
+// push is the whole of it, replayed from the start before anything is
+// written, and the game takes the device's own id so that a push sent twice
+// is the same push. Between two copies the newest wins, by the time the
+// device says it last changed it (never further ahead than a few minutes
+// past this server's clock); an older copy is refused, and answered with the
+// newer one to adopt. A copy that does not replay is refused and the stored
+// one left alone.
+const syncRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many games synced — try again later.' },
+});
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SYNC_CLOCK_SLACK_MS = 5 * 60 * 1000;
+
+// What a device needs to rebuild a game: the shape its own log has.
+function deviceLogOf(game: GameRow, userId: string) {
+  const rows = db
+    .prepare('SELECT event_type, payload FROM events WHERE game_id = ? ORDER BY move_number ASC')
+    .all(game.id) as { event_type: string; payload: string }[];
+  const events: Record<string, unknown>[] = [];
+  for (const row of rows) {
+    const payload = JSON.parse(row.payload) as { color?: Color; x?: number; y?: number };
+    if (row.event_type === 'MOVE') {
+      events.push({ type: 'move', color: payload.color, x: payload.x, y: payload.y });
+    } else if (row.event_type === 'PASS') {
+      events.push({ type: 'pass', color: payload.color });
+    } else if (row.event_type === 'RESIGN') {
+      events.push({ type: 'resign', color: payload.color });
+    }
+  }
+  const blackIsComputer = isAiUser(game.black_user_id);
+  const whiteIsComputer = isAiUser(game.white_user_id);
+  const marks = readScoringMarks(game);
+  return {
+    size: game.size,
+    handicap: game.handicap,
+    komi: resolveKomi(game),
+    title: game.title,
+    opponent:
+      (blackIsComputer || whiteIsComputer) && game.katago_rank
+        ? { engine: 'katago', rank: game.katago_rank, colour: blackIsComputer ? 'black' : 'white' }
+        : null,
+    events,
+    deadPoints: marks.dead,
+    sekiPoints: marks.seki,
+    scored: game.status === 'finished' && game.end_reason === 'scoring',
+    tags: getGameTags(game.id, userId),
+    updatedAt: game.device_updated_at,
+  };
+}
+
+app.put('/api/games/:id/sync', syncRateLimiter, (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  const id = String(req.params.id);
+  if (!UUID_PATTERN.test(id)) {
+    fail(res, 404, 'Game not found');
+    return;
+  }
+  if (db.prepare('SELECT 1 FROM deleted_games WHERE id = ? AND user_id = ?').get(id, user.id)) {
+    fail(res, 410, 'That game was deleted');
+    return;
+  }
+  const existing = getGameRow(id);
+  if (existing && (existing.origin !== 'device' || !isParticipant(existing, user.id))) {
+    fail(res, 409, 'That game id is already used');
+    return;
+  }
+
+  const requestedSize = Number(req.body?.size);
+  if (!ALLOWED_BOARD_SIZES.includes(requestedSize)) {
+    fail(res, 400, 'Unsupported board size');
+    return;
+  }
+  const size = requestedSize;
+  const maxHandicap = size === 19 ? 9 : 5;
+  const handicap = Math.min(Math.max(0, Number(req.body?.handicap) || 0), maxHandicap);
+  const requestedKomi = Number(req.body?.komi);
+  const allowedKomi = handicap > 0 ? ALLOWED_KOMI_HANDICAP : ALLOWED_KOMI_EVEN;
+  const komi = allowedKomi.includes(requestedKomi) ? requestedKomi : handicap > 0 ? 0.5 : 6.5;
+  const title = sanitizeTitle(req.body?.title);
+
+  const seats = seatsFor(req.body?.opponent, user.id);
+  if ('error' in seats) {
+    fail(res, 400, seats.error);
+    return;
+  }
+
+  const rawEvents: unknown = req.body?.events;
+  if (!Array.isArray(rawEvents)) {
+    fail(res, 400, 'A published game needs its moves');
+    return;
+  }
+  if (rawEvents.length > MAX_IMPORTED_EVENTS) {
+    fail(res, 400, 'That game has too many moves to publish');
+    return;
+  }
+  const now = Date.now();
+  const reportedAt = Number(req.body?.updatedAt);
+  if (!Number.isFinite(reportedAt) || reportedAt <= 0) {
+    fail(res, 400, 'A published game needs its moves');
+    return;
+  }
+  const deviceUpdatedAt = Math.min(Math.floor(reportedAt), now + SYNC_CLOCK_SLACK_MS);
+
+  // The newest wins, so an older copy is not written — and is shown the
+  // newer one, so the device does not have to ask for it.
+  if (existing && existing.device_updated_at !== null && deviceUpdatedAt < existing.device_updated_at) {
+    res.status(409).json({
+      error: 'A newer copy of that game is here',
+      errorKey: 'A newer copy of that game is here',
+      errorParams: [],
+      log: deviceLogOf(existing, user.id),
+    });
+    return;
+  }
+
+  const replay = replayDeviceLog(size, handicap, rawEvents);
+  if ('error' in replay) {
+    fail(res, 400, replay.error);
+    return;
+  }
+  const { pending, board, captures, ending, resignedColor, handicapPoints } = replay;
+
+  let status: 'in_progress' | 'scoring' | 'finished' = 'in_progress';
+  let endReason: string | null = null;
+  let result: string | null = null;
+  let marks: { dead: Point[]; seki: Point[] } | null = null;
+  if (ending === 'resign') {
+    status = 'finished';
+    endReason = 'resign';
+    result = `${resignedColor === 'black' ? 'Black' : 'White'} resigned`;
+  } else if (ending === 'scoring') {
+    marks = { dead: parsePointArray(req.body?.deadPoints, size), seki: parsePointArray(req.body?.sekiPoints, size) };
+    if (req.body?.scored === true) {
+      status = 'finished';
+      endReason = 'scoring';
+      result = countedResult(board, captures, komi, marks.dead, marks.seki);
+    } else {
+      status = 'scoring';
+    }
+  }
+
+  const tags = sanitizePresetTags(req.body?.tags);
+  db.transaction(() => {
+    if (existing) {
+      db.prepare('DELETE FROM events WHERE game_id = ?').run(id);
+      db.prepare('DELETE FROM snapshots WHERE game_id = ?').run(id);
+      db.prepare(`
+        UPDATE games SET size = ?, handicap = ?, title = ?, updated_at = ?, status = ?, black_user_id = ?,
+          white_user_id = ?, komi = ?, result = ?, end_reason = ?, katago_rank = ?, scoring_marks = ?,
+          device_updated_at = ?
+        WHERE id = ?
+      `).run(
+        size, handicap, title, now, status, seats.blackUserId, seats.whiteUserId, komi, result, endReason,
+        seats.katagoRank, marks ? JSON.stringify(marks) : null, deviceUpdatedAt, id,
+      );
+    } else {
+      db.prepare(`
+        INSERT INTO games (
+          id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
+          komi, result, end_reason, katago_rank, scoring_marks, origin, device_updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'device', ?)
+      `).run(
+        id, size, handicap, title, now, now, status, seats.blackUserId, seats.whiteUserId, komi, result, endReason,
+        seats.katagoRank, marks ? JSON.stringify(marks) : null, deviceUpdatedAt,
+      );
+    }
+
+    if (handicapPoints.length > 0) {
+      const placed = createEmptyBoard(size);
+      for (const [x, y] of handicapPoints) {
+        placed[y][x] = 'black';
+      }
+      db.prepare('INSERT INTO snapshots (game_id, move_number, state, hash, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(id, 0, JSON.stringify(placed), hashBoard(placed).toString(), now);
+      db.prepare('INSERT INTO events (game_id, move_number, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(id, 0, 'HANDICAP', JSON.stringify({ handicap, points: handicapPoints }), now);
+    }
+    for (const event of pending) {
+      if (event.snapshot) {
+        db.prepare('INSERT INTO snapshots (game_id, move_number, state, hash, created_at) VALUES (?, ?, ?, ?, ?)')
+          .run(id, event.moveNumber, event.snapshot.state, event.snapshot.hash, now);
+      }
+      db.prepare('INSERT INTO events (game_id, move_number, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(id, event.moveNumber, event.eventType, JSON.stringify(event.payload), now);
+    }
+
+    // The tags are the device's: the ones it no longer has go, the new ones
+    // come in. All of them are the person's own — nobody else is in the game.
+    const wanted = new Set(tags.map((tag) => tag.toLowerCase()));
+    const current = existing ? getGameTags(id, user.id) : [];
+    for (const tag of current) {
+      if (!wanted.has(tag.toLowerCase())) {
+        db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND user_id = ?')
+          .run(id, tag.toLowerCase(), user.id);
+        forgetUnusedUserTag(user.id, tag.toLowerCase());
+      }
+    }
+    const had = new Set(current.map((tag) => tag.toLowerCase()));
+    for (const tag of tags) {
+      if (!had.has(tag.toLowerCase())) {
+        addGameTag(id, tag, user.id, now);
+        rememberUserTag(user.id, tag, false, now);
+      }
+    }
+  })();
+
+  broadcastGameUpdate(id);
+  broadcastGamesListUpdate();
+
+  res.status(existing ? 200 : 201).json({ id, status, result, updatedAt: deviceUpdatedAt });
+});
+
+// The stored copy, in the shape a device sends: for one that has not got the
+// game yet, or has lost to a newer copy.
+app.get('/api/games/:id/sync-log', (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  const game = getGameRow(String(req.params.id));
+  if (!game || game.origin !== 'device' || !isParticipant(game, user.id)) {
+    fail(res, 404, 'Game not found');
+    return;
+  }
+  res.json(deviceLogOf(game, user.id));
+});
+
+// What changed since the caller last asked, by this server's clock: the
+// games, by id and the device time of their copy, and the ones deleted. The
+// answer says what time it is, which is what to ask with next.
+app.get('/api/sync', (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  const since = Number(req.query.since) || 0;
+  const games = db
+    .prepare(
+      `SELECT id, device_updated_at FROM games
+       WHERE origin = 'device' AND (black_user_id = ? OR white_user_id = ?) AND updated_at > ?`,
+    )
+    .all(user.id, user.id, since) as { id: string; device_updated_at: number | null }[];
+  const deleted = db
+    .prepare('SELECT id FROM deleted_games WHERE user_id = ? AND deleted_at > ?')
+    .all(user.id, since) as { id: string }[];
+  res.json({
+    now: Date.now(),
+    games: games.map((game) => ({ id: game.id, updatedAt: game.device_updated_at })),
+    deleted: deleted.map((game) => game.id),
+  });
+});
+
 app.get('/api/games/:id', (req, res) => {
   let game = getGameRow(req.params.id);
   if (!game) {
@@ -3353,6 +3691,9 @@ app.get('/api/games/:id', (req, res) => {
     scoringMarks: game.status === 'scoring' && isSharedScoring(game) ? readScoringMarks(game) : null,
     scoringConfirmedBy: game.status === 'scoring' && isSharedScoring(game) ? readScoringConfirmed(game) : null,
     isAiOpponent: isAiOpponentGame(game),
+    // Played on a device and only stored here: the clients show it, and
+    // the server refuses moves to it.
+    playedOnDevice: game.origin === 'device',
     katagoRank: game.katago_rank,
     // The engine didn't answer in time for this game. Shown to the player so
     // a waiting board isn't mistaken for a thinking one.
@@ -3373,6 +3714,9 @@ app.patch('/api/games/:id', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
+    return;
+  }
+  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -3401,6 +3745,9 @@ app.post('/api/games/:id/tags', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
+    return;
+  }
+  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -3465,6 +3812,9 @@ app.delete('/api/games/:id/tags/:tag', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
+    return;
+  }
+  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -3661,6 +4011,9 @@ app.post('/api/games/:id/vision-token', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
+  if (refuseDeviceGame(game, res)) {
+    return;
+  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -3737,6 +4090,12 @@ app.delete('/api/games/:id', (req, res) => {
     return;
   }
 
+  // A game kept by sync is deleted for good: the mark is what stops a device
+  // that still has it from bringing it back, and tells the others.
+  if (game.origin === 'device') {
+    db.prepare('INSERT OR REPLACE INTO deleted_games (id, user_id, deleted_at) VALUES (?, ?, ?)')
+      .run(game.id, user.id, Date.now());
+  }
   deleteGameRecord(game.id);
 
   broadcastGameUpdate(game.id);
@@ -3846,6 +4205,9 @@ app.post('/api/games/:id/moves', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
+  if (refuseDeviceGame(game, res)) {
+    return;
+  }
 
   const visionAuthorized = isValidVisionToken(req, game.id);
   const user = visionAuthorized ? null : requireAuth(req, res);
@@ -3891,6 +4253,9 @@ app.post('/api/games/:id/pass', (req, res) => {
   let game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
+    return;
+  }
+  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -3998,6 +4363,9 @@ app.post('/api/games/:id/finalize-scoring', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
+  if (refuseDeviceGame(game, res)) {
+    return;
+  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4041,6 +4409,9 @@ function sharedScoringContext(
   const game = getGameRow(String(req.params.id));
   if (!game) {
     fail(res, 404, 'Game not found');
+    return null;
+  }
+  if (refuseDeviceGame(game, res)) {
     return null;
   }
   const user = requireAuth(req, res);
@@ -4179,6 +4550,9 @@ app.post('/api/games/:id/reopen-scoring', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
+  if (refuseDeviceGame(game, res)) {
+    return;
+  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4243,6 +4617,9 @@ app.post('/api/games/:id/undo', (req, res) => {
   let game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
+    return;
+  }
+  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -4361,6 +4738,9 @@ app.post('/api/games/:id/resign', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
+  if (refuseDeviceGame(game, res)) {
+    return;
+  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4407,6 +4787,9 @@ app.post('/api/games/:id/recompute-ai-move', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
+  if (refuseDeviceGame(game, res)) {
+    return;
+  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4444,6 +4827,9 @@ app.post('/api/games/:id/end', (req, res) => {
   let game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
+    return;
+  }
+  if (refuseDeviceGame(game, res)) {
     return;
   }
 

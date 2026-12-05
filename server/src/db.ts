@@ -390,6 +390,27 @@ if (!gamesColumns.has('invite_status')) {
   db.exec('ALTER TABLE games ADD COLUMN invite_status TEXT');
 }
 
+// A game played on a device and kept here by sync ('device'), as opposed to
+// one this server referees (NULL). The server only stores and replays it: it
+// never plays the computer's turn in it, and refuses moves made to it. The
+// time is when the device last changed it, which is what decides between two
+// copies (the newest wins); updated_at stays this server's own clock.
+if (!gamesColumns.has('origin')) {
+  db.exec('ALTER TABLE games ADD COLUMN origin TEXT');
+}
+if (!gamesColumns.has('device_updated_at')) {
+  db.exec('ALTER TABLE games ADD COLUMN device_updated_at INTEGER');
+}
+// A synced game that was deleted. Kept so that a device still holding a copy
+// cannot bring it back with its next push, and so that the others hear of it.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS deleted_games (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL
+  );
+`);
+
 // What a report is about, copied at the time (see the reports table above).
 // NULL for reports made before they were kept, which fall back to the live
 // username and have no title.

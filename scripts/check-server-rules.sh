@@ -48,6 +48,7 @@ done
 node scripts/check-db-migration.mjs
 node scripts/check-server-flow.mjs "http://localhost:$PORT"
 node scripts/check-server-import.mjs "http://localhost:$PORT"
+node scripts/check-server-sync.mjs "http://localhost:$PORT"
 node scripts/check-server-account.mjs "http://localhost:$PORT"
 node scripts/check-server-blocks.mjs "http://localhost:$PORT"
 node scripts/check-server-stars.mjs "http://localhost:$PORT"
