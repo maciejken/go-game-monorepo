@@ -151,7 +151,15 @@ struct GameBoardView: View {
         // own goes up by itself where the server can keep it as it goes, and
         // publishing it as well would be a second copy.
         if record.syncedAt != nil { return nil }
-        if session.features.sync == true, GamePublisher.isEnabled, record.hostColor == nil { return nil }
+        // Where the server keeps games as they go, a game of one person's own
+        // goes up by itself if it counts (it is newer than the setting and
+        // the switch is on). If it does not — it is older, or the switch is
+        // off — this item is how it gets there, played out or not.
+        if session.features.sync == true, record.hostColor == nil {
+            let now = Int(Date().timeIntervalSince1970 * 1000)
+            if GamePublisher.isEnabled, record.isDueForSync(since: GamePublisher.since(now: now)) { return nil }
+            return record.isDueForSync(since: 0) ? record : nil
+        }
         // Only to a server that keeps the computer as the opponent: an older
         // one would put both seats on the publisher and lose who it was.
         guard record.computer == nil || session.features.importOpponent == true else { return nil }
@@ -169,6 +177,14 @@ struct GameBoardView: View {
             // with nobody signed in has no name on their seat yet.
             if let name = session.currentUser?.username {
                 try? OfflineGameStore.shared.claimSeats(record.id, for: name)
+            }
+            if session.features.sync == true, record.hostColor == nil {
+                // Kept as it goes from here on, like any other.
+                try await APIClient.syncGame(record)
+                try? OfflineGameStore.shared.markSynced(record.id, at: record.updatedAt)
+                NotificationCenter.default.post(name: .gamesPublished, object: nil)
+                noticeMessage = String(localized: "This game is now on the server, in your games list.")
+                return
             }
             let publishedId = try await APIClient.publishGame(record, tags: record.tagList)
             var published = record

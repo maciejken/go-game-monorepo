@@ -10,6 +10,7 @@ struct GoGameApp: App {
         // not reach a bar that has already been built.
         TabSelectionTint.configureAppearance()
         Igo5.configureSegmentedAppearance()
+        GamePublisher.noteStart()
     }
 
     var body: some Scene {

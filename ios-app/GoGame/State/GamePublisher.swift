@@ -32,6 +32,14 @@ actor GamePublisher {
         UserDefaults.standard.object(forKey: syncKey) as? Bool ?? true
     }
 
+    /// Fixes the moment from which games count, if it has not been, at the
+    /// first time the app is opened. Called at launch, whoever is signed in:
+    /// a game played before anybody signed in, on a phone that already had
+    /// this, still counts when somebody does.
+    static func noteStart() {
+        _ = since(now: Int(Date().timeIntervalSince1970 * 1000))
+    }
+
     /// The moment from which games count. Set the first time it is asked.
     static func since(now: Int) -> Int {
         let stored = UserDefaults.standard.double(forKey: sinceKey)
