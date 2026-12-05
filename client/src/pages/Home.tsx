@@ -13,7 +13,6 @@ import {
 } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useLiveSocket } from '../hooks/useLiveSocket';
-import { timeControlLabel } from '../utils/clock';
 import { t } from '../i18n';
 
 const BOARD_SIZES = [9, 13, 19];
@@ -636,22 +635,25 @@ interface GameListItemProps {
 // star buttons or a link per player name competing with its own tap target.
 function GameListItem({ game }: GameListItemProps) {
   const metaParts = [`${game.size}x${game.size}`];
+  // KataGo is named with its rank, "KataGo 19k", the way the app names it;
+  // its account is plain "katago".
+  const playerName = (username: string | null) =>
+    username === 'katago' && game.katagoRank ? `KataGo ${game.katagoRank}` : (username ?? '—');
   if (game.myColor !== 'both') {
-    metaParts.push(t('%@ vs %@', game.blackUsername ?? '—', game.whiteUsername ?? '—'));
+    metaParts.push(t('%@ vs %@', playerName(game.blackUsername), playerName(game.whiteUsername)));
   }
   if (game.isAiOpponent && game.gnugoLevel !== null) {
     metaParts.push(t('level %lld', game.gnugoLevel));
-  }
-  if (game.isAiOpponent && game.katagoRank) {
-    metaParts.push(t('rank %@', game.katagoRank));
   }
   if (game.handicap > 0) {
     metaParts.push(t('handicap %lld', game.handicap));
   }
   metaParts.push(game.komi === 0 ? t('no komi') : t('komi %@', game.komi));
-  if (game.timeControl !== null) {
-    metaParts.push(timeControlLabel(game.timeControl));
-  }
+  // "Time: 10m", "Time: 24h/move", "Time: ∞" — the label says what the
+  // figure is, which a bare "10m" in this line does not.
+  const time =
+    game.timeControl === null ? t('∞') : game.timeControl === 'standard' ? t('10m') : t('24h/move');
+  metaParts.push(t('Time: %@', time));
   if (game.status === 'finished') {
     metaParts.push(game.shortResult ?? t('no result'));
   }
