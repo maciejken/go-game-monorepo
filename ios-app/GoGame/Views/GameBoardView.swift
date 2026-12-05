@@ -147,6 +147,11 @@ struct GameBoardView: View {
         guard session.currentUser != nil else { return nil }
         guard isOfflineGameId(gameId), NearbySessions.shared.transport(forGameId: gameId) == nil else { return nil }
         guard let record = try? OfflineGameStore.shared.load(gameId), record.publishedGameId == nil else { return nil }
+        // Kept on the server already, or about to be: a game of one person's
+        // own goes up by itself where the server can keep it as it goes, and
+        // publishing it as well would be a second copy.
+        if record.syncedAt != nil { return nil }
+        if session.features.sync == true, GamePublisher.isEnabled, record.hostColor == nil { return nil }
         // Only to a server that keeps the computer as the opponent: an older
         // one would put both seats on the publisher and lose who it was.
         guard record.computer == nil || session.features.importOpponent == true else { return nil }

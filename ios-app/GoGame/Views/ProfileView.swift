@@ -120,7 +120,7 @@ struct ProfileView: View {
                         Section {
                             Toggle("Sync games to my account", isOn: $syncGames)
                         } footer: {
-                            Text("Sends finished games played on this phone to your account, so they show up on your other devices. Turn off to publish them yourself, one by one.")
+                            Text("Keeps the games you play on this phone on your account as you go, so you can carry on with them on your other devices. Turn off to publish finished games yourself, one by one.")
                         }
                         Section {
                             BlockedUsersPicker()

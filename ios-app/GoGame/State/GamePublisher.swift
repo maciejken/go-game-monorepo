@@ -33,7 +33,7 @@ actor GamePublisher {
     }
 
     /// The moment from which games count. Set the first time it is asked.
-    private static func since(now: Int) -> Int {
+    static func since(now: Int) -> Int {
         let stored = UserDefaults.standard.double(forKey: sinceKey)
         if stored > 0 { return Int(stored) }
         UserDefaults.standard.set(Double(now), forKey: sinceKey)

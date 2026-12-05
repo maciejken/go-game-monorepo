@@ -8880,6 +8880,65 @@
         }
       }
     },
+    "Keeps the games you play on this phone on your account as you go, so you can carry on with them on your other devices. Turn off to publish finished games yourself, one by one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hält die Partien, die auf diesem Telefon gespielt werden, laufend im Konto, damit man sie auf anderen Geräten fortsetzen kann. Ausschalten, um beendete Partien einzeln selbst zu veröffentlichen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keeps the games you play on this phone on your account as you go, so you can carry on with them on your other devices. Turn off to publish finished games yourself, one by one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garde les parties jouées sur ce téléphone dans le compte au fur et à mesure, pour les poursuivre sur les autres appareils. Désactivez pour publier vous-même les parties terminées, une par une."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserva nell’account le partite giocate su questo telefono man mano che procedono, così puoi continuarle sugli altri dispositivi. Disattiva per pubblicare tu stesso le partite concluse, una alla volta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このスマートフォンでの対局を進行に合わせてアカウントに保存し、他の端末で続きを打てるようにします。オフにすると、終了した対局を自分で1局ずつ公開します。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisuje gry rozgrywane na tym telefonie na Twoim koncie na bieżąco, aby można je było kontynuować na innych urządzeniach. Wyłącz, aby publikować zakończone gry samodzielnie, pojedynczo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохраняет партии, сыгранные на этом телефоне, в аккаунте по ходу игры, чтобы их можно было продолжить на других устройствах. Выключите, чтобы публиковать завершённые партии самостоятельно, по одной."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зберігає партії, зіграні на цьому телефоні, в обліковому записі по ходу гри, щоб їх можна було продовжити на інших пристроях. Вимкніть, щоб публікувати завершені партії самостійно, по одній."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此手机上进行的对局会随进度保存到账号，以便在其他设备上继续。关闭后可自行逐局发布已结束的对局。"
+          }
+        }
+      }
+    },
     "Komi" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16376,65 +16435,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发送"
-          }
-        }
-      }
-    },
-    "Sends finished games played on this phone to your account, so they show up on your other devices. Turn off to publish them yourself, one by one." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sendet beendete Partien von diesem Telefon an das Konto, damit sie auf anderen Geräten erscheinen. Ausschalten, um sie einzeln selbst zu veröffentlichen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sends finished games played on this phone to your account, so they show up on your other devices. Turn off to publish them yourself, one by one."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoie les parties terminées jouées sur ce téléphone vers le compte, pour les retrouver sur les autres appareils. Désactivez pour les publier vous-même, une par une."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invia all’account le partite concluse giocate su questo telefono, così compaiono sugli altri dispositivi. Disattiva per pubblicarle tu stesso, una alla volta."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このスマートフォンで終了した対局をアカウントに送り、他の端末でも見られるようにします。オフにすると、自分で1局ずつ公開します。"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wysyła zakończone gry rozegrane na tym telefonie na Twoje konto, aby były widoczne na innych urządzeniach. Wyłącz, aby publikować je samodzielnie, pojedynczo."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отправляет завершённые партии, сыгранные на этом телефоне, в аккаунт, чтобы они были на других устройствах. Выключите, чтобы публиковать их самостоятельно, по одной."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Надсилає завершені партії, зіграні на цьому телефоні, до облікового запису, щоб вони були на інших пристроях. Вимкніть, щоб публікувати їх самостійно, по одній."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将在此手机上完成的对局发送到账号，以便在其他设备上查看。关闭后可自行逐局发布。"
           }
         }
       }

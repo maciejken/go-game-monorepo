@@ -43,4 +43,7 @@ struct ServerFeatures: Codable {
     // Whether the server's quick game preset can name the computer. Absent
     // from one that predates it, which would keep it as GNU Go.
     var computerPreset: Bool?
+    // Whether the server keeps games played on a device as they go. Absent
+    // from one that predates it, where only a finished game can be published.
+    var sync: Bool?
 }

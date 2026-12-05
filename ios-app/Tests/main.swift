@@ -708,6 +708,67 @@ do {
     expect(resigned.isFinished, "auto publish: a resigned game is finished")
 }
 
+// Games kept on the server as they go: which are due, what is sent, and what
+// is and is not a change.
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-sync-\(UUID().uuidString)")
+    let store = OfflineGameStore(directory: scratch)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    var game = try store.create(size: 9, handicap: 0, komi: 6.5, title: "Sync me", blackName: "Ada")
+    expect(game.serverId == String(game.id.dropFirst(offlineGameIdPrefix.count)) && !game.serverId.hasPrefix("offline-"), "sync: the server id is the device's without the prefix")
+    expect(!game.isDueForSync(since: 0), "sync: a game with nothing played is not sent")
+    let handicapGame = try store.create(size: 9, handicap: 2, komi: 0.5, title: nil)
+    expect(!handicapGame.isDueForSync(since: 0), "sync: handicap stones alone are not a move")
+
+    game.events += [.move(color: .black, point: Point(x: 2, y: 2))].map(StoredGameEvent.init)
+    try store.save(game)
+    game = try store.load(game.id)
+    expect(game.isDueForSync(since: 0), "sync: a game with a move is due")
+    expect(!game.isDueForSync(since: game.updatedAt + 1), "sync: not a game from before the setting")
+    var byHand = game
+    byHand.publishedGameId = "abc"
+    expect(!byHand.isDueForSync(since: 0), "sync: a game published by hand is not sent again")
+    var nearby = game
+    nearby.hostColor = .black
+    expect(!nearby.isDueForSync(since: 0), "sync: a nearby game is not sent")
+
+    // Saying it was sent is not a change; playing on is.
+    let sentAt = game.updatedAt
+    var observed: [String] = []
+    let token = NotificationCenter.default.addObserver(forName: .offlineGameSaved, object: nil, queue: nil) { note in
+        observed.append(note.object as? String ?? "-")
+    }
+    defer { NotificationCenter.default.removeObserver(token) }
+    try store.markSynced(game.id, at: sentAt)
+    var sent = try store.load(game.id)
+    expect(sent.syncedAt == sentAt && sent.updatedAt == sentAt, "sync: marking it sent changed its time")
+    expect(observed.isEmpty, "sync: marking it sent counted as a change")
+    expect(!sent.isDueForSync(since: 0), "sync: a game that was sent is due again")
+    Thread.sleep(forTimeInterval: 0.01)
+    sent.events += [.move(color: .white, point: Point(x: 6, y: 6))].map(StoredGameEvent.init)
+    try store.save(sent)
+    expect(observed == [game.id], "sync: a change was not announced (\(observed))")
+    let changed = try store.load(game.id)
+    expect(changed.updatedAt > sentAt && changed.isDueForSync(since: 0), "sync: a game played on is not due")
+
+    // What is sent: the log, how far it got, and when.
+    let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(changed.syncBody())) as? [String: Any] ?? [:]
+    expect((body["events"] as? [Any])?.count == 2 && body["size"] as? Int == 9 && body["title"] as? String == "Sync me", "sync body: the log or settings")
+    expect(body["scored"] as? Bool == false && body["updatedAt"] as? Int == changed.updatedAt, "sync body: how far it got, and when")
+    let published = try JSONSerialization.jsonObject(with: JSONEncoder().encode(changed.publishedBody(tags: []))) as? [String: Any] ?? [:]
+    expect(published["scored"] == nil && published["updatedAt"] == nil, "sync body: a publish carries the sync fields")
+
+    // Deleting a game the server has queues the delete, and one it hasn't does not.
+    let local = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil)
+    try store.delete(local.id)
+    expect(!OfflineGameStore.pendingServerDeletes().contains(local.serverId), "sync: a delete was queued for a game the server never had")
+    try store.delete(changed.id)
+    expect(OfflineGameStore.pendingServerDeletes().contains(changed.serverId), "sync: no delete was queued for a game the server has")
+    OfflineGameStore.clearServerDelete(changed.serverId)
+    expect(!OfflineGameStore.pendingServerDeletes().contains(changed.serverId), "sync: a queued delete would not clear")
+}
+
 // And once more with two devices: the guest's half of the game goes over a
 // link to the host, which referees it with the very same LocalTransport. The
 // link here is a pair of in-memory ends rather than MultipeerConnectivity —

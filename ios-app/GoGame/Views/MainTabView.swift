@@ -14,6 +14,7 @@ struct MainTabView: View {
     @Environment(SessionStore.self) private var session
     @Environment(DeepLinkRouter.self) private var deepLinkRouter
     @Environment(\.scenePhase) private var scenePhase
+    @State private var syncTask: Task<Void, Never>?
     @State private var selectedTab: AppTab = .home
     // A /profile/<id> universal link can point at someone else's profile,
     // not just the signed-in user's own — pushed on top of the Account
@@ -106,6 +107,17 @@ struct MainTabView: View {
                 publishDueGames()
             }
         }
+        // A change to a game kept on this phone goes up a moment later, once
+        // the person has stopped touching it (see GameSyncer).
+        .onReceive(NotificationCenter.default.publisher(for: .offlineGameSaved)) { _ in
+            guard session.features.sync == true else { return }
+            syncTask?.cancel()
+            syncTask = Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled else { return }
+                publishDueGames()
+            }
+        }
         .task { consumeProfileDeepLink() }
         .onChange(of: deepLinkRouter.targetProfileId) { _, _ in consumeProfileDeepLink() }
         // GameListView (the Home tab) does the actual push onto its own
@@ -153,6 +165,12 @@ struct MainTabView: View {
 
     private func publishDueGames() {
         guard session.currentUser != nil, !session.isOffline else { return }
+        // A server that keeps games as they go replaces the one that only
+        // takes them finished.
+        if session.features.sync == true {
+            Task { await GameSyncer.shared.sync() }
+            return
+        }
         let takesComputer = session.features.importOpponent == true
         Task { await GamePublisher.shared.publishDueGames(serverTakesComputer: takesComputer) }
     }

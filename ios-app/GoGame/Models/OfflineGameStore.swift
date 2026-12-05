@@ -103,6 +103,10 @@ struct OfflineGameRecord: Codable {
     // Short labels the person put on the game, sent up with it when it is
     // published. Absent in games saved before tags were kept here.
     var tags: [String]?
+    // The device time of the last copy of this game the server is known to
+    // hold (sync). The game has changed since if `updatedAt` is later. Set
+    // only by `markSynced`, which does not count as a change.
+    var syncedAt: Int?
     // Only set once scoring has been finalised: a resignation's result is
     // derivable from the log, a counted one is not.
     var scoredResult: String?
@@ -118,6 +122,27 @@ struct OfflineGameRecord: Codable {
     }
 
     var tagList: [String] { tags ?? [] }
+
+    /// The id the server knows this game by when it keeps it (sync): the
+    /// device's own, without the prefix that says where the game lives.
+    var serverId: String {
+        id.hasPrefix(offlineGameIdPrefix) ? String(id.dropFirst(offlineGameIdPrefix.count)) : id
+    }
+
+    /// Whether the app sends this game up to be kept as it goes. A game of one
+    /// person's own (a nearby one has somebody else on the other side), with
+    /// at least one move or pass in it (nothing to carry on with before),
+    /// not published by hand already (that copy is a different game on the
+    /// server), played since the setting began to apply, and changed since the
+    /// server last had it.
+    func isDueForSync(since: Int) -> Bool {
+        guard publishedGameId == nil, hostColor == nil, updatedAt >= since else { return false }
+        guard syncedAt.map({ $0 < updatedAt }) ?? true else { return false }
+        return gameEvents.contains { event in
+            if case .handicap = event { return false }
+            return true
+        }
+    }
 
     var isFinished: Bool {
         scoredResult != nil || GameFlow.replay(gameEvents, configuration: configuration).status == .finished
@@ -189,6 +214,11 @@ enum OfflineGameStoreError: LocalizedError {
 // Every offline game id starts with this, which is how the app knows to
 // reach for the device rather than the network — see GameTransports.
 let offlineGameIdPrefix = "offline-"
+
+extension Notification.Name {
+    /// A game kept on this phone has changed, or been deleted.
+    static let offlineGameSaved = Notification.Name("go-offline-game-saved")
+}
 
 func isOfflineGameId(_ id: String) -> Bool {
     id.hasPrefix(offlineGameIdPrefix)
@@ -313,9 +343,11 @@ final class OfflineGameStore {
         return try decoder.decode(OfflineGameRecord.self, from: data)
     }
 
-    func save(_ record: OfflineGameRecord) throws {
+    func save(_ record: OfflineGameRecord, touching: Bool = true) throws {
         var updated = record
-        updated.updatedAt = Int(Date().timeIntervalSince1970 * 1000)
+        if touching {
+            updated.updatedAt = Int(Date().timeIntervalSince1970 * 1000)
+        }
         // Written whole, to a temporary file, then moved into place: a
         // crash mid-write leaves the previous game intact rather than a
         // half-written log that replays into nonsense.
@@ -324,6 +356,32 @@ final class OfflineGameStore {
         let temporary = destination.appendingPathExtension("writing")
         try data.write(to: temporary, options: .atomic)
         _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
+        // A change, which is what sends a game up. Saving that it has been
+        // sent is not one.
+        if touching {
+            NotificationCenter.default.post(name: .offlineGameSaved, object: record.id)
+        }
+    }
+
+    /// Notes that the server has the copy of this game from `updatedAt`, without
+    /// that counting as a change to the game.
+    func markSynced(_ id: String, at updatedAt: Int) throws {
+        var record = try load(id)
+        record.syncedAt = updatedAt
+        try save(record, touching: false)
+    }
+
+    // A game that was kept on the server and is deleted here has to be
+    // deleted there too, which cannot always be done at the moment: the ids
+    // wait here until it can.
+    private static let pendingDeletesKey = "go-pending-server-deletes"
+
+    static func pendingServerDeletes() -> [String] {
+        UserDefaults.standard.stringArray(forKey: pendingDeletesKey) ?? []
+    }
+
+    static func clearServerDelete(_ serverId: String) {
+        UserDefaults.standard.set(pendingServerDeletes().filter { $0 != serverId }, forKey: pendingDeletesKey)
     }
 
     // The server's rule for a title (sanitizeTitle): trimmed, a hundred
@@ -391,7 +449,14 @@ final class OfflineGameStore {
     }
 
     func delete(_ id: String) throws {
+        if let record = try? load(id), record.syncedAt != nil {
+            let waiting = Self.pendingServerDeletes()
+            if !waiting.contains(record.serverId) {
+                UserDefaults.standard.set(waiting + [record.serverId], forKey: Self.pendingDeletesKey)
+            }
+        }
         try? FileManager.default.removeItem(at: url(for: id))
+        NotificationCenter.default.post(name: .offlineGameSaved, object: nil)
     }
 
     // Newest first, matching the order the games list uses.
@@ -434,6 +499,10 @@ struct PublishedGameBody: Encodable {
     let sekiPoints: [Point]
     let tags: [String]
     let opponent: Opponent?
+    // Only in what a sync sends: whether scoring was finalised, and when this
+    // copy was last changed, which is what decides between two copies.
+    var scored: Bool? = nil
+    var updatedAt: Int? = nil
 }
 
 extension OfflineGameRecord {
@@ -451,6 +520,17 @@ extension OfflineGameRecord {
             tags: tags,
             opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) }
         )
+    }
+}
+
+extension OfflineGameRecord {
+    /// What PUT /api/games/:id/sync is sent: the same log a publish sends, and
+    /// how far it got.
+    func syncBody() -> PublishedGameBody {
+        var body = publishedBody(tags: tagList)
+        body.scored = scoredResult != nil
+        body.updatedAt = updatedAt
+        return body
     }
 }
 
