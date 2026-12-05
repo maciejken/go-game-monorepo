@@ -2,9 +2,14 @@ import SwiftUI
 
 // The settings a shake starts a game with, reached from the profile. Same
 // fields as NewGameView minus the title (a quick game isn't named) and
-// plus the gesture's own switch. Saved to the server on every change
-// rather than behind a Save button: each control is one field of one row,
-// and a half-saved preset is less useful than an immediately-saved one.
+// plus the gesture's own switch. Saved on every change rather than behind a
+// Save button: each control is one field of one row, and a half-saved
+// preset is less useful than an immediately-saved one.
+//
+// Signed in it edits the server's preset, for the games the server plays.
+// Signed out (reached from the Account tab) it edits the phone's own, for
+// the games the phone plays itself, with the modes, and only the fields,
+// those games have.
 struct QuickGamePresetView: View {
     @Environment(QuickGameStore.self) private var quickGame
     @Environment(SessionStore.self) private var session
@@ -16,6 +21,8 @@ struct QuickGamePresetView: View {
     @State private var usernameSearchTask: Task<Void, Never>?
 
     private static let boardSizes = [9, 13, 19]
+
+    private var isSignedIn: Bool { session.currentUser != nil }
 
     private var maxHandicap: Int { preset.size == 19 ? 9 : 5 }
     private var handicapOptions: [Int] { [0] + Array(2...maxHandicap) }
@@ -47,22 +54,30 @@ struct QuickGamePresetView: View {
                     // rule like every other row.
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 Picker("Mode", selection: binding(\.mode)) {
-                    Text("Local").tag("local")
-                    Text("Remote").tag("remote")
-                    // Kept in the list for a preset that already names it,
-                    // so a server that has since switched GNU Go off shows
-                    // what the preset actually says rather than a blank.
-                    if session.features.gnugo || preset.mode == "gnugo" {
-                        Text("Vs. Computer (GNU Go)").tag("gnugo")
-                    }
-                    if session.features.katago == true || preset.mode == "katago" {
-                        Text("Vs. Computer (KataGo)").tag("katago")
+                    if isSignedIn {
+                        Text("Local").tag("local")
+                        Text("Remote").tag("remote")
+                        // Kept in the list for a preset that already names it,
+                        // so a server that has since switched GNU Go off shows
+                        // what the preset actually says rather than a blank.
+                        if session.features.gnugo || preset.mode == "gnugo" {
+                            Text("Vs. Computer (GNU Go)").tag("gnugo")
+                        }
+                        if session.features.katago == true || preset.mode == "katago" {
+                            Text("Vs. Computer (KataGo)").tag("katago")
+                        }
+                    } else {
+                        if ComputerOpponent.isAvailable {
+                            Text("Vs. Computer (on this iPhone)").tag("computer")
+                        }
+                        Text("Offline").tag("offline")
+                        Text("Nearby").tag("nearby")
                     }
                 }
                 if preset.mode == "gnugo" {
                     Stepper("GNU Go level: \(preset.gnugoLevel ?? 5)", value: gnugoLevelBinding, in: 1...10)
                 }
-                if preset.mode == "katago" {
+                if preset.mode == "katago" || preset.mode == "computer" {
                     Picker("KataGo rank", selection: katagoRankBinding) {
                         ForEach(KataGo.ranks, id: \.self) { rank in
                             Text(rank).tag(rank)
@@ -96,7 +111,7 @@ struct QuickGamePresetView: View {
                 }
             }
 
-            if preset.mode != "local" {
+            if preset.mode != "local" && preset.mode != "offline" {
                 Section("Your color") {
                     Picker("Color", selection: binding(\.color)) {
                         Text("Black").tag("black")
@@ -115,9 +130,12 @@ struct QuickGamePresetView: View {
                 }
                 .pickerStyle(.segmented)
 
-                Picker("Handicap", selection: binding(\.handicap)) {
-                    ForEach(handicapOptions, id: \.self) { handicap in
-                        Text(handicap == 0 ? "None" : "\(handicap)").tag(handicap)
+                // Only even games against the computer on the phone, for now.
+                if preset.mode != "computer" {
+                    Picker("Handicap", selection: binding(\.handicap)) {
+                        ForEach(handicapOptions, id: \.self) { handicap in
+                            Text(handicap == 0 ? "None" : "\(handicap)").tag(handicap)
+                        }
                     }
                 }
 
@@ -129,12 +147,15 @@ struct QuickGamePresetView: View {
             }
 
             // No section header: the picker's own label already says
-            // "Time control", and the two read as a stutter.
-            Section {
-                Picker("Time control", selection: timeControlBinding) {
-                    Text("10 minutes").tag("standard")
-                    Text("24h per move").tag("correspondence")
-                    Text("Unlimited").tag("unlimited")
+            // "Time control", and the two read as a stutter. Games on the
+            // phone have no clock.
+            if isSignedIn {
+                Section {
+                    Picker("Time control", selection: timeControlBinding) {
+                        Text("10 minutes").tag("standard")
+                        Text("24h per move").tag("correspondence")
+                        Text("Unlimited").tag("unlimited")
+                    }
                 }
             }
 
@@ -145,7 +166,9 @@ struct QuickGamePresetView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard !isLoaded else { return }
-            if let loaded = try? await APIClient.getQuickGamePreset() {
+            if !isSignedIn {
+                preset = quickGame.devicePreset ?? Self.devicePresetFallback
+            } else if let loaded = try? await APIClient.getQuickGamePreset() {
                 preset = loaded
                 quickGame.preset = loaded
             }
@@ -226,6 +249,9 @@ struct QuickGamePresetView: View {
         if preset.handicap > maxHandicap {
             preset.handicap = maxHandicap
         }
+        if preset.mode == "computer" {
+            preset.handicap = 0
+        }
         if preset.handicap > 0 && !komiOptions.contains(preset.komi) {
             preset.komi = 0.5
         }
@@ -254,7 +280,20 @@ struct QuickGamePresetView: View {
         save()
     }
 
+    // What a phone with nobody signed in starts from: the computer on it if
+    // this build has one.
+    private static var devicePresetFallback: QuickGamePreset {
+        var preset = QuickGamePreset.fallback
+        preset.mode = ComputerOpponent.isAvailable ? "computer" : "offline"
+        preset.katagoRank = KataGo.defaultRank
+        return preset
+    }
+
     private func save() {
+        guard isSignedIn else {
+            quickGame.saveDevice(preset)
+            return
+        }
         Task {
             do {
                 // Adopting the response, not the request: the server

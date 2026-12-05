@@ -209,6 +209,52 @@ final class OfflineGameStore {
         return record
     }
 
+    /// A new game for a preset whose mode is played on this device. `myName`
+    /// is what the person is called in their seat (nil: the seat shows as
+    /// Black or White).
+    func create(from preset: QuickGamePreset, title: String? = nil, myName: String?) throws -> OfflineGameRecord {
+        switch preset.mode {
+        case "computer":
+            let rank = preset.katagoRank ?? KataGo.defaultRank
+            let mine: StoneColor = preset.color == "random"
+                ? [.black, .white].randomElement()!
+                : (preset.color == "white" ? .white : .black)
+            let computerName = "KataGo \(rank)"
+            return try create(
+                size: preset.size,
+                // Only even games for now: the network's input for a
+                // handicap game has not been checked against KataGo.
+                handicap: 0,
+                komi: preset.komi,
+                title: title,
+                blackName: mine == .black ? myName : computerName,
+                whiteName: mine == .white ? myName : computerName,
+                computer: ComputerSeat(rank: rank, colour: mine == .black ? .white : .black)
+            )
+        case "nearby":
+            let hostColor: StoneColor = preset.color == "white" ? .white : .black
+            return try create(
+                size: preset.size,
+                handicap: preset.handicap,
+                komi: preset.komi,
+                title: title,
+                blackName: hostColor == .black ? myName : nil,
+                whiteName: hostColor == .white ? myName : nil,
+                hostColor: hostColor
+            )
+        default:
+            // One device, both colours.
+            return try create(
+                size: preset.size,
+                handicap: preset.handicap,
+                komi: preset.komi,
+                title: title,
+                blackName: myName,
+                whiteName: myName
+            )
+        }
+    }
+
     func load(_ id: String) throws -> OfflineGameRecord {
         guard let data = FileManager.default.contents(atPath: url(for: id).path) else {
             throw OfflineGameStoreError.notFound

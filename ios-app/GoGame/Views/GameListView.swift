@@ -292,15 +292,17 @@ struct GameListView: View {
         guard !isStartingQuickGame else { return }
         isStartingQuickGame = true
         defer { isStartingQuickGame = false }
-        if quickGame.preset == nil {
+        let signedIn = session.currentUser != nil
+        // Nobody signed in: the phone's own preset, nothing to fetch.
+        if signedIn, quickGame.preset == nil {
             await quickGame.load()
         }
-        guard let preset = quickGame.preset else {
+        guard let preset = quickGame.inForce(signedIn: signedIn) else {
             errorMessage = "Couldn't load your quick game preset."
             return
         }
         do {
-            let gameId = try await APIClient.createGame(from: preset)
+            let gameId = try await quickGame.start(preset, username: session.currentUser?.username)
             await loadGames()
             selectedGameId = gameId
         } catch {

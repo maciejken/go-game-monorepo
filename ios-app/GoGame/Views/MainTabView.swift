@@ -104,13 +104,12 @@ struct MainTabView: View {
     // rather than silence. Routing through deepLinkRouter reuses the same
     // path a game link takes, including its pop-then-push handling.
     private func startQuickGame() async {
-        guard session.currentUser != nil else { return }
-        guard quickGame.isShakeEnabled, !quickGame.isBoardOpen, !isCreatingQuickGame else { return }
-        guard let preset = quickGame.preset else { return }
+        guard !quickGame.isBoardOpen, !isCreatingQuickGame else { return }
+        guard let preset = quickGame.inForce(signedIn: session.currentUser != nil), preset.shakeToPlay else { return }
         isCreatingQuickGame = true
         defer { isCreatingQuickGame = false }
         do {
-            deepLinkRouter.targetGameId = try await APIClient.createGame(from: preset)
+            deepLinkRouter.targetGameId = try await quickGame.start(preset, username: session.currentUser?.username)
         } catch {
             quickGameError = error.localizedDescription
         }

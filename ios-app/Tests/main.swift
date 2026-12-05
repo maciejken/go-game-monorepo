@@ -558,6 +558,61 @@ do {
     expect(!LocalTransport.canContinueOnDevice(try runBlocking { try await transport.state(gameId: game.id) }), "continue on device: a plain game was offered")
 }
 
+// A quick game for a preset played on the phone: offline, nearby, the computer.
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-preset-\(UUID().uuidString)")
+    let store = OfflineGameStore(directory: scratch)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    var preset = QuickGamePreset.fallback
+    preset.size = 13
+    preset.komi = 5.5
+    expect(!preset.isOnDevice, "preset: the default mode is a server one")
+    expect(QuickGamePreset.deviceModes.allSatisfy { mode in var p = preset; p.mode = mode; return p.isOnDevice }, "preset: device modes")
+    expect(["local", "remote", "gnugo", "katago"].allSatisfy { mode in var p = preset; p.mode = mode; return !p.isOnDevice }, "preset: server modes")
+
+    preset.mode = "offline"
+    let offline = try store.create(from: preset, myName: "Ada")
+    expect(offline.size == 13 && offline.komi == 5.5 && offline.computer == nil && offline.hostColor == nil, "preset offline: settings")
+    expect(offline.blackName == "Ada" && offline.whiteName == "Ada", "preset offline: both seats are the person")
+    let unnamed = try store.create(from: preset, myName: nil)
+    expect(unnamed.blackName == nil && unnamed.whiteName == nil, "preset offline: no name")
+
+    preset.mode = "computer"
+    preset.katagoRank = "3k"
+    preset.color = "white"
+    preset.handicap = 3
+    let vsWhite = try store.create(from: preset, title: "Quick", myName: "Ada")
+    expect(vsWhite.computer == ComputerSeat(rank: "3k", colour: .black) && vsWhite.myColor == .white, "preset computer: the person takes white")
+    expect(vsWhite.handicap == 0 && vsWhite.title == "Quick", "preset computer: handicap or title")
+    expect(vsWhite.blackName == "KataGo 3k" && vsWhite.whiteName == "Ada", "preset computer: names")
+    preset.color = "black"
+    preset.katagoRank = nil
+    let vsBlack = try store.create(from: preset, myName: "Ada")
+    expect(vsBlack.computer == ComputerSeat(rank: KataGo.defaultRank, colour: .white), "preset computer: the default rank")
+    preset.color = "random"
+    var seen = Set<StoneColor>()
+    for _ in 0..<40 {
+        let game = try store.create(from: preset, myName: "Ada")
+        let computer = game.computer!.colour
+        seen.insert(computer)
+        expect(
+            (computer == .black ? game.blackName : game.whiteName) == "KataGo \(KataGo.defaultRank)"
+                && (computer == .black ? game.whiteName : game.blackName) == "Ada",
+            "preset computer: random colour and names disagree"
+        )
+    }
+    expect(seen.count == 2, "preset computer: random never picked both colours in 40 games")
+
+    preset.mode = "nearby"
+    preset.color = "white"
+    preset.handicap = 2
+    let nearby = try store.create(from: preset, myName: "Ada")
+    expect(nearby.hostColor == .white && nearby.whiteName == "Ada" && nearby.blackName == nil, "preset nearby: the host's seat")
+    expect(nearby.handicap == 2 && nearby.computer == nil, "preset nearby: handicap or computer")
+}
+
+
 // And once more with two devices: the guest's half of the game goes over a
 // link to the host, which referees it with the very same LocalTransport. The
 // link here is a pair of in-memory ends rather than MultipeerConnectivity —

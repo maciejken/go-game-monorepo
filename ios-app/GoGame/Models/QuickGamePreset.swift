@@ -52,6 +52,13 @@ struct QuickGamePreset: Codable, Equatable {
         shakeToPlay: false
     )
 
+    // The modes that never reach the server: the game is made and kept on
+    // this phone, so the preset is too. (The server would not know them: it
+    // turns any mode it does not recognise into GNU Go.) A game against the
+    // computer here keeps its rank in `katagoRank`.
+    static let deviceModes = ["offline", "nearby", "computer"]
+    var isOnDevice: Bool { Self.deviceModes.contains(mode) }
+
     // createGame takes "unlimited" where the preset stores nil.
     var timeControlName: String { timeControl ?? "unlimited" }
 }

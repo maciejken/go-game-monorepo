@@ -13,6 +13,7 @@ swiftc -O \
   ios-app/GoGame/Models/ClockRules.swift \
   ios-app/GoGame/Models/GameFlow.swift \
   ios-app/GoGame/Models/OfflineGameStore.swift \
+  ios-app/GoGame/Models/QuickGamePreset.swift \
   ios-app/GoGame/Models/GameState.swift \
   ios-app/GoGame/Models/GameHistory.swift \
   ios-app/GoGame/Models/GameSummary.swift \

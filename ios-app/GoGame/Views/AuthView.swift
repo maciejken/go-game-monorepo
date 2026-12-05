@@ -106,6 +106,15 @@ struct AuthView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                    // The phone's own: what a shake starts for a game that
+                    // stays on it.
+                    Section {
+                        NavigationLink {
+                            QuickGamePresetView()
+                        } label: {
+                            Text("Quick game preset")
+                        }
+                    }
                 }
             }
             .scrollDismissesKeyboard(.interactively)

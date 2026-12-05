@@ -50,12 +50,37 @@ struct NewGameView: View {
     @State private var tags: [String] = []
     // Turned on to leave the one-switch form for the full one.
     @State private var customising = false
-    @ScaledMetric(relativeTo: .body) private var compactSheetHeight: CGFloat = 270
+    // The short sheet is the switch row and the bars around it (this scales
+    // with text size) plus the explainer, whose height is measured because
+    // a translation can wrap it onto more lines.
+    @ScaledMetric(relativeTo: .body) private var compactSheetBase: CGFloat = 150
+    @State private var explainerHeight: CGFloat = 40
+    private var compactSheetHeight: CGFloat { compactSheetBase + explainerHeight }
+
+    private var isSignedIn: Bool { session.currentUser != nil }
 
     // A quick game preset the person saved on purpose (shake to play on),
-    // not the default every account has.
-    private var hasQuickGame: Bool { session.currentUser != nil && quickGame.isShakeEnabled }
-    private var fromPreset: Bool { hasQuickGame && !customising }
+    // not the default every account has, that can be started now. Signed
+    // in it is the server's, which needs the server to answer and to still
+    // offer the opponent; signed out it is the phone's own, which needs
+    // nothing but the computer's networks if it names the computer.
+    private var canUsePreset: Bool {
+        guard quickGame.isShakeEnabled(signedIn: isSignedIn),
+              let preset = quickGame.inForce(signedIn: isSignedIn) else { return false }
+        guard isSignedIn else {
+            return preset.isOnDevice && (preset.mode != "computer" || ComputerOpponent.isAvailable)
+        }
+        if preset.isOnDevice || session.isOffline { return false }
+        if preset.mode == "gnugo" && !session.features.gnugo { return false }
+        if preset.mode == "katago" && session.features.katago != true { return false }
+        return true
+    }
+    private var fromPreset: Bool { canUsePreset && !customising }
+
+    private func setCustomising(_ value: Bool) {
+        errorMessage = nil
+        withAnimation(.smooth) { customising = value }
+    }
 
     private static let boardSizes = [9, 13, 19]
 
@@ -69,11 +94,11 @@ struct NewGameView: View {
                 // One switch and nothing else when a quick game was saved: the
                 // sheet stays short, and turning the switch off gives the
                 // rest of the form (and the full sheet) back.
-                if hasQuickGame {
+                if canUsePreset {
                     Section {
                         Toggle("Start my quick game", isOn: Binding(
                             get: { fromPreset },
-                            set: { customising = !$0; errorMessage = nil }
+                            set: { setCustomising(!$0) }
                         ))
                         if fromPreset, let errorMessage {
                             Text(errorMessage).foregroundStyle(.red)
@@ -322,10 +347,15 @@ struct NewGameView: View {
                         }
                     }
 
-                    Section {
-                        Toggle("Shake to play", isOn: $shakeToPlay)
-                    } footer: {
-                        Text("Saves these settings as your quick game preset when the game starts, and shakes start one like it.")
+                    // Signed in the preset is the server's, which cannot hold a
+                    // game kept on this phone; signed out it is the phone's,
+                    // which holds nothing else.
+                    if isSignedIn != QuickGamePreset.deviceModes.contains(mode) {
+                        Section {
+                            Toggle("Shake to play", isOn: $shakeToPlay)
+                        } footer: {
+                            Text("Saves these settings as your quick game preset when the game starts, and shakes start one like it.")
+                        }
                     }
                 }
             }
@@ -425,20 +455,25 @@ struct NewGameView: View {
     // server rejected can't become the preset. A failure here is silent:
     // the game exists either way, and the preset is a convenience.
     private func saveAsQuickPreset(opponent: String) async {
-        let preset = QuickGamePreset(
+        quickGame.preset = try? await APIClient.setQuickGamePreset(formPreset(opponent: opponent))
+    }
+
+    // The form as a preset: what a shake would start, and what the games
+    // kept on this phone are made from.
+    private func formPreset(opponent: String) -> QuickGamePreset {
+        QuickGamePreset(
             mode: mode,
             size: boardSize,
-            handicap: handicap,
+            handicap: mode == "computer" ? 0 : handicap,
             komi: komi,
             timeControl: timeControl == "unlimited" ? nil : timeControl,
             gnugoLevel: mode == "gnugo" ? gnugoLevel : nil,
-            katagoRank: mode == "katago" ? katagoRank : nil,
+            katagoRank: mode == "katago" ? katagoRank : (mode == "computer" ? computerRank : nil),
             color: color,
             opponentUsername: mode == "remote" ? opponent : nil,
             tags: tags,
             shakeToPlay: true
         )
-        quickGame.preset = try? await APIClient.setQuickGamePreset(preset)
     }
 
     // Trim, dedupe and cap here so the list on screen matches what will be
@@ -506,64 +541,32 @@ struct NewGameView: View {
         defer { isCreating = false }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            if fromPreset, let preset = quickGame.preset {
-                onCreated(try await APIClient.createGame(from: preset))
+            if fromPreset, let preset = quickGame.inForce(signedIn: isSignedIn) {
+                onCreated(try await quickGame.start(preset, username: session.currentUser?.username))
                 return
             }
-            // An offline game is created on the device and never reaches
-            // the server, so none of the remote-only options apply.
-            if mode == "offline" {
-                // One device, both colours — the same as a local game on
-                // the server, which puts the signed-in player on both
-                // sides. With nobody signed in the names stay empty and
-                // the sides show as Black and White.
-                let myName = session.currentUser?.username
+            // The games kept on this device never reach the server, so none
+            // of the remote-only options apply. An offline one has one
+            // device and both colours (with nobody signed in the sides show
+            // as Black and White); one against the computer has the other
+            // seat taken and the log kept here, the computer answering from
+            // the networks in the app (see LocalTransport); a nearby one has
+            // the other seat open, refereed here and played over the link
+            // (see NearbyHost).
+            if QuickGamePreset.deviceModes.contains(mode) {
+                let preset = formPreset(opponent: "")
+                let myName = mode == "nearby" ? playerName : session.currentUser?.username
                 let record = try OfflineGameStore.shared.create(
-                    size: boardSize,
-                    handicap: handicap,
-                    komi: komi,
+                    from: preset,
                     title: trimmedTitle.isEmpty ? nil : trimmedTitle,
-                    blackName: myName,
-                    whiteName: myName
+                    myName: myName
                 )
-                onCreated(record.id)
-                return
-            }
-            // A game against the computer is an offline game with the other
-            // seat taken: the log is kept here and the computer answers
-            // from the networks in the app (see LocalTransport).
-            if mode == "computer" {
-                let mine: StoneColor = color == "random" ? [.black, .white].randomElement()! : (color == "white" ? .white : .black)
-                let myName = session.currentUser?.username
-                let computerName = "KataGo \(computerRank)"
-                let record = try OfflineGameStore.shared.create(
-                    size: boardSize,
-                    handicap: 0,
-                    komi: komi,
-                    title: trimmedTitle.isEmpty ? nil : trimmedTitle,
-                    blackName: mine == .black ? myName : computerName,
-                    whiteName: mine == .white ? myName : computerName,
-                    computer: ComputerSeat(rank: computerRank, colour: mine == .black ? .white : .black)
-                )
-                onCreated(record.id)
-                return
-            }
-            // A nearby game is an offline game with the other seat open: it
-            // is held here, refereed here, and the other device plays it
-            // over the link (see NearbyHost).
-            if mode == "nearby" {
-                let myName = playerName
-                let hostColor: StoneColor = color == "white" ? .white : .black
-                let record = try OfflineGameStore.shared.create(
-                    size: boardSize,
-                    handicap: handicap,
-                    komi: komi,
-                    title: trimmedTitle.isEmpty ? nil : trimmedTitle,
-                    blackName: hostColor == .black ? myName : nil,
-                    whiteName: hostColor == .white ? myName : nil,
-                    hostColor: hostColor
-                )
-                NearbyHost().start(record: record, hostName: myName)
+                if mode == "nearby" {
+                    NearbyHost().start(record: record, hostName: playerName)
+                }
+                if shakeToPlay && !isSignedIn {
+                    quickGame.saveDevice(preset)
+                }
                 onCreated(record.id)
                 return
             }
