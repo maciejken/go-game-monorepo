@@ -527,6 +527,35 @@ do {
     let nearby = try transport.store.create(size: 9, handicap: 0, komi: 6.5, title: nil, hostColor: .black)
     _ = try runBlocking { try await transport.resign(gameId: nearby.id, color: .black) }
     expect(refused(nearby.id, 0), "continue: a nearby game was continued")
+
+    // A game the server played against KataGo goes on with the computer on
+    // this device. Stand-in: a finished computer game, read back as a
+    // server would give it (its state and its history).
+    let served = try transport.store.create(
+        size: 9, handicap: 0, komi: 6.5, title: "Served", blackName: "Ada", whiteName: "KataGo 5k",
+        computer: ComputerSeat(rank: "5k", colour: .white)
+    )
+    _ = try runBlocking { try await transport.makeMove(gameId: served.id, x: 2, y: 2, color: .black) }
+    _ = try runBlocking { try await transport.makeMove(gameId: served.id, x: 6, y: 6, color: .white) }
+    _ = try runBlocking { try await transport.makeMove(gameId: served.id, x: 4, y: 4, color: .black) }
+    _ = try runBlocking { try await transport.resign(gameId: served.id, color: .white) }
+    let servedState = try runBlocking { try await transport.state(gameId: served.id) }
+    let servedHistory = try runBlocking { try await transport.history(gameId: served.id) }
+    expect(LocalTransport.canContinueOnDevice(servedState), "continue on device: not offered for a KataGo game")
+    let taken = try runBlocking { try transport.continueServerGame(servedState, history: servedHistory, moveNumber: 4) }
+    let takenRecord = try transport.store.load(taken)
+    expect(
+        takenRecord.computer == ComputerSeat(rank: "5k", colour: .white) && takenRecord.myColor == .black,
+        "continue on device: the computer's seat"
+    )
+    expect(takenRecord.gameEvents.count == 3 && takenRecord.title == "Served", "continue on device: the moves or title")
+    expect(
+        takenRecord.blackName == "Ada" && takenRecord.whiteName == "KataGo 5k",
+        "continue on device: the names \(takenRecord.blackName ?? "-")/\(takenRecord.whiteName ?? "-")"
+    )
+    let earlier = try runBlocking { try transport.continueServerGame(servedState, history: servedHistory, moveNumber: 1) }
+    expect(try transport.store.load(earlier).gameEvents.count == 1, "continue on device: from move 1")
+    expect(!LocalTransport.canContinueOnDevice(try runBlocking { try await transport.state(gameId: game.id) }), "continue on device: a plain game was offered")
 }
 
 // And once more with two devices: the guest's half of the game goes over a

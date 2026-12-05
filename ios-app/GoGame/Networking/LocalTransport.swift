@@ -191,6 +191,47 @@ struct LocalTransport: GameTransport {
         return next.id
     }
 
+    // A game the server holds against KataGo, carried on from here: the
+    // computer on this phone plays the new game, so it doesn't depend on the
+    // server still running KataGo. Handicap games stay with the server (the
+    // encoder is only checked on even games).
+    static func canContinueOnDevice(_ game: GameState) -> Bool {
+        guard let rank = game.katagoRank, KataEncoder.inverseRank(rank) != nil else { return false }
+        return game.handicap == 0 && (game.myColor == .black || game.myColor == .white)
+    }
+
+    func continueServerGame(_ game: GameState, history: GameHistoryResponse, moveNumber: Int) throws -> String {
+        guard Self.canContinueOnDevice(game), let rank = game.katagoRank else {
+            throw GameTransportError.unsupported("This game can't be continued on this device.")
+        }
+        let mine: StoneColor = game.myColor == .black ? .black : .white
+        guard game.status == "finished" else {
+            throw GameTransportError.unsupported("Only a finished game can be continued")
+        }
+        let played: [GameEvent] = history.moves.sorted { $0.moveNumber < $1.moveNumber }.compactMap { entry in
+            switch (entry.eventType, entry.color) {
+            case let ("MOVE", colour?): return entry.point.map { .move(color: colour, point: $0) }
+            case let ("PASS", colour?): return .pass(color: colour)
+            case let ("RESIGN", colour?): return .resign(color: colour)
+            default: return nil
+            }
+        }
+        let computerName = "KataGo \(rank)"
+        let myName = (mine == .black ? game.blackUsername : game.whiteUsername) ?? ""
+        var next = try store.create(
+            size: game.size,
+            handicap: 0,
+            komi: game.komi,
+            title: game.title,
+            blackName: mine == .black ? myName : computerName,
+            whiteName: mine == .white ? myName : computerName,
+            computer: ComputerSeat(rank: rank, colour: mine == .black ? .white : .black)
+        )
+        next.events += GameFlow.continuationEvents(played, upTo: moveNumber).map(StoredGameEvent.init)
+        try store.save(next)
+        return next.id
+    }
+
     // MARK: - Housekeeping
 
     func deleteGame(gameId: String) async throws {

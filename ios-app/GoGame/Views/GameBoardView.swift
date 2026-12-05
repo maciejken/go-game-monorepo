@@ -2497,7 +2497,16 @@ struct GameBoardView: View {
         isBusy = true
         defer { isBusy = false }
         do {
-            deepLinkRouter.targetGameId = try await transport.continueGame(gameId: gameId, moveNumber: reviewMoveNumber)
+            // A game the server played against KataGo goes on with the
+            // computer on this phone, where it doesn't need the server's.
+            if let game, let history, !isOfflineGameId(gameId), ComputerOpponent.isAvailable,
+               LocalTransport.canContinueOnDevice(game) {
+                deepLinkRouter.targetGameId = try await LocalTransport().continueServerGame(
+                    game, history: history, moveNumber: reviewMoveNumber
+                )
+            } else {
+                deepLinkRouter.targetGameId = try await transport.continueGame(gameId: gameId, moveNumber: reviewMoveNumber)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
