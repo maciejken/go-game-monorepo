@@ -17678,6 +17678,65 @@
         }
       }
     },
+    "Start my quick game" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meine Schnellpartie starten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start my quick game"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancer ma partie rapide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avvia la mia partita rapida"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイクイック対局を開始"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zacznij moją szybką grę"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начать мою быструю партию"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Почати мою швидку гру"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始我的快速对局"
+          }
+        }
+      }
+    },
     "Start of game" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17792,6 +17851,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开始于 %@"
+          }
+        }
+      }
+    },
+    "Starts a game with the settings you saved for Shake to play. Turn this off to choose the settings yourself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Startet eine Partie mit den Einstellungen, die für „Schütteln zum Spielen“ gespeichert sind. Ausschalten, um die Einstellungen selbst zu wählen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts a game with the settings you saved for Shake to play. Turn this off to choose the settings yourself."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lance une partie avec les réglages enregistrés pour « Secouer pour jouer ». Désactivez pour choisir vous-même les réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avvia una partita con le impostazioni salvate per “Scuoti per giocare”. Disattiva per scegliere le impostazioni da te."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「シェイクで対局開始」に保存した設定で対局を始めます。オフにすると設定を自分で選べます。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaczyna grę z ustawieniami zapisanymi dla „Potrząśnij, aby zagrać”. Wyłącz, aby wybrać ustawienia samodzielnie."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Начинает партию с настройками, сохранёнными для «Встряхните, чтобы сыграть». Выключите, чтобы выбрать настройки самостоятельно."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Починає гру з налаштуваннями, збереженими для «Струсіть, щоб зіграти». Вимкніть, щоб обрати налаштування самостійно."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用为“摇一摇开始对局”保存的设置开始对局。关闭后可自行选择设置。"
           }
         }
       }

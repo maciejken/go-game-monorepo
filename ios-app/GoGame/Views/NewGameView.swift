@@ -48,6 +48,14 @@ struct NewGameView: View {
     // created — "these settings, again, by shaking".
     @State private var shakeToPlay = false
     @State private var tags: [String] = []
+    // Turned on to leave the one-switch form for the full one.
+    @State private var customising = false
+    @ScaledMetric(relativeTo: .body) private var compactSheetHeight: CGFloat = 270
+
+    // A quick game preset the person saved on purpose (shake to play on),
+    // not the default every account has.
+    private var hasQuickGame: Bool { session.currentUser != nil && quickGame.isShakeEnabled }
+    private var fromPreset: Bool { hasQuickGame && !customising }
 
     private static let boardSizes = [9, 13, 19]
 
@@ -58,248 +66,267 @@ struct NewGameView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Title (optional)", text: $title)
-                    if !tags.isEmpty {
-                        FlowLayout(spacing: 6) {
-                            ForEach(tags, id: \.self) { tag in
-                                TagChip(tag: tag) { tags.removeAll { $0 == tag } }
-                            }
+                // One switch and nothing else when a quick game was saved: the
+                // sheet stays short, and turning the switch off gives the
+                // rest of the form (and the full sheet) back.
+                if hasQuickGame {
+                    Section {
+                        Toggle("Start my quick game", isOn: Binding(
+                            get: { fromPreset },
+                            set: { customising = !$0; errorMessage = nil }
+                        ))
+                        if fromPreset, let errorMessage {
+                            Text(errorMessage).foregroundStyle(.red)
                         }
-                    }
-                    // The same picker the game's own Title & tags sheet
-                    // uses. Without Share: the game doesn't exist yet, and
-                    // its tags are the creator's own until it does.
-                    TagPicker(selected: tags) { tag, _ in addTag(tag) }
-                        // Without this the row separator is inset to
-                        // wherever SwiftUI thinks the row's content starts,
-                        // which leaves a stub of a line rather than a
-                        // full-width rule like every other row.
-                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                    Picker("Mode", selection: $mode) {
-                        // The first three are games the server keeps: a
-                        // local game belongs to an account, a remote one
-                        // needs somebody to invite, and GNU Go runs there.
-                        if session.currentUser != nil {
-                            Text("Local").tag("local")
-                            Text("Remote").tag("remote")
-                            // Only where there is a GNU Go to play: a
-                            // server can have it switched off.
-                            if session.features.gnugo {
-                                Text("Vs. Computer (GNU Go)").tag("gnugo")
-                            }
-                            // Only while the machine that runs KataGo
-                            // answers: the server checks it again as it goes.
-                            if session.features.katago == true {
-                                Text("Vs. Computer (KataGo)").tag("katago")
-                            }
-                        }
-                        // Needs no account and no network: the networks
-                        // are in the app. Absent from a build made without
-                        // them.
-                        if ComputerOpponent.isAvailable {
-                            Text("Vs. Computer (on this iPhone)").tag("computer")
-                        }
-                        Text("Offline").tag("offline")
-                        Text("Nearby").tag("nearby")
-                    }
-                    .onChange(of: mode) { _, newMode in
-                        if newMode == "nearby" && nearbyRole == "join" {
-                            guest.startLooking(as: playerName)
-                        } else {
-                            guest.stop()
-                        }
-                        if newMode != "remote" {
-                            usernameSuggestions = []
-                            opponentError = nil
-                        }
-                        // Only even games for now: the network's input for a
-                        // handicap game has not been checked against KataGo.
-                        if newMode == "computer" { handicap = 0 }
-                        if newMode == "gnugo" || newMode == "katago" {
-                            timeControl = "standard"
-                            if handicap > 0 { color = "black" }
-                            // Picking up where the last game against the
-                            // computer left off. Plain assignment to
-                            // `handicap` is enough to re-trigger its own
-                            // .onChange below (color/komi side effects),
-                            // unlike the web version, which has to route
-                            // through its handleHandicapChange explicitly.
-                            Task {
-                                guard let recent = await recentGameVsAIQuiet(engine: newMode) else { return }
-                                handicap = recent.handicap
-                                // Each engine keeps its own setting from the
-                                // last game it played.
-                                if newMode == "gnugo", let level = recent.gnugoLevel {
-                                    gnugoLevel = level
-                                }
-                                if newMode == "katago", let rank = recent.katagoRank {
-                                    katagoRank = rank
-                                }
-                            }
-                        }
-                    }
-                    if mode == "gnugo" {
-                        Stepper("GNU Go level: \(gnugoLevel)", value: $gnugoLevel, in: 1...10)
-                    }
-                    if mode == "computer" {
-                        Picker("KataGo rank", selection: $computerRank) {
-                            ForEach(KataGo.ranks, id: \.self) { rank in
-                                Text(rank).tag(rank)
-                            }
-                        }
-                    }
-                    if mode == "katago" {
-                        Picker("KataGo rank", selection: $katagoRank) {
-                            ForEach(KataGo.ranks, id: \.self) { rank in
-                                Text(rank).tag(rank)
-                            }
-                        }
-                    }
-                    // Effectively only ever populated by a local/gnugo
-                    // creation failure (see create()'s catch below) — GNU
-                    // Go's one-open-game limit is the practical case — so
-                    // it belongs right under the control that caused it
-                    // rather than at the bottom of an unrelated form.
-                    if let errorMessage {
-                        Text(errorMessage).foregroundStyle(.red)
-                    }
-                    if mode == "remote" {
-                        TextField("Opponent username", text: $opponentUsername)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .onChange(of: opponentUsername) { _, newValue in
-                                opponentLookupTask?.cancel()
-                                usernameSearchTask?.cancel()
-                                opponentError = nil
-                                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !trimmed.isEmpty else { return }
-                                opponentLookupTask = Task {
-                                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                                    guard !Task.isCancelled else { return }
-                                    guard let recent = await recentGameVsQuiet(username: trimmed) else { return }
-                                    handicap = recent.handicap
-                                }
-                                // Any non-empty query is sent — the server
-                                // itself narrows a 1-2 character query to
-                                // recent opponents rather than the whole
-                                // user base, only searching everyone once
-                                // there's a 3rd character. A much lighter
-                                // debounce than the handicap lookup above,
-                                // since this one drives visible list
-                                // feedback while typing, not a background
-                                // prefill.
-                                // A name that was just picked is not a question,
-                                // so it is not searched for; the next edit is.
-                                if let picked = pickedUsername {
-                                    if picked == trimmed { return }
-                                    pickedUsername = nil
-                                }
-                                usernameSearchTask = Task {
-                                    try? await Task.sleep(nanoseconds: 300_000_000)
-                                    guard !Task.isCancelled else { return }
-                                    usernameSuggestions = (try? await APIClient.searchUsernames(query: trimmed)) ?? []
-                                }
-                            }
-                        ForEach(usernameSuggestions, id: \.username) { suggestion in
-                            Button {
-                                selectSuggestion(suggestion)
-                            } label: {
-                                HStack {
-                                    Text(suggestion.username)
-                                    if suggestion.isAi {
-                                        Text("(computer)").foregroundStyle(.secondary)
-                                    } else if suggestion.username == session.currentUser?.username {
-                                        Text("(you)").foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            .foregroundStyle(.primary)
-                        }
-                        if let opponentError {
-                            Text(opponentError).foregroundStyle(.red)
-                        }
+                    } footer: {
+                        Text("Starts a game with the settings you saved for Shake to play. Turn this off to choose the settings yourself.")
                     }
                 }
 
-                if mode == "remote" || mode == "gnugo" || mode == "katago" || mode == "computer" || (mode == "nearby" && nearbyRole == "host") {
-                    Section("Your color") {
-                        Picker("Color", selection: $color) {
-                            Text("Black").tag("black")
-                            Text("White").tag("white")
-                            Text("Random").tag("random")
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                }
-
-                Section("Board") {
-                    Picker("Size", selection: $boardSize) {
-                        ForEach(Self.boardSizes, id: \.self) { size in
-                            Text("\(size)\u{00D7}\(size)").tag(size)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: boardSize) { _, newSize in
-                        let newMax = newSize == 19 ? 9 : 5
-                        if handicap > newMax { handicap = newMax }
-                    }
-
-                    if mode != "computer" {
-                        Picker("Handicap", selection: $handicap) {
-                            ForEach(handicapOptions, id: \.self) { h in
-                                Text(h == 0 ? "None" : "\(h)").tag(h)
+                if !fromPreset {
+                    Section {
+                        TextField("Title (optional)", text: $title)
+                        if !tags.isEmpty {
+                            FlowLayout(spacing: 6) {
+                                ForEach(tags, id: \.self) { tag in
+                                    TagChip(tag: tag) { tags.removeAll { $0 == tag } }
+                                }
                             }
                         }
-                        .onChange(of: handicap) { _, newHandicap in
-                            if (mode == "gnugo" || mode == "katago") && newHandicap > 0 { color = "black" }
-                            if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
+                        // The same picker the game's own Title & tags sheet
+                        // uses. Without Share: the game doesn't exist yet, and
+                        // its tags are the creator's own until it does.
+                        TagPicker(selected: tags) { tag, _ in addTag(tag) }
+                            // Without this the row separator is inset to
+                            // wherever SwiftUI thinks the row's content starts,
+                            // which leaves a stub of a line rather than a
+                            // full-width rule like every other row.
+                            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                        Picker("Mode", selection: $mode) {
+                            // The first three are games the server keeps: a
+                            // local game belongs to an account, a remote one
+                            // needs somebody to invite, and GNU Go runs there.
+                            if session.currentUser != nil {
+                                Text("Local").tag("local")
+                                Text("Remote").tag("remote")
+                                // Only where there is a GNU Go to play: a
+                                // server can have it switched off.
+                                if session.features.gnugo {
+                                    Text("Vs. Computer (GNU Go)").tag("gnugo")
+                                }
+                                // Only while the machine that runs KataGo
+                                // answers: the server checks it again as it goes.
+                                if session.features.katago == true {
+                                    Text("Vs. Computer (KataGo)").tag("katago")
+                                }
+                            }
+                            // Needs no account and no network: the networks
+                            // are in the app. Absent from a build made without
+                            // them.
+                            if ComputerOpponent.isAvailable {
+                                Text("Vs. Computer (on this iPhone)").tag("computer")
+                            }
+                            Text("Offline").tag("offline")
+                            Text("Nearby").tag("nearby")
                         }
-                    }
-
-                    Picker("Komi", selection: $komi) {
-                        ForEach(komiOptions, id: \.self) { option in
-                            Text(formatKomi(option)).tag(option)
-                        }
-                    }
-                }
-
-                if mode == "nearby" {
-                    Section("Nearby") {
-                        Picker("Nearby", selection: $nearbyRole) {
-                            Text("Host a game").tag("host")
-                            Text("Join a game").tag("join")
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .onChange(of: nearbyRole) { _, role in
-                            if role == "join" {
+                        .onChange(of: mode) { _, newMode in
+                            if newMode == "nearby" && nearbyRole == "join" {
                                 guest.startLooking(as: playerName)
                             } else {
                                 guest.stop()
                             }
+                            if newMode != "remote" {
+                                usernameSuggestions = []
+                                opponentError = nil
+                            }
+                            // Only even games for now: the network's input for a
+                            // handicap game has not been checked against KataGo.
+                            if newMode == "computer" { handicap = 0 }
+                            if newMode == "gnugo" || newMode == "katago" {
+                                timeControl = "standard"
+                                if handicap > 0 { color = "black" }
+                                // Picking up where the last game against the
+                                // computer left off. Plain assignment to
+                                // `handicap` is enough to re-trigger its own
+                                // .onChange below (color/komi side effects),
+                                // unlike the web version, which has to route
+                                // through its handleHandicapChange explicitly.
+                                Task {
+                                    guard let recent = await recentGameVsAIQuiet(engine: newMode) else { return }
+                                    handicap = recent.handicap
+                                    // Each engine keeps its own setting from the
+                                    // last game it played.
+                                    if newMode == "gnugo", let level = recent.gnugoLevel {
+                                        gnugoLevel = level
+                                    }
+                                    if newMode == "katago", let rank = recent.katagoRank {
+                                        katagoRank = rank
+                                    }
+                                }
+                            }
                         }
-
-                        if nearbyRole == "join" {
-                            nearbyJoinRows
+                        if mode == "gnugo" {
+                            Stepper("GNU Go level: \(gnugoLevel)", value: $gnugoLevel, in: 1...10)
+                        }
+                        if mode == "computer" {
+                            Picker("KataGo rank", selection: $computerRank) {
+                                ForEach(KataGo.ranks, id: \.self) { rank in
+                                    Text(rank).tag(rank)
+                                }
+                            }
+                        }
+                        if mode == "katago" {
+                            Picker("KataGo rank", selection: $katagoRank) {
+                                ForEach(KataGo.ranks, id: \.self) { rank in
+                                    Text(rank).tag(rank)
+                                }
+                            }
+                        }
+                        // Effectively only ever populated by a local/gnugo
+                        // creation failure (see create()'s catch below) — GNU
+                        // Go's one-open-game limit is the practical case — so
+                        // it belongs right under the control that caused it
+                        // rather than at the bottom of an unrelated form.
+                        if let errorMessage {
+                            Text(errorMessage).foregroundStyle(.red)
+                        }
+                        if mode == "remote" {
+                            TextField("Opponent username", text: $opponentUsername)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                                .onChange(of: opponentUsername) { _, newValue in
+                                    opponentLookupTask?.cancel()
+                                    usernameSearchTask?.cancel()
+                                    opponentError = nil
+                                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !trimmed.isEmpty else { return }
+                                    opponentLookupTask = Task {
+                                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                                        guard !Task.isCancelled else { return }
+                                        guard let recent = await recentGameVsQuiet(username: trimmed) else { return }
+                                        handicap = recent.handicap
+                                    }
+                                    // Any non-empty query is sent — the server
+                                    // itself narrows a 1-2 character query to
+                                    // recent opponents rather than the whole
+                                    // user base, only searching everyone once
+                                    // there's a 3rd character. A much lighter
+                                    // debounce than the handicap lookup above,
+                                    // since this one drives visible list
+                                    // feedback while typing, not a background
+                                    // prefill.
+                                    // A name that was just picked is not a question,
+                                    // so it is not searched for; the next edit is.
+                                    if let picked = pickedUsername {
+                                        if picked == trimmed { return }
+                                        pickedUsername = nil
+                                    }
+                                    usernameSearchTask = Task {
+                                        try? await Task.sleep(nanoseconds: 300_000_000)
+                                        guard !Task.isCancelled else { return }
+                                        usernameSuggestions = (try? await APIClient.searchUsernames(query: trimmed)) ?? []
+                                    }
+                                }
+                            ForEach(usernameSuggestions, id: \.username) { suggestion in
+                                Button {
+                                    selectSuggestion(suggestion)
+                                } label: {
+                                    HStack {
+                                        Text(suggestion.username)
+                                        if suggestion.isAi {
+                                            Text("(computer)").foregroundStyle(.secondary)
+                                        } else if suggestion.username == session.currentUser?.username {
+                                            Text("(you)").foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                .foregroundStyle(.primary)
+                            }
+                            if let opponentError {
+                                Text(opponentError).foregroundStyle(.red)
+                            }
                         }
                     }
-                }
 
-                // No section header: the picker's own label already says
-                // "Time control", and the two read as a stutter.
-                Section {
-                    Picker("Time control", selection: $timeControl) {
-                        Text("10 minutes").tag("standard")
-                        Text("24h per move").tag("correspondence")
-                        Text("Unlimited").tag("unlimited")
+                    if mode == "remote" || mode == "gnugo" || mode == "katago" || mode == "computer" || (mode == "nearby" && nearbyRole == "host") {
+                        Section("Your color") {
+                            Picker("Color", selection: $color) {
+                                Text("Black").tag("black")
+                                Text("White").tag("white")
+                                Text("Random").tag("random")
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     }
-                }
 
-                Section {
-                    Toggle("Shake to play", isOn: $shakeToPlay)
-                } footer: {
-                    Text("Saves these settings as your quick game preset when the game starts, and shakes start one like it.")
+                    Section("Board") {
+                        Picker("Size", selection: $boardSize) {
+                            ForEach(Self.boardSizes, id: \.self) { size in
+                                Text("\(size)\u{00D7}\(size)").tag(size)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: boardSize) { _, newSize in
+                            let newMax = newSize == 19 ? 9 : 5
+                            if handicap > newMax { handicap = newMax }
+                        }
+
+                        if mode != "computer" {
+                            Picker("Handicap", selection: $handicap) {
+                                ForEach(handicapOptions, id: \.self) { h in
+                                    Text(h == 0 ? "None" : "\(h)").tag(h)
+                                }
+                            }
+                            .onChange(of: handicap) { _, newHandicap in
+                                if (mode == "gnugo" || mode == "katago") && newHandicap > 0 { color = "black" }
+                                if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
+                            }
+                        }
+
+                        Picker("Komi", selection: $komi) {
+                            ForEach(komiOptions, id: \.self) { option in
+                                Text(formatKomi(option)).tag(option)
+                            }
+                        }
+                    }
+
+                    if mode == "nearby" {
+                        Section("Nearby") {
+                            Picker("Nearby", selection: $nearbyRole) {
+                                Text("Host a game").tag("host")
+                                Text("Join a game").tag("join")
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .onChange(of: nearbyRole) { _, role in
+                                if role == "join" {
+                                    guest.startLooking(as: playerName)
+                                } else {
+                                    guest.stop()
+                                }
+                            }
+
+                            if nearbyRole == "join" {
+                                nearbyJoinRows
+                            }
+                        }
+                    }
+
+                    // No section header: the picker's own label already says
+                    // "Time control", and the two read as a stutter.
+                    Section {
+                        Picker("Time control", selection: $timeControl) {
+                            Text("10 minutes").tag("standard")
+                            Text("24h per move").tag("correspondence")
+                            Text("Unlimited").tag("unlimited")
+                        }
+                    }
+
+                    Section {
+                        Toggle("Shake to play", isOn: $shakeToPlay)
+                    } footer: {
+                        Text("Saves these settings as your quick game preset when the game starts, and shakes start one like it.")
+                    }
                 }
             }
             // Joining is the guest's "Start": the board opens as soon as
@@ -337,6 +364,7 @@ struct NewGameView: View {
                 }
             }
         }
+        .presentationDetents(fromPreset ? [.height(compactSheetHeight)] : [.large])
     }
 
     // What the other device shows this player as. The remembered session's
@@ -470,7 +498,7 @@ struct NewGameView: View {
         errorMessage = nil
         opponentError = nil
         let trimmedOpponent = opponentUsername.trimmingCharacters(in: .whitespacesAndNewlines)
-        if mode == "remote" && trimmedOpponent.isEmpty {
+        if !fromPreset && mode == "remote" && trimmedOpponent.isEmpty {
             opponentError = "Opponent's username is required for a remote game"
             return
         }
@@ -478,6 +506,10 @@ struct NewGameView: View {
         defer { isCreating = false }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
+            if fromPreset, let preset = quickGame.preset {
+                onCreated(try await APIClient.createGame(from: preset))
+                return
+            }
             // An offline game is created on the device and never reaches
             // the server, so none of the remote-only options apply.
             if mode == "offline" {
@@ -553,7 +585,7 @@ struct NewGameView: View {
             }
             onCreated(gameId)
         } catch {
-            if mode == "remote" {
+            if mode == "remote" && !fromPreset {
                 opponentError = error.localizedDescription
             } else {
                 errorMessage = error.localizedDescription
