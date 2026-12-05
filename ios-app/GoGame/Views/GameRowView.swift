@@ -8,8 +8,8 @@ struct GameRowView: View {
     private var metaParts: [String] {
         var parts = ["\(game.size)x\(game.size)"]
         if game.myColor != .both {
-            let black = playerName(game.blackUsername)
-            let white = playerName(game.whiteUsername)
+            let black = playerLabel(game.blackUsername, katagoRank: game.katagoRank) ?? "—"
+            let white = playerLabel(game.whiteUsername, katagoRank: game.katagoRank) ?? "—"
             parts.append(String(localized: "%@ vs %@", defaultValue: "\(black) vs \(white)"))
         }
         if game.handicap > 0 {
@@ -23,22 +23,11 @@ struct GameRowView: View {
                 ? String(localized: "no komi")
                 : String(localized: "komi %@", defaultValue: "komi \(komi)")
         )
-        let time = game.timeControl.map(timeControlLabel) ?? String(localized: "∞")
-        parts.append(String(localized: "Time: %@", defaultValue: "Time: \(time)"))
+        parts.append(timeDetail(game.timeControl))
         if game.status == "finished" {
             parts.append(game.shortResult ?? String(localized: "no result"))
         }
         return parts
-    }
-
-    // KataGo is named with its rank, "KataGo 19k", as a game kept on the
-    // device already names it; on the server its account is plain "katago".
-    private func playerName(_ username: String?) -> String {
-        guard let username else { return "—" }
-        if username == "katago", let rank = game.katagoRank {
-            return "KataGo \(rank)"
-        }
-        return username
     }
 
     var body: some View {
@@ -60,13 +49,6 @@ struct GameRowView: View {
                 }
                 .padding(.top, 2)
             }
-        }
-    }
-
-    private func timeControlLabel(_ timeControl: TimeControl) -> String {
-        switch timeControl {
-        case .standard: return String(localized: "10m")
-        case .correspondence: return String(localized: "24h/move")
         }
     }
 }

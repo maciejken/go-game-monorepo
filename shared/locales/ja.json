@@ -321,7 +321,7 @@
   "This game is now on the server, in your games list.": "この対局はサーバーに保存され、対局一覧に表示されます。",
   "Those aren't your stones to play.": "それはあなたの石ではありません。",
   "Time control": "持ち時間",
-  "Time: %@": "時間: %@",
+  "time %@": "時間 %@",
   "Title": "対局名",
   "Title & tags": "対局名とタグ",
   "Title (optional)": "対局名（任意）",

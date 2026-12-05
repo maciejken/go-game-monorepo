@@ -321,7 +321,7 @@
   "This game is now on the server, in your games list.": "Cette partie est maintenant sur le serveur, dans votre liste de parties.",
   "Those aren't your stones to play.": "Ce ne sont pas vos pierres.",
   "Time control": "Cadence",
-  "Time: %@": "Temps : %@",
+  "time %@": "temps %@",
   "Title": "Titre",
   "Title & tags": "Titre et tags",
   "Title (optional)": "Titre (facultatif)",

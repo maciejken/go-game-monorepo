@@ -22,7 +22,7 @@ import {
   type TagSuggestion,
   type MyColor,
 } from '../services/api';
-import { computeLiveClock, formatClock, timeControlLabel } from '../utils/clock';
+import { computeLiveClock, formatClock } from '../utils/clock';
 import { t } from '../i18n';
 
 // Go board columns skip the letter "I" to avoid confusion with the numeral 1
@@ -687,7 +687,7 @@ function GameView({ gameId }: GameViewProps) {
   };
   const resultSetupLine = [
     komi === 0 ? t('no komi') : t('komi %@', komi),
-    timeControl === null ? t('Unlimited') : timeControlLabel(timeControl),
+    t('time %@', timeControl === null ? t('∞') : timeControl === 'standard' ? t('10m') : t('24h/move')),
   ].join(' · ');
   // One quiet line saying who is on the other side, as in the iOS app.
   const gameKind = isAiOpponent ? t('Game vs computer') : myColor === 'both' ? t('Local game') : t('Remote game');

@@ -370,6 +370,30 @@ final class OfflineGameStore {
         }
     }
 
+    /// Puts a name on the seat of the person whose game this is, where there is
+    /// none. A game started with nobody signed in has no names, and shows as
+    /// Black and White; once it is kept on an account it is that account's
+    /// owner who played it. The computer's seat has its own name, a nearby
+    /// game has the host's, and a name already there is left alone. Not a
+    /// change to the game, so it is not sent.
+    func claimSeats(_ id: String, for name: String) throws {
+        var record = try load(id)
+        guard record.hostColor == nil, !name.isEmpty else { return }
+        let before = (record.blackName, record.whiteName)
+        if let computer = record.computer {
+            if computer.colour == .black {
+                record.whiteName = record.whiteName ?? name
+            } else {
+                record.blackName = record.blackName ?? name
+            }
+        } else {
+            record.blackName = record.blackName ?? name
+            record.whiteName = record.whiteName ?? name
+        }
+        guard (record.blackName, record.whiteName) != before else { return }
+        try save(record, touching: false)
+    }
+
     /// Notes that the server has the copy of this game from `updatedAt`, without
     /// that counting as a change to the game.
     func markSynced(_ id: String, at updatedAt: Int) throws {

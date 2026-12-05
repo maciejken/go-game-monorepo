@@ -168,7 +168,8 @@ struct MainTabView: View {
         // A server that keeps games as they go replaces the one that only
         // takes them finished.
         if session.features.sync == true {
-            Task { await GameSyncer.shared.sync() }
+            let name = session.currentUser?.username
+            Task { await GameSyncer.shared.sync(username: name) }
             return
         }
         let takesComputer = session.features.importOpponent == true

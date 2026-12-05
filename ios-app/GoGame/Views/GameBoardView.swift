@@ -165,6 +165,11 @@ struct GameBoardView: View {
         isBusy = true
         defer { isBusy = false }
         do {
+            // Published, the game is the signed-in person's: a game started
+            // with nobody signed in has no name on their seat yet.
+            if let name = session.currentUser?.username {
+                try? OfflineGameStore.shared.claimSeats(record.id, for: name)
+            }
             let publishedId = try await APIClient.publishGame(record, tags: record.tagList)
             var published = record
             published.publishedGameId = publishedId
@@ -1426,7 +1431,7 @@ struct GameBoardView: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 playerColumn(
                     color: .black,
-                    username: game.blackUsername,
+                    username: playerLabel(game.blackUsername, katagoRank: game.katagoRank),
                     userId: game.blackUserId,
                     details: playerDetails(game, color: .black),
                     detailLines: detailLines,
@@ -1437,7 +1442,7 @@ struct GameBoardView: View {
                     .foregroundStyle(.secondary)
                 playerColumn(
                     color: .white,
-                    username: game.whiteUsername,
+                    username: playerLabel(game.whiteUsername, katagoRank: game.katagoRank),
                     userId: game.whiteUserId,
                     details: playerDetails(game, color: .white),
                     detailLines: detailLines,
@@ -1560,7 +1565,7 @@ struct GameBoardView: View {
         let komi = game.komi == 0
             ? String(localized: "no komi")
             : String(localized: "komi %@", defaultValue: "komi \(formatScore(game.komi))")
-        return "\(komi) · \(timeControlLabel(game))"
+        return "\(komi) · \(timeDetail(game.timeControl))"
     }
 
     // nil only against a server that predates createdAt being included in

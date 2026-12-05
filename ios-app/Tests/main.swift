@@ -827,6 +827,50 @@ do {
     expect(!OfflineGameStore.pendingServerDeletes().contains(handicap.serverId), "adopt: a delete of what the server deleted was queued")
 }
 
+// What a line of details and a name look like, and whose seat a game started
+// signed out belongs to once it is kept on an account.
+do {
+    expect(timeDetail(nil) == "time ∞" && timeDetail(.standard) == "time 10m" && timeDetail(.correspondence) == "time 24h/move", "time detail: the wording")
+    expect(playerLabel("katago", katagoRank: "5k") == "KataGo 5k", "name: katago with its rank")
+    expect(playerLabel("katago", katagoRank: nil) == "katago" && playerLabel("Ada", katagoRank: "5k") == "Ada", "name: katago without a rank, a person")
+    expect(playerLabel(nil, katagoRank: "5k") == nil, "name: nobody")
+
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-claim-\(UUID().uuidString)")
+    let store = OfflineGameStore(directory: scratch)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+
+    let vsBlack = try store.create(
+        size: 9, handicap: 0, komi: 6.5, title: nil, blackName: "KataGo 5k", whiteName: nil,
+        computer: ComputerSeat(rank: "5k", colour: .black)
+    )
+    try store.claimSeats(vsBlack.id, for: "Ada")
+    var claimed = try store.load(vsBlack.id)
+    expect(claimed.blackName == "KataGo 5k" && claimed.whiteName == "Ada", "claim: the person's seat against black: \(claimed.blackName ?? "-")/\(claimed.whiteName ?? "-")")
+    expect(claimed.updatedAt == vsBlack.updatedAt, "claim: naming a seat counted as a change")
+    try store.claimSeats(vsBlack.id, for: "Someone else")
+    claimed = try store.load(vsBlack.id)
+    expect(claimed.whiteName == "Ada", "claim: a name already there was replaced")
+
+    let vsWhite = try store.create(
+        size: 9, handicap: 0, komi: 6.5, title: nil, blackName: nil, whiteName: "KataGo 3d",
+        computer: ComputerSeat(rank: "3d", colour: .white)
+    )
+    try store.claimSeats(vsWhite.id, for: "Ada")
+    claimed = try store.load(vsWhite.id)
+    expect(claimed.blackName == "Ada" && claimed.whiteName == "KataGo 3d" && claimed.personName == "Ada", "claim: the person's seat against white")
+
+    let byHand = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil)
+    try store.claimSeats(byHand.id, for: "Ada")
+    claimed = try store.load(byHand.id)
+    expect(claimed.blackName == "Ada" && claimed.whiteName == "Ada", "claim: both seats of a game played by hand")
+
+    let nearby = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil, blackName: "Host", hostColor: .black)
+    try store.claimSeats(nearby.id, for: "Ada")
+    claimed = try store.load(nearby.id)
+    expect(claimed.blackName == "Host" && claimed.whiteName == nil, "claim: a nearby game was named")
+    try store.claimSeats(byHand.id, for: "")
+}
+
 // And once more with two devices: the guest's half of the game goes over a
 // link to the host, which referees it with the very same LocalTransport. The
 // link here is a pair of in-memory ends rather than MultipeerConnectivity —

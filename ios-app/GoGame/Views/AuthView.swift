@@ -57,6 +57,9 @@ struct AuthView: View {
                     }
                     .buttonStyle(.igo5Primary)
                     .disabled(isSubmitting || username.isEmpty || password.isEmpty)
+                    // The first row of the card, so the extra room sits above
+                    // the buttons rather than between them.
+                    .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 5, trailing: 16))
 
                     Button {
                         Task {

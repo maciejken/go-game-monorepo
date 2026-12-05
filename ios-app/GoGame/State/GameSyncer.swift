@@ -31,10 +31,13 @@ actor GameSyncer {
 
     private var isRunning = false
     private var needsAnotherPass = false
+    // Who is signed in, for the games started when nobody was.
+    private var username: String?
     private var refused = Set<String>()
 
-    func sync() async {
+    func sync(username: String?) async {
         guard GamePublisher.isEnabled else { return }
+        if let username { self.username = username }
         // A change that lands while a pass is under way gets its own pass,
         // so nothing waits for the next trigger.
         guard !isRunning else {
@@ -123,6 +126,14 @@ actor GameSyncer {
 
         let now = Int(Date().timeIntervalSince1970 * 1000)
         let since = GamePublisher.since(now: now)
+        // The games that are, or are about to be, on the account are the
+        // signed-in person's, so their name goes on the seat that has none.
+        if let username {
+            for record in OfflineGameStore.shared.all()
+            where record.personName == nil && (record.syncedAt != nil || record.isDueForSync(since: since)) {
+                try? OfflineGameStore.shared.claimSeats(record.id, for: username)
+            }
+        }
         var newlyKept = 0
         for record in OfflineGameStore.shared.all().reversed()
         where !refused.contains(record.id) && record.isDueForSync(since: since) {

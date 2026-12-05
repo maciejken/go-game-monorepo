@@ -321,7 +321,7 @@
   "This game is now on the server, in your games list.": "Эта партия теперь на сервере, в списке ваших игр.",
   "Those aren't your stones to play.": "Это не ваши камни.",
   "Time control": "Контроль времени",
-  "Time: %@": "Время: %@",
+  "time %@": "время %@",
   "Title": "Название",
   "Title & tags": "Название и теги",
   "Title (optional)": "Название (необязательно)",

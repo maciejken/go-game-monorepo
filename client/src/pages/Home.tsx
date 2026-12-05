@@ -558,11 +558,11 @@ function GameListItem({ game }: GameListItemProps) {
     metaParts.push(t('handicap %lld', game.handicap));
   }
   metaParts.push(game.komi === 0 ? t('no komi') : t('komi %@', game.komi));
-  // "Time: 10m", "Time: 24h/move", "Time: ∞" — the label says what the
-  // figure is, which a bare "10m" in this line does not.
+  // "time 10m", "time 24h/move", "time ∞" — the label says what the figure
+  // is, which a bare "10m" in this line does not.
   const time =
     game.timeControl === null ? t('∞') : game.timeControl === 'standard' ? t('10m') : t('24h/move');
-  metaParts.push(t('Time: %@', time));
+  metaParts.push(t('time %@', time));
   if (game.status === 'finished') {
     metaParts.push(game.shortResult ?? t('no result'));
   }
