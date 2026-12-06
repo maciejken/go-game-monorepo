@@ -55,6 +55,11 @@ struct ReferenceMove: Decodable {
     let y: Int?
 }
 
+struct ReferenceStone: Decodable {
+    let x: Int
+    let y: Int
+}
+
 struct ReferenceNet: Decodable {
     let policy: [String: Double]
     let pass: Double
@@ -71,14 +76,17 @@ struct ReferencePosition: Decodable {
     let rank: Int
     let next: String
     let moves: [ReferenceMove]
+    // The stones Black starts with, in a handicap game; White moves first.
+    let handicap: [ReferenceStone]?
     let main: ReferenceNet
     let human: ReferenceNet
     let legal: [Int]
 
-    var configuration: GameConfiguration { GameConfiguration(size: size, handicap: 0, komi: komi) }
+    var configuration: GameConfiguration { GameConfiguration(size: size, handicap: handicap?.count ?? 0, komi: komi) }
 
     var events: [GameEvent] {
-        moves.map { m in
+        let stones: [GameEvent] = handicap.map { [.handicap(points: $0.map { Point(x: $0.x, y: $0.y) })] } ?? []
+        return stones + moves.map { m in
             let colour: StoneColor = m.c == "black" ? .black : .white
             if let x = m.x, let y = m.y { return .move(color: colour, point: Point(x: x, y: y)) }
             return .pass(color: colour)
@@ -198,6 +206,10 @@ for position in reference.positions {
         }
     }
     check(same, "\(position.name): the encoder's board differs from the referee's")
+    if let stones = position.handicap {
+        let app = handicapPoints(size: position.size, handicap: stones.count).map { "\($0.x),\($0.y)" }
+        check(app == stones.map { "\($0.x),\($0.y)" }, "\(position.name): the handicap stones are not where the app puts them")
+    }
     check(encoding.next == flow.currentColor, "\(position.name): the turn differs from the referee's")
     check((encoding.next == .black ? "black" : "white") == position.next, "\(position.name): the turn differs from KataGo's")
     let legalByNetwork = Set(position.legal)
@@ -507,6 +519,44 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
     check(events.count == played * 2, "group 5: \(events.count) events after \(played) turns")
     check(colours.enumerated().allSatisfy { $0.element == ($0.offset % 2 == 0 ? .black : .white) }, "group 5: the colours do not alternate")
     print(String(format: "group 5: %d turns through LocalTransport and the actor in %.1f s (computer %.1f s, first move included)", played, Date().timeIntervalSince(began), computerTime))
+
+    // The same with a handicap, the computer on either side: after the stones
+    // White moves first, which is the computer's move when it is White.
+    for computerColour in [StoneColor.white, .black] {
+        let person: StoneColor = computerColour == .white ? .black : .white
+        let handicapGame = try transport.store.create(
+            size: 9, handicap: 4, komi: 0.5, title: nil, computer: ComputerSeat(rank: "20k", colour: computerColour)
+        )
+        var generator = SplitMix64(state: 5)
+        for turn in 0..<8 {
+            let state = try runBlocking { try await transport.state(gameId: handicapGame.id) }
+            if state.status != "in_progress" { break }
+            if state.currentColor == person {
+                var moved = false
+                let start = Int(generator.next() % 81)
+                for offset in 0..<81 where !moved {
+                    let p = (start + offset) % 81
+                    if try runBlocking({ try await transport.validateMove(gameId: handicapGame.id, x: p % 9, y: p / 9, color: person) }).valid {
+                        _ = try runBlocking { try await transport.makeMove(gameId: handicapGame.id, x: p % 9, y: p / 9, color: person) }
+                        moved = true
+                    }
+                }
+                check(moved, "group 5: handicap, the person had no legal move at turn \(turn)")
+            } else {
+                try runBlocking { try await transport.playComputerTurn(gameId: handicapGame.id) }
+            }
+        }
+        let kept = try transport.store.load(handicapGame.id).gameEvents
+        let played = kept.dropFirst().map { event -> StoneColor? in
+            if case let .move(colour, _) = event { return colour }
+            if case let .pass(colour) = event { return colour }
+            return nil
+        }
+        check({ if case .handicap(let points) = kept.first { return points.count == 4 } else { return false } }(), "group 5: a handicap game starts with its four stones")
+        check(played.count == 8 && played.enumerated().allSatisfy { $0.element == ($0.offset % 2 == 0 ? .white : .black) },
+              "group 5: handicap, computer \(computerColour): white does not move first and alternate (\(played))")
+    }
+    print("group 5: handicap games, the computer on each side")
 
     // 6. The suggestion of dead stones on two real games (shared/fixtures/dead-stones.json):
     // the stones it marks, and the result the app then counts.

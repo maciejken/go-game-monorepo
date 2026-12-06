@@ -176,6 +176,17 @@ game = await state(owner, handicapId);
 const blackStones = (game?.board ?? []).flat().filter((cell) => cell === 'black').length;
 expect(blackStones === 2, `a handicap game has ${blackStones} black stones`);
 
+// The same against the computer, on either side: it keeps its seat and its rank.
+for (const colour of ['black', 'white']) {
+  const vsHandicap = randomUUID();
+  const log = colour === 'black' ? [move('white', 4, 4)] : [];
+  const pushed = await push(owner, vsHandicap, { handicap: 3, komi: 0.5, events: log, opponent: { engine: 'katago', rank: '20k', colour } });
+  expect(pushed.status === 201, `a handicap game against the computer as ${colour}: got ${pushed.status} ${JSON.stringify(pushed.body)}`);
+  game = await state(owner, vsHandicap);
+  const stones = (game?.board ?? []).flat().filter((cell) => cell === 'black').length;
+  expect(stones === 3 && game?.isAiOpponent === true && game?.katagoRank === '20k', `a handicap game against the computer as ${colour}: ${stones} stones, ${JSON.stringify(game?.katagoRank)}`);
+}
+
 // --- Reading it back, and what it carries --------------------------------
 
 const log = (await owner('GET', `/api/games/${id}/sync-log`)).body;

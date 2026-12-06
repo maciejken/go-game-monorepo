@@ -174,9 +174,6 @@ struct NewGameView: View {
                                 usernameSuggestions = []
                                 opponentError = nil
                             }
-                            // Only even games for now: the network's input for a
-                            // handicap game has not been checked against KataGo.
-                            if newMode == "computer" { handicap = 0 }
                         }
                         if mode == "computer" {
                             Picker("KataGo rank", selection: $computerRank) {
@@ -273,15 +270,13 @@ struct NewGameView: View {
                             if handicap > newMax { handicap = newMax }
                         }
 
-                        if mode != "computer" {
-                            Picker("Handicap", selection: $handicap) {
-                                ForEach(handicapOptions, id: \.self) { h in
-                                    Text(h == 0 ? "None" : "\(h)").tag(h)
-                                }
+                        Picker("Handicap", selection: $handicap) {
+                            ForEach(handicapOptions, id: \.self) { h in
+                                Text(h == 0 ? "None" : "\(h)").tag(h)
                             }
-                            .onChange(of: handicap) { _, newHandicap in
-                                if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
-                            }
+                        }
+                        .onChange(of: handicap) { _, newHandicap in
+                            if newHandicap > 0 && !komiOptions.contains(komi) { komi = 0.5 }
                         }
 
                         Picker("Komi", selection: $komi) {
@@ -459,7 +454,7 @@ struct NewGameView: View {
         QuickGamePreset(
             mode: mode,
             size: boardSize,
-            handicap: mode == "computer" ? 0 : handicap,
+            handicap: handicap,
             komi: komi,
             timeControl: timeControl == "unlimited" ? nil : timeControl,
             katagoRank: mode == "computer" ? computerRank : nil,

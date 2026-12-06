@@ -67,11 +67,13 @@ class Gtp:
             raise RuntimeError(f'{line} -> {text}')
         return text[1:].strip()
 
-    def setup(self, size, komi, profile, moves):
-        """moves: [(color, 'D4' | 'pass')]"""
+    def setup(self, size, komi, profile, moves, handicap=()):
+        """moves: [(color, 'D4' | 'pass')]; handicap: [(x, y)] stones for Black, after which White plays"""
         self.cmd(f'boardsize {size}')
         self.cmd('clear_board')
         self.cmd(f'komi {komi}')
+        if handicap:
+            self.cmd('set_free_handicap ' + ' '.join(vertex(x, y, size) for x, y in handicap))
         self.cmd(f'kata-set-param humanSLProfile {profile}')
         for color, v in moves:
             self.cmd(f'play {color} {v}')

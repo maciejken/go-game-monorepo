@@ -123,12 +123,9 @@ struct QuickGamePresetView: View {
                 }
                 .pickerStyle(.segmented)
 
-                // Only even games against the computer on the phone, for now.
-                if preset.mode != "computer" {
-                    Picker("Handicap", selection: binding(\.handicap)) {
-                        ForEach(handicapOptions, id: \.self) { handicap in
-                            Text(handicap == 0 ? "None" : "\(handicap)").tag(handicap)
-                        }
+                Picker("Handicap", selection: binding(\.handicap)) {
+                    ForEach(handicapOptions, id: \.self) { handicap in
+                        Text(handicap == 0 ? "None" : "\(handicap)").tag(handicap)
                     }
                 }
 
@@ -230,9 +227,6 @@ struct QuickGamePresetView: View {
     private func reconcile() {
         if preset.handicap > maxHandicap {
             preset.handicap = maxHandicap
-        }
-        if preset.mode == "computer" {
-            preset.handicap = 0
         }
         if preset.handicap > 0 && !komiOptions.contains(preset.komi) {
             preset.komi = 0.5

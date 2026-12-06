@@ -584,7 +584,9 @@ do {
     preset.handicap = 3
     let vsWhite = try store.create(from: preset, title: "Quick", myName: "Ada")
     expect(vsWhite.computer == ComputerSeat(rank: "3k", colour: .black) && vsWhite.myColor == .white, "preset computer: the person takes white")
-    expect(vsWhite.handicap == 0 && vsWhite.title == "Quick", "preset computer: handicap or title")
+    expect(vsWhite.handicap == 3 && vsWhite.title == "Quick", "preset computer: handicap or title")
+    expect(vsWhite.gameEvents.count == 1 && { if case .handicap(let points) = vsWhite.gameEvents[0] { return points.count == 3 } else { return false } }(),
+           "preset computer: a handicap game starts with its stones")
     expect(vsWhite.blackName == "KataGo 3k" && vsWhite.whiteName == "Ada", "preset computer: names")
     preset.color = "black"
     preset.katagoRank = nil

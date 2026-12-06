@@ -307,9 +307,7 @@ final class OfflineGameStore {
             let computerName = "KataGo \(rank)"
             return try create(
                 size: preset.size,
-                // Only even games for now: the network's input for a
-                // handicap game has not been checked against KataGo.
-                handicap: 0,
+                handicap: preset.handicap,
                 komi: preset.komi,
                 title: title,
                 blackName: mine == .black ? myName : computerName,
