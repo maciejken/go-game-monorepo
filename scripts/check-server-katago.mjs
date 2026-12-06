@@ -133,6 +133,11 @@ expect(odd.status === 201, `an odd rank was refused: ${odd.status}`);
 const oddGame = await player('GET', `/api/games/${odd.body?.id}`);
 expect(oddGame.body?.katagoRank === '5k', `an odd rank became ${oddGame.body?.katagoRank}`);
 
+// A beginner level is the device's: the service is never asked to play one.
+const beginner = await player('POST', '/api/games', { mode: 'katago', size: 9, handicap: 0, komi: 6.5, color: 'black', rank: 'b3' });
+const beginnerGame = await player('GET', `/api/games/${beginner.body?.id}`);
+expect(beginnerGame.body?.katagoRank === '5k', `a beginner level in a game the server plays became ${beginnerGame.body?.katagoRank}`);
+
 // --- An engine that does not answer leaves the game waiting -------------
 
 await steer({ reset: true, replies: [], fail: 1 });
@@ -166,6 +171,18 @@ const saved = await player('PUT', '/api/quick-game-preset', {
 expect(saved.body?.mode === 'katago' && saved.body?.katagoRank === '3d', `the preset: ${JSON.stringify(saved.body)}`);
 const reread = await player('GET', '/api/quick-game-preset');
 expect(reread.body?.mode === 'katago' && reread.body?.katagoRank === '3d', `the preset read back: ${JSON.stringify(reread.body)}`);
+
+// The preset for the computer on the device may name a beginner level; the one
+// the server plays may not.
+const deviceBeginner = await player('PUT', '/api/quick-game-preset', {
+  mode: 'computer', size: 9, handicap: 2, komi: 0.5, timeControl: null, color: 'black', katagoRank: 'b2',
+});
+expect(deviceBeginner.body?.mode === 'computer' && deviceBeginner.body?.katagoRank === 'b2' && deviceBeginner.body?.handicap === 2,
+  `the computer preset at a beginner level: ${JSON.stringify(deviceBeginner.body)}`);
+const serverBeginner = await player('PUT', '/api/quick-game-preset', {
+  mode: 'katago', size: 9, handicap: 0, komi: 6.5, timeControl: 'standard', color: 'black', katagoRank: 'b2',
+});
+expect(serverBeginner.body?.mode === 'katago' && serverBeginner.body?.katagoRank === '5k', `the server's KataGo preset at a beginner level: ${JSON.stringify(serverBeginner.body)}`);
 
 if (failures.length > 0) {
   console.error(`${failures.length} of ${checked} checks failed:`);

@@ -216,7 +216,7 @@ struct LocalTransport: GameTransport {
             default: return nil
             }
         }
-        let computerName = "KataGo \(rank)"
+        let computerName = KataGo.label(rank)
         let myName = (mine == .black ? game.blackUsername : game.whiteUsername) ?? ""
         var next = try store.create(
             size: game.size,
@@ -256,13 +256,13 @@ struct LocalTransport: GameTransport {
     // asked out of turn is normal and answered by doing nothing.
     func playComputerTurn(gameId: String) async throws {
         let record = try store.load(gameId)
-        guard let seat = record.computer, let rank = KataEncoder.inverseRank(seat.rank) else { return }
+        guard let seat = record.computer, let level = KataLevel(label: seat.rank) else { return }
         let configuration = record.configuration
         let flow = GameFlow.replay(record.gameEvents, configuration: configuration)
         guard flow.status == .inProgress, flow.currentColor == seat.colour else { return }
 
         let choice = try await computer.choose(
-            events: record.gameEvents, configuration: configuration, rank: rank
+            events: record.gameEvents, configuration: configuration, level: level
         ) { point in
             (try? GameFlow.move(point, as: seat.colour, in: flow, configuration: configuration)) != nil
         }

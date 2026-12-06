@@ -178,7 +178,7 @@ struct NewGameView: View {
                         if mode == "computer" {
                             Picker("KataGo rank", selection: $computerRank) {
                                 ForEach(KataGo.ranks, id: \.self) { rank in
-                                    Text(rank).tag(rank)
+                                    Text(KataGo.name(rank)).tag(rank)
                                 }
                             }
                         }

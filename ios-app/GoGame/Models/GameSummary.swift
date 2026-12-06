@@ -20,7 +20,7 @@ func timeDetail(_ timeControl: TimeControl?) -> String {
 func playerLabel(_ username: String?, katagoRank: String?) -> String? {
     guard let username else { return nil }
     if username == "katago", let katagoRank {
-        return "KataGo \(katagoRank)"
+        return KataGo.label(katagoRank)
     }
     return username
 }

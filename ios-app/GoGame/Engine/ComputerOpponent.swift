@@ -7,7 +7,7 @@ protocol ComputerPlaying {
     func choose(
         events: [GameEvent],
         configuration: GameConfiguration,
-        rank: Int,
+        level: KataLevel,
         isLegal: (Point) -> Bool
     ) async throws -> KataChoice
 }
@@ -98,11 +98,14 @@ actor ComputerOpponent: ComputerPlaying {
     func choose(
         events: [GameEvent],
         configuration: GameConfiguration,
-        rank: Int,
+        level: KataLevel,
         isLegal: (Point) -> Bool
     ) throws -> KataChoice {
         let networks = try loaded()
-        let player = KataPlayer(human: networks.human, main: networks.main, rank: rank)
+        let player = KataPlayer(
+            human: networks.human, main: networks.main, rank: level.rank,
+            temperatureScale: level.temperatureScale, candidates: level.candidates
+        )
         var generator = SystemRandomNumberGenerator()
         return try player.choose(events: events, configuration: configuration, isLegal: isLegal, using: &generator)
     }

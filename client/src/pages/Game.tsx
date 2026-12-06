@@ -23,7 +23,7 @@ import {
   type MyColor,
 } from '../services/api';
 import { computeLiveClock, formatClock } from '../utils/clock';
-import { t } from '../i18n';
+import { katagoRankName, t } from '../i18n';
 
 // Go board columns skip the letter "I" to avoid confusion with the numeral 1
 const COLUMN_LABELS = 'ABCDEFGHJKLMNOPQRST';
@@ -678,7 +678,7 @@ function GameView({ gameId }: GameViewProps) {
     const details: string[] = [];
     const username = color === 'black' ? blackUsername : whiteUsername;
     if (isAiOpponent && katagoRank && username === 'katago') {
-      details.push(t('rank %@', katagoRank));
+      details.push(t('rank %@', katagoRankName(katagoRank)));
     }
     if (color === 'black' && handicap > 0) {
       details.push(t('handicap %lld', handicap));

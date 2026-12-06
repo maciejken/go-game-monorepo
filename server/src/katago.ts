@@ -9,6 +9,13 @@ export const KATAGO_RANKS = [
   ...Array.from({ length: 9 }, (_, i) => `${i + 1}d`),
 ];
 
+// Below 20k, for the computer played on the device (the app's KataLevel):
+// weakest first. The service here is never asked for one, so a game the
+// server plays against KataGo keeps to KATAGO_RANKS; these are only what a
+// game played on a device may name.
+export const BEGINNER_RANKS = Array.from({ length: 6 }, (_, i) => `b${i + 1}`);
+export const DEVICE_KATAGO_RANKS = [...BEGINNER_RANKS, ...KATAGO_RANKS];
+
 export interface KatagoMoveRequest {
   size: number;
   komi: number;

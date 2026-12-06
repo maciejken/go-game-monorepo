@@ -297,7 +297,7 @@ struct ProgressChartView: View {
         switch preset.mode {
         case "katago", "computer":
             // Named as it is everywhere else: "KataGo 5k".
-            parts.append(preset.katagoRank.map { "KataGo \($0)" } ?? "KataGo")
+            parts.append(preset.katagoRank.map { KataGo.label($0) } ?? "KataGo")
         case "remote":
             parts.append(preset.opponentUsername ?? String(localized: "Remote"))
         default:

@@ -284,6 +284,43 @@ do {
     let b2 = (0..<20).map { _ in try! spread.choose(events: [], configuration: config, isLegal: { _ in true }, using: &two) }
     check(a == b2, "the same seed gives the same moves")
 }
+
+// The levels below 20k: what each label means, and drawing from the favourites only.
+do {
+    check(KataLevel(label: "20k") == KataLevel(rank: 29), "20k is the network's weakest rank")
+    check(KataLevel(label: "9d")?.rank == 1 && KataLevel(label: "1k")?.rank == 10, "ranks map to KataGo's numbering")
+    check(KataGo.ranks.allSatisfy { KataLevel(label: $0) != nil }, "every level the pickers offer is one the engine can play")
+    check(KataLevel(label: "b7") == nil && KataLevel(label: "21k") == nil && KataLevel(label: "") == nil, "a label that is not a level is nil")
+    let beginners = KataGo.beginnerRanks.map { KataLevel(label: $0)! }
+    check(beginners.allSatisfy { $0.rank == KataEncoder.weakestRank }, "the beginner levels are the 20k player, loosened")
+    // Weakest first: each is looser than the one after it.
+    let looseness = beginners.map { ($0.candidates ?? 0, $0.temperatureScale) }
+    check(zip(looseness, looseness.dropFirst()).allSatisfy { a, b in a.0 > b.0 || (a.0 == b.0 && a.1 > b.1) },
+          "the beginner levels do not get looser from b6 to b1")
+    check(KataGo.name("5k") == "5k" && KataGo.name("b3") == "Beginner 3" && KataGo.label("b1") == "KataGo Beginner 1" && KataGo.label("12k") == "KataGo 12k",
+          "level names")
+
+    // Drawing among the favourites: with three candidates only the three best
+    // legal moves are ever played, and all three are.
+    let size = 9
+    var weights = [Float](repeating: 0.01, count: size * size)
+    weights[10] = 0.5; weights[20] = 0.3; weights[30] = 0.1; weights[40] = 0.05
+    var rng = SplitMix64(state: 11)
+    let loose = KataPlayer(human: FakeNetwork(weights: weights), main: FakeNetwork(weights: weights, pass: 0.0001), rank: 29,
+                           temperatureScale: 1000, candidates: 3)
+    let config = GameConfiguration(size: size, handicap: 0, komi: 6.5)
+    var seen = Set<String>()
+    for _ in 0..<300 {
+        if case let .move(p) = try! loose.choose(events: [], configuration: config, isLegal: { _ in true }, using: &rng) { seen.insert("\(p.x),\(p.y)") }
+    }
+    check(seen == ["1,1", "2,2", "3,3"], "three candidates: played \(seen)")
+    // A move the referee refuses is not one of the candidates: the next favourite takes its place.
+    seen = []
+    for _ in 0..<300 {
+        if case let .move(p) = try! loose.choose(events: [], configuration: config, isLegal: { !($0.x == 1 && $0.y == 1) }, using: &rng) { seen.insert("\(p.x),\(p.y)") }
+    }
+    check(seen == ["2,2", "3,3", "4,4"], "a refused favourite is replaced: played \(seen)")
+}
 print("group 2: player decisions")
 
 // MARK: - 3 and 4. The real networks
@@ -522,10 +559,10 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
 
     // The same with a handicap, the computer on either side: after the stones
     // White moves first, which is the computer's move when it is White.
-    for computerColour in [StoneColor.white, .black] {
+    for (computerColour, level) in [(StoneColor.white, "20k"), (.black, "b3")] {
         let person: StoneColor = computerColour == .white ? .black : .white
         let handicapGame = try transport.store.create(
-            size: 9, handicap: 4, komi: 0.5, title: nil, computer: ComputerSeat(rank: "20k", colour: computerColour)
+            size: 9, handicap: 4, komi: 0.5, title: nil, computer: ComputerSeat(rank: level, colour: computerColour)
         )
         var generator = SplitMix64(state: 5)
         for turn in 0..<8 {

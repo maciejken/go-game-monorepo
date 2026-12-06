@@ -150,6 +150,11 @@ await sleep(1500);
 game = await state(owner, vsComputer);
 expect(game?.isAiOpponent === true && game?.katagoRank === '5k' && game?.blackUsername === 'katago', 'the computer is not the opponent');
 expect(game?.board?.[4]?.[4] === null && game?.status === 'in_progress', 'the server played the computer\'s turn');
+const beginnerGame = randomUUID();
+const beginnerPush = await push(owner, beginnerGame, { opponent: { engine: 'katago', rank: 'b4', colour: 'white' } });
+expect(beginnerPush.status === 201, `a game against a beginner level: got ${beginnerPush.status} ${JSON.stringify(beginnerPush.body)}`);
+game = await state(owner, beginnerGame);
+expect(game?.isAiOpponent === true && game?.katagoRank === 'b4', `a beginner level is kept: ${JSON.stringify(game?.katagoRank)}`);
 const badOpponent = await push(owner, randomUUID(), { opponent: { engine: 'katago', rank: '30k', colour: 'black' } });
 expect(badOpponent.status === 400, `an opponent that does not exist: got ${badOpponent.status}`);
 

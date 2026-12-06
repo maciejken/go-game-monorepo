@@ -28,6 +28,13 @@ struct KataPlayer {
     let main: KataEvaluating
     /// KataGo's inverse rank, 9d = 1 ... 20k = 29.
     let rank: Int
+    /// Multiplies the temperature below: 1 is KataGo's own, more is looser and
+    /// so weaker, as a way to play below 20k, the lowest rank the network knows.
+    var temperatureScale = 1.0
+    /// Draws only from the network's favourite `candidates` legal moves, so a
+    /// weak player still plays moves a person would consider, just not the
+    /// best of them. nil is every move.
+    var candidates: Int?
 
     /// KataGo's default chooseMoveTemperature schedule: 0.5 at the start,
     /// settling to 0.1, halving the gap every `size` moves.
@@ -53,8 +60,17 @@ struct KataPlayer {
         if mainOutput.pass > bestMove { return .pass }
 
         let humanOutput = try human.evaluate(encoding.input, board: encoding.board, next: next)
-        let sharpen = 1 / Self.temperature(movesPlayed: encoding.movesPlayed, size: size)
+        let sharpen = 1 / (Self.temperature(movesPlayed: encoding.movesPlayed, size: size) * temperatureScale)
         var weights = humanOutput.policy.map { $0 > 0 ? pow(Double($0), sharpen) : 0 }
+
+        if let candidates {
+            var kept = Set<Int>()
+            for index in weights.indices.sorted(by: { weights[$0] > weights[$1] }) where weights[index] > 0 {
+                if isLegal(Point(x: index % size, y: index / size)) { kept.insert(index) }
+                if kept.count == candidates { break }
+            }
+            for index in weights.indices where !kept.contains(index) { weights[index] = 0 }
+        }
 
         while true {
             let total = weights.reduce(0, +)

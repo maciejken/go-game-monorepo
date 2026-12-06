@@ -154,6 +154,7 @@
   "KataGo already has a short game in progress — finish or delete it before starting another.": "KataGo 已有一盘快棋在进行 —— 请先下完或删除后再开新局。",
   "KataGo didn't answer in time.": "KataGo 未能及时作出回应。",
   "KataGo rank": "KataGo 段位",
+  "Beginner %lld": "初学者 %lld",
   "Keep the screen awake": "保持屏幕常亮",
   "Komi": "贴目",
   "Loading game...": "正在加载对局…",

@@ -55,3 +55,10 @@ export function t(key: keyof typeof en, ...args: (string | number)[]): string {
     return value === undefined ? '' : String(value);
   });
 }
+
+// What a KataGo level is called: "5k", or "Beginner 2" for the levels below
+// 20k that the app plays on the device ("b1" to "b6" in a game's data).
+export function katagoRankName(rank: string): string {
+  const beginner = /^b([1-6])$/.exec(rank);
+  return beginner ? t('Beginner %lld', Number(beginner[1])) : rank;
+}

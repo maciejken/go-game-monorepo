@@ -73,7 +73,7 @@ struct QuickGamePresetView: View {
                 if preset.mode == "computer" {
                     Picker("KataGo rank", selection: katagoRankBinding) {
                         ForEach(KataGo.ranks, id: \.self) { rank in
-                            Text(rank).tag(rank)
+                            Text(KataGo.name(rank)).tag(rank)
                         }
                     }
                 }

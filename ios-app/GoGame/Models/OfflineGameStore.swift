@@ -304,7 +304,7 @@ final class OfflineGameStore {
             let mine: StoneColor = preset.color == "random"
                 ? [.black, .white].randomElement()!
                 : (preset.color == "white" ? .white : .black)
-            let computerName = "KataGo \(rank)"
+            let computerName = KataGo.label(rank)
             return try create(
                 size: preset.size,
                 handicap: preset.handicap,
@@ -615,7 +615,7 @@ extension OfflineGameStore {
         }
 
         let computer = log.opponent.map { ComputerSeat(rank: $0.rank, colour: $0.colour) }
-        let computerName = computer.map { "KataGo \($0.rank)" }
+        let computerName = computer.map { KataGo.label($0.rank) }
         var record = OfflineGameRecord(
             id: id,
             title: log.title,

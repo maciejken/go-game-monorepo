@@ -13,7 +13,7 @@ import {
 } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
 import { useLiveSocket } from '../hooks/useLiveSocket';
-import { t } from '../i18n';
+import { katagoRankName, t } from '../i18n';
 
 const BOARD_SIZES = [9, 13, 19];
 
@@ -550,7 +550,7 @@ function GameListItem({ game }: GameListItemProps) {
   // KataGo is named with its rank, "KataGo 19k", the way the app names it;
   // its account is plain "katago".
   const playerName = (username: string | null) =>
-    username === 'katago' && game.katagoRank ? `KataGo ${game.katagoRank}` : (username ?? '—');
+    username === 'katago' && game.katagoRank ? `KataGo ${katagoRankName(game.katagoRank)}` : (username ?? '—');
   if (game.myColor !== 'both') {
     metaParts.push(t('%@ vs %@', playerName(game.blackUsername), playerName(game.whiteUsername)));
   }

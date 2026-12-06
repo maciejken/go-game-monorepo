@@ -53,7 +53,7 @@ import {
 import { seedDefaultUser, seedAiUsers, getAiUserId, getAiUserIds, aiEngineOf } from './seed.js';
 import { attachWebSocketServer, broadcastGameUpdate, broadcastGamesListUpdate } from './ws.js';
 import type { AiMoveResult, ReplayMove } from './gtp.js';
-import { generateKatagoMove, isKatagoAvailable, KATAGO_RANKS } from './katago.js';
+import { DEVICE_KATAGO_RANKS, generateKatagoMove, isKatagoAvailable, KATAGO_RANKS } from './katago.js';
 import { isApnsConfigured, sendPushNotification, type PushData } from './apns.js';
 
 
@@ -2630,7 +2630,10 @@ app.put('/api/quick-game-preset', async (req, res) => {
   const komi = allowedKomi.includes(requestedKomi) ? requestedKomi : handicap > 0 ? 0.5 : 6.5;
   const timeControl =
     req.body?.timeControl === 'standard' || req.body?.timeControl === 'correspondence' ? req.body.timeControl : null;
-  const katagoRank = KATAGO_RANKS.includes(req.body?.katagoRank) ? req.body.katagoRank : DEFAULT_KATAGO_RANK;
+  // The computer on the device may be one of the beginner levels; the one the
+  // server would play is not.
+  const rankChoices = mode === 'computer' ? DEVICE_KATAGO_RANKS : KATAGO_RANKS;
+  const katagoRank = rankChoices.includes(req.body?.katagoRank) ? req.body.katagoRank : DEFAULT_KATAGO_RANK;
   const color = req.body?.color === 'white' || req.body?.color === 'random' ? req.body.color : 'black';
   // Not checked against the users table here: who is accepting invitations
   // changes over time, so it's POST /api/games at shake time that decides
@@ -3084,7 +3087,7 @@ function seatsFor(
   if (
     opponent.engine !== 'katago' ||
     typeof opponent.rank !== 'string' ||
-    !KATAGO_RANKS.includes(opponent.rank) ||
+    !DEVICE_KATAGO_RANKS.includes(opponent.rank) ||
     (opponent.colour !== 'black' && opponent.colour !== 'white')
   ) {
     return { error: "That opponent isn't one this server knows" };

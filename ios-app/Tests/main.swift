@@ -1101,7 +1101,7 @@ final class ScriptedComputer: ComputerPlaying {
     var whileThinking: (() -> Void)?
 
     func choose(
-        events: [GameEvent], configuration: GameConfiguration, rank: Int, isLegal: (Point) -> Bool
+        events: [GameEvent], configuration: GameConfiguration, level: KataLevel, isLegal: (Point) -> Bool
     ) async throws -> KataChoice {
         asked += 1
         for y in 0..<configuration.size {

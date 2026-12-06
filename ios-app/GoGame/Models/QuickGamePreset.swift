@@ -4,8 +4,21 @@ import Foundation
 // actually checked is KATAGO_RANKS in server/src/katago.ts; this is the same
 // list, for the pickers.
 enum KataGo {
-    static let ranks = (1...20).reversed().map { "\($0)k" } + (1...9).map { "\($0)d" }
+    /// Below 20k, the weakest first: "b1" plays the least well, "b6" is only a
+    /// little looser than 20k. The human network stops at 20k, so these are
+    /// that player made less careful (KataLevel), not ranks it knows.
+    static let beginnerRanks = (1...6).map { "b\($0)" }
+    static let ranks = beginnerRanks + (1...20).reversed().map { "\($0)k" } + (1...9).map { "\($0)d" }
     static let defaultRank = "5k"
+
+    /// What a level is called where a person reads it: "5k", "Beginner 2".
+    static func name(_ rank: String) -> String {
+        guard beginnerRanks.contains(rank), let n = Int(rank.dropFirst()) else { return rank }
+        return String(localized: "Beginner \(n)")
+    }
+
+    /// The opponent, as a game names its seat.
+    static func label(_ rank: String) -> String { "KataGo \(name(rank))" }
 }
 
 // The one saved new-game configuration behind the shake-to-play gesture,

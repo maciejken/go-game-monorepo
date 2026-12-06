@@ -154,6 +154,7 @@
   "KataGo already has a short game in progress — finish or delete it before starting another.": "KataGoはすでに短時間の対局中です — 終局するか削除してから新しい対局を始めてください。",
   "KataGo didn't answer in time.": "KataGo が時間内に応答しませんでした。",
   "KataGo rank": "KataGoの段級位",
+  "Beginner %lld": "初心者 %lld",
   "Keep the screen awake": "画面をスリープさせない",
   "Komi": "コミ",
   "Loading game...": "対局を読み込み中…",
