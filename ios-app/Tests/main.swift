@@ -1260,6 +1260,87 @@ do {
     )
 }
 
+// MARK: - What is kept about a reviewed game
+
+do {
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("review-store-\(UUID().uuidString)", isDirectory: true)
+    let store = GameReviewStore(directory: directory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let played: [GameEvent] = [
+        .move(color: .black, point: Point(x: 3, y: 3)),
+        .move(color: .white, point: Point(x: 15, y: 15)),
+        .pass(color: .black),
+    ]
+    expect(store.review(for: "nothing-yet", matching: played).leads.isEmpty, "review store: a game never looked at is empty")
+
+    var review = GameReview(leads: [0, 2, -1, -1.5], moves: [:], fingerprint: GameReview.fingerprint(played))
+    review.setMove(AssessedMove(pointsLost: 7.5, better: .move(Point(x: 4, y: 4)), humanChoice: [14: 0.3, 3: 0.6]), at: 1)
+    store.save(review, for: "a-game")
+
+    let read = store.review(for: "a-game", matching: played)
+    expect(read == review, "review store: a game comes back as it went in")
+    expect(read.lead(after: 2) == -1 && read.lead(after: 9) == nil, "review store: the lead by move number")
+    expect(read.movesCovered == 3, "review store: how far the lead is known")
+    expect(read.move(1)?.better == .move(Point(x: 4, y: 4)), "review store: the better move survives the round trip")
+    expect(read.move(2) == nil, "review store: the opponent's moves are not in it")
+
+    // A move taken back leaves the numbers from that point on wrong.
+    var takenBack = played
+    takenBack[1] = .move(color: .white, point: Point(x: 15, y: 3))
+    expect(store.review(for: "a-game", matching: takenBack).leads.isEmpty,
+           "review store: a game whose moves changed is not read from the cache")
+    expect(store.review(for: "a-game", matching: Array(played.prefix(2))).leads.isEmpty,
+           "review store: nor one shorter than what was measured")
+    expect(store.review(for: "a-game", matching: played + [.move(color: .white, point: Point(x: 9, y: 9))]) == review,
+           "review store: a game carried on from where it was is still good")
+
+    let passed = AssessedMove(pointsLost: 3, better: .pass, humanChoice: [:])
+    expect(passed.better == .pass, "review store: passing as the better move")
+    expect(passed.verdict(size: 19, reference: 14) == .mistake(pointsLost: 3, better: .pass),
+           "review store: the verdict is worked out from what was kept")
+    expect(read.move(1)?.verdict(size: 19, reference: 14) == .mistake(pointsLost: 7.5, better: .move(Point(x: 4, y: 4))),
+           "review store: and for a move that lost points")
+    expect(read.move(1)?.verdict(size: 19, reference: 29) == .mistake(pointsLost: 7.5, better: .move(Point(x: 4, y: 4))),
+           "review store: a mistake stands at any level, since the points alone decide it")
+    // A move that is not a mistake can only be told apart from an ordinary
+    // one by asking about the person's level.
+    let quiet = AssessedMove(pointsLost: 0.2, better: .move(Point(x: 4, y: 4)), humanChoice: [14: 0.03, 3: 0.30])
+    expect(quiet.verdict(size: 19, reference: 14) == .good, "review store: a good move from what was kept")
+    expect(quiet.verdict(size: 19, reference: 29) == nil,
+           "review store: nil at a level never asked about, so it is measured again")
+
+    store.delete("a-game")
+    expect(store.review(for: "a-game", matching: played).leads.isEmpty, "review store: deleted with its game")
+
+    // What the graph marks: the worst mistakes, one per suggestion, because
+    // a fight that goes wrong the same way for five turns is one thing to
+    // learn and not five.
+    var marked = GameReview()
+    let tesuji = KataChoice.move(Point(x: 11, y: 14))
+    for (number, lost) in [(126, 30.0), (128, 25.0), (130, 20.0), (132, 18.0), (134, 15.0)] {
+        marked.setMove(AssessedMove(pointsLost: Float(lost), better: tesuji, humanChoice: [:]), at: number)
+    }
+    expect(marked.biggestMistakes(size: 19, reference: 14) == [126],
+           "marks: one running fight is marked once, at its worst move")
+    for (number, x) in [(40, 3), (60, 4), (80, 5), (100, 6), (160, 7), (170, 8)] {
+        marked.setMove(AssessedMove(pointsLost: 10, better: .move(Point(x: x, y: 3)), humanChoice: [:]), at: number)
+    }
+    let marks = marked.biggestMistakes(size: 19, reference: 14)
+    expect(marks.count == 5, "marks: at most five of them (\(marks.sorted()))")
+    expect(marks.contains(126), "marks: the biggest is always among them")
+    expect(marked.biggestMistakes(size: 19, reference: 14) == marks,
+           "marks: the same moves every time, so they do not shuffle between visits")
+    expect(marked.biggestMistakes(size: 19, reference: 14, limit: 2) == [126, 40],
+           "marks: ties among equal losses go to the earlier move")
+    expect(marked.goodMoves(size: 19, reference: 14).isEmpty, "marks: none of those is a good move")
+    var praised = GameReview()
+    praised.setMove(AssessedMove(pointsLost: 0.2, better: tesuji, humanChoice: [14: 0.03, 3: 0.30]), at: 7)
+    expect(praised.goodMoves(size: 19, reference: 14) == [7], "marks: a good move is marked")
+    expect(praised.biggestMistakes(size: 19, reference: 14).isEmpty, "marks: and is not a mistake")
+}
+
 if failures.isEmpty {
     print("""
     Swift engine agrees with the TypeScript one: \(fixtures.moveSequences.count) sequences, \

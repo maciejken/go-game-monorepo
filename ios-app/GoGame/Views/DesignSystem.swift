@@ -36,6 +36,26 @@ enum Igo5 {
     /// a button's `role: .destructive` rather than set by hand.
     static let destructive = Color.red
 
+    /// The two poles the charts are drawn in, taken from the web client's
+    /// validated `--series-*` steps (client/src/index.css) so both clients
+    /// show one palette. A cool and a warm end with a neutral zero line
+    /// between them, and the dark pair is its own step rather than a
+    /// lightened flip of the light one.
+    ///
+    /// Chart series only. Not brand colours, and never the yellow: a chart
+    /// hue has to hold its own against its neighbour, which is a different
+    /// job from filling a button.
+    static let seriesAhead = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.224, green: 0.529, blue: 0.898, alpha: 1) // #3987e5
+            : UIColor(red: 0.165, green: 0.471, blue: 0.839, alpha: 1) // #2a78d6
+    })
+    static let seriesBehind = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.851, green: 0.349, blue: 0.149, alpha: 1) // #d95926
+            : UIColor(red: 0.922, green: 0.408, blue: 0.204, alpha: 1) // #eb6834
+    })
+
     /// Circular icon buttons, which keep their circle rather than the
     /// radius below. The system's glass styles pad their label by about
     /// 7pt a side; these styles do not, so the frame a call site gives is

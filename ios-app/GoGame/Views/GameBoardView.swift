@@ -215,6 +215,12 @@ struct GameBoardView: View {
     // A stone placed on a real board is felt as well as seen; a tap on
     // glass isn't, unless the phone says so.
     @AppStorage("go-haptics") private var hapticsEnabled = true
+    // Whether KataGo marks the dead stones the moment scoring starts.
+    // Turned off, scoring is yours to do, and the Suggest dead stones item
+    // is still there when you want a second opinion — which is the point of
+    // the setting rather than removing the suggestion: counting a game out
+    // is a thing worth learning, and being handed the answer skips it.
+    @AppStorage("go-suggest-dead-stones") private var suggestsDeadStones = true
     @State private var coordinateText = ""
     @State private var coordinateEditing = false
     @FocusState private var coordinateFocused: Bool
@@ -270,8 +276,18 @@ struct GameBoardView: View {
         .onChange(of: computerTurnKey, initial: true) { _, _ in
             Task { await playComputerTurn() }
         }
+        .task(id: assessmentKey) { await assessSelectedMove() }
+        // What was measured last time this game was looked at, if anything,
+        // and only once the moves are known: the store checks them against
+        // what it kept, so a game with a move taken back starts again.
+        .onChange(of: historyIsLoaded, initial: true) { _, loaded in
+            guard loaded, gameReview.leads.isEmpty, let game, let history else { return }
+            gameReview = GameReviewStore.shared.review(
+                for: game.id, matching: wholeGame(game, history: history).events
+            )
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            if isComputerGame { Task { await ComputerOpponent.shared.unload() } }
+            if isComputerGame || !gameReview.leads.isEmpty { Task { await ComputerOpponent.shared.unload() } }
         }
         // Keyed on socketGeneration so coming back from the background
         // tears the old socket down and starts a fresh one: a connection
@@ -652,8 +668,10 @@ struct GameBoardView: View {
                     whiteTerritoryPoints: territoryKeys(livePreview(game)?.whiteTerritoryPoints ?? []),
                     sekiHighlightPoints: sekiActive(game) ? sekiKeysInForce(game) : [],
                     uncertainPoints: uncertainKeys,
-                    pendingMove: game.status == "in_progress" ? pendingMove : nil,
-                    pendingMoveColor: game.currentColor,
+                    // In review, the better move the person asked to see, as
+                    // the stone it would have been.
+                    pendingMove: game.status == "in_progress" ? pendingMove : betterMoveShown,
+                    pendingMoveColor: game.status == "in_progress" ? game.currentColor : (reviewEntry?.color ?? game.currentColor),
                     highlightColumn: coordinateEntryEnabled && isInteractive(game)
                         ? partialColumn(coordinateText, size: game.size)
                         : nil,
@@ -741,6 +759,11 @@ struct GameBoardView: View {
                             }
                         }
                     }
+                    // Below the list, not above it: the move list is what you
+                    // step through, and a row that changes height above it
+                    // would shift the thing your finger is aiming at.
+                    moveVerdictRow(game)
+                    gameGraphRow(game)
                 }
 
                 // Order is board → mark mode → estimate: the picker and
@@ -881,6 +904,9 @@ struct GameBoardView: View {
             Toggle("Enter moves as coordinates", isOn: $coordinateEntryEnabled)
             Toggle("Keep the screen awake", isOn: $keepScreenAwake)
             Toggle("Haptic feedback", isOn: $hapticsEnabled)
+            if ComputerOpponent.isAvailable {
+                Toggle("Mark dead stones for me", isOn: $suggestsDeadStones)
+            }
         }
         // Full height whatever the sheet is offered: measured while still
         // small, the long toggle labels would be squeezed to one line and the
@@ -1944,6 +1970,263 @@ struct GameBoardView: View {
         game.status == "finished"
     }
 
+    // The person's own moves of a finished game can be looked at by the
+    // computer, when this build carries it: not a spectator's, nor the
+    // opponent's.
+    private func canAssessMoves(_ game: GameState) -> Bool {
+        isReviewing(game) && game.myColor != nil && ComputerOpponent.isAvailable
+    }
+
+    private func isMine(_ entry: HistoryEntry, in game: GameState) -> Bool {
+        guard entry.eventType == "MOVE", let colour = entry.color, let me = game.myColor else { return false }
+        return me == .both || me.rawValue == colour.rawValue
+    }
+
+    // The selected move, when it is one the computer is to look at.
+    private var assessmentKey: Int? {
+        guard let game, canAssessMoves(game), let entry = reviewEntry, isMine(entry, in: game) else { return nil }
+        return entry.moveNumber
+    }
+
+    // The level the person's moves are measured against: the computer's in
+    // the preset in force, until the app knows the person's own.
+    private var referenceRank: Int {
+        let label = quickGame.inForce(signedIn: session.currentUser != nil)?.katagoRank ?? KataGo.defaultRank
+        return (KataLevel(label: label) ?? KataLevel(label: KataGo.defaultRank)!).rank
+    }
+
+    private var historyIsLoaded: Bool { history != nil }
+
+    /// The verdict for one of the person's moves, from what has been measured
+    /// so far. nil when nothing has been worked out about it yet.
+    private func verdict(_ moveNumber: Int, in game: GameState) -> MoveVerdict? {
+        gameReview.move(moveNumber)?.verdict(size: game.size, reference: referenceRank)
+    }
+
+    private func assessSelectedMove() async {
+        showsBetterMove = false
+        guard let moveNumber = assessmentKey, let game, let history,
+              verdict(moveNumber, in: game) == nil,
+              let position = history.moves.firstIndex(where: { $0.moveNumber == moveNumber }) else { return }
+        let (events, positions) = wholeGame(game, history: history)
+        // The position before the move: a move adds exactly one event, so it
+        // is one short of where its own entry ends.
+        let index = positions[position] - 1
+        assessingMoveNumber = moveNumber
+        defer { if assessingMoveNumber == moveNumber { assessingMoveNumber = nil } }
+        // Stepping quickly through the moves asks about none of those passed
+        // on the way: selecting another cancels this before it starts.
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
+        guard let assessed = try? await assess(events: events, at: index, configuration: configuration) else { return }
+        gameReview.setMove(assessed, at: moveNumber)
+        save(gameReview, for: game)
+    }
+
+    private func assess(
+        events: [GameEvent], at index: Int, configuration: GameConfiguration
+    ) async throws -> AssessedMove? {
+        guard let assessment = try await ComputerOpponent.shared.assess(
+            events: events, at: index, configuration: configuration,
+            ranks: KataReview.ranks(for: referenceRank)
+        ) else { return nil }
+        return AssessedMove(
+            pointsLost: assessment.pointsLost, better: assessment.best.choice,
+            humanChoice: assessment.humanChoice
+        )
+    }
+
+    private func save(_ review: GameReview, for game: GameState) {
+        GameReviewStore.shared.save(review, for: game.id)
+    }
+
+    /// Every event of the game, and how many of them each entry of the
+    /// history stands at the end of.
+    ///
+    /// The two are not the same count and must not be confused: the history
+    /// opens with a START row, and a handicap game opens with a placement
+    /// event that is nobody's move. `positions[n]` is how much of `events`
+    /// has been played once history entry n is done, so the position after
+    /// move n is `events.prefix(positions[n])` and the one before it is one
+    /// event shorter.
+    private func wholeGame(
+        _ game: GameState, history: GameHistoryResponse
+    ) -> (events: [GameEvent], positions: [Int]) {
+        let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
+        var events = GameFlow.openingEvents(configuration: configuration)
+        var positions: [Int] = []
+        for entry in history.moves {
+            switch (entry.eventType, entry.color, entry.point) {
+            case let ("MOVE", colour?, point?):
+                events.append(.move(color: colour, point: point))
+            case let ("PASS", colour?, _):
+                events.append(.pass(color: colour))
+            default:
+                break // START, and anything that leaves the board alone.
+            }
+            positions.append(events.count)
+        }
+        return (events, positions)
+    }
+
+    /// Measures the game: first the lead after every position, which is one
+    /// question of the main network each and gives the graph its line, then a
+    /// close look at the handful of the person's own moves the line fell
+    /// furthest on.
+    ///
+    /// The two passes are split because they cost so differently. A lead is
+    /// one question; an assessed move is about ten, so assessing every move
+    /// of a long game would take half a minute. The fall in the line picks
+    /// which ones are worth it: measured over 30 games, the fifteen with the
+    /// steepest falls hold 98% of the five that really did lose the most.
+    private func measureGame(_ game: GameState) async {
+        guard let history, measuring == nil, !history.moves.isEmpty else { return }
+        let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
+        let (events, positions) = wholeGame(game, history: history)
+        measuring = 0
+        defer { measuring = nil }
+
+        var review = gameReview
+        review.fingerprint = GameReview.fingerprint(events)
+        var leads: [Float] = []
+        for position in positions {
+            guard !Task.isCancelled else { return }
+            // Kept from Black's side, which is the one side that does not
+            // depend on who is looking; the graph turns it round for the
+            // person whose game it is.
+            guard let fromBlack = try? await ComputerOpponent.shared.lead(
+                after: Array(events.prefix(position)), configuration: configuration
+            ) else { return }
+            leads.append(fromBlack)
+            // Shown as it goes: the line drawing itself is the progress.
+            review.leads = leads
+            gameReview = review
+            measuring = Double(leads.count) / Double(positions.count) * 0.6
+        }
+
+        // The moves of the person's own that the line fell furthest on, read
+        // from their own side: for White a rise in Black's lead is the loss.
+        let sign: Float = game.myColor == .white ? -1 : 1
+        let mine = history.moves.enumerated().filter { isMine($0.element, in: game) }
+            .compactMap { position, entry -> (number: Int, before: Int, lost: Float)? in
+                guard let after = review.lead(after: position), let start = review.lead(after: position - 1)
+                else { return nil }
+                return (entry.moveNumber, positions[position] - 1, sign * (start - after))
+            }
+        let shortlist = mine.sorted { $0.lost > $1.lost }.prefix(15)
+        for move in shortlist {
+            guard !Task.isCancelled else { return }
+            if review.move(move.number) != nil { continue }
+            if let assessed = try? await assess(events: events, at: move.before, configuration: configuration) {
+                review.setMove(assessed, at: move.number)
+                gameReview = review
+            }
+            measuring = (measuring ?? 0) + 0.4 / Double(max(shortlist.count, 1))
+        }
+        save(review, for: game)
+    }
+
+
+    private var betterMoveShown: Point? {
+        guard showsBetterMove, let moveNumber = assessmentKey, let game,
+              case let .mistake(_, better)? = verdict(moveNumber, in: game),
+              case let .move(point) = better else { return nil }
+        return point
+    }
+
+    // Under the move's description: what the computer makes of the move,
+    // when it is one of the person's own. The row keeps its height whatever
+    // it says, so the move list below it does not jump from move to move.
+    @ViewBuilder
+    private func moveVerdictRow(_ game: GameState) -> some View {
+        if canAssessMoves(game) {
+            Group {
+                if let moveNumber = assessmentKey {
+                    if let verdict = verdict(moveNumber, in: game) {
+                        verdictContent(verdict)
+                    } else if assessingMoveNumber == moveNumber {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("Checking this move…")
+                        }
+                    }
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal)
+        }
+    }
+
+    // How the game went, once it has been measured, and the button that
+    // measures it when it has not. Only for a game of the person's own that
+    // this build can look at — a spectator gets the moves list and no more.
+    @ViewBuilder
+    private func gameGraphRow(_ game: GameState) -> some View {
+        if canAssessMoves(game) {
+            VStack(spacing: 8) {
+                if !gameReview.leads.isEmpty {
+                    GameGraphView(
+                        leads: game.myColor == .white ? gameReview.leads.map(-) : gameReview.leads,
+                        mistakes: gameReview.biggestMistakes(size: game.size, reference: referenceRank),
+                        goodMoves: gameReview.goodMoves(size: game.size, reference: referenceRank),
+                        selected: reviewMoveNumber,
+                        onSelect: { goToMove($0) }
+                    )
+                }
+                if let measuring {
+                    ProgressView(value: measuring)
+                        .progressViewStyle(.linear)
+                        .tint(Igo5.yellow)
+                } else if gameReview.leads.isEmpty {
+                    Button("See how the game went") { Task { await measureGame(game) } }
+                        .buttonStyle(.igo5Secondary)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top, 4)
+        }
+    }
+
+    @ViewBuilder
+    private func verdictContent(_ verdict: MoveVerdict) -> some View {
+        switch verdict {
+        case .good:
+            Label("Good move: stronger players choose it", systemImage: "star.fill")
+        case let .mistake(points, better):
+            let lost = Int(points.rounded())
+            if case .pass = better {
+                Label(String(localized: "~%lld points lost: pass was better",
+                             defaultValue: "~\(lost) points lost: pass was better"),
+                      systemImage: "exclamationmark.circle")
+            } else {
+                HStack(spacing: 12) {
+                    Label(String(localized: "~%lld points lost", defaultValue: "~\(lost) points lost"),
+                          systemImage: "exclamationmark.circle")
+                    Button(showsBetterMove ? "Hide" : "Hint") { showsBetterMove.toggle() }
+                        .buttonStyle(.igo5Secondary)
+                    // Only once the hint is up, and only then: it starts the
+                    // new game one move earlier than the selected one, which
+                    // is the position on the board while a hint is shown, so
+                    // the suggested move can be played instead of the one
+                    // that lost the points. Continue playing in the result
+                    // sheet is untouched and still starts from the move
+                    // selected.
+                    if showsBetterMove, let moveNumber = assessmentKey, moveNumber > 0 {
+                        Button("Try it") { Task { await continueGame(from: moveNumber - 1) } }
+                            .buttonStyle(.igo5Secondary)
+                            .disabled(isBusy)
+                    }
+                }
+            }
+        case .ordinary:
+            EmptyView()
+        }
+    }
+
     private var reviewEntry: HistoryEntry? {
         guard let history, let reviewMoveNumber, history.moves.indices.contains(reviewMoveNumber) else {
             return nil
@@ -1952,11 +2235,23 @@ struct GameBoardView: View {
     }
 
     private func displayedBoard(_ game: GameState) -> Board {
-        isReviewing(game) ? (reviewEntry?.board ?? game.board) : game.board
+        guard isReviewing(game) else { return game.board }
+        // A hint stands in place of the move played, so the board steps back
+        // to before that move: both stones at once would be two moves for one
+        // turn, and whichever of them the eye settled on would mislead.
+        // Entry 0 of the history is the position before the first move, so
+        // there is always one to step back to.
+        if betterMoveShown != nil, let history, let n = reviewMoveNumber, n > 0 {
+            return history.moves[n - 1].board
+        }
+        return reviewEntry?.board ?? game.board
     }
 
     private func highlightedPoint(_ game: GameState) -> Point? {
-        isReviewing(game) ? reviewEntry?.point : game.lastMove
+        guard isReviewing(game) else { return game.lastMove }
+        // Nothing to mark while the hint is up: the move it marked is off the
+        // board.
+        return betterMoveShown == nil ? reviewEntry?.point : nil
     }
 
     private func displayedCaptures(_ game: GameState) -> Captures {
@@ -2600,7 +2895,7 @@ struct GameBoardView: View {
     // own. Two people scoring together share theirs through the server, so
     // for them it is made when one of them asks, and is that person's marks.
     private var suggestsByItself: Bool {
-        guard canSuggestMarks, !marksSuggested, let game else { return false }
+        guard suggestsDeadStones, canSuggestMarks, !marksSuggested, let game else { return false }
         return !isSharedScoring(game)
     }
 
@@ -2701,7 +2996,12 @@ struct GameBoardView: View {
     }
 
     private func continueGame() async {
-        guard let reviewMoveNumber, !isBusy else { return }
+        guard let reviewMoveNumber else { return }
+        await continueGame(from: reviewMoveNumber)
+    }
+
+    private func continueGame(from reviewMoveNumber: Int) async {
+        guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
         do {

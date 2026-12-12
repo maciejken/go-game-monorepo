@@ -11,6 +11,9 @@ struct KataOutput {
     var winForMover: Float
     // From the mover's point of view, -1...1.
     var ownership: [Float]
+    // How many points the mover is expected to be ahead by (behind, when
+    // negative), komi included. Only the main network's is meaningful.
+    var leadForMover: Float = 0
 }
 
 protocol KataEvaluating {
@@ -115,6 +118,9 @@ final class KataCoreMLNetwork: KataEvaluating {
         let passLogit = try output("policy_pass")[0]
         let value = try output("value_v3_bias")
         let ownershipAll = try output("value_ownership_conv")
+        // KataGo's "miscvalue": channel 2 is the lead, scaled by its default
+        // multiplier of 20 (checked against KataGo's own numbers).
+        let scoreValues = try output("value_sv3_bias")
 
         func logit(_ p: Int) -> Float { policyAll[(p / n) * s + (p % n)] }
 
@@ -142,7 +148,8 @@ final class KataCoreMLNetwork: KataEvaluating {
             policy: policy,
             pass: exp(passLogit - peak) / total,
             winForMover: e[0] / (e[0] + e[1] + e[2]),
-            ownership: ownership
+            ownership: ownership,
+            leadForMover: scoreValues[2] * 20
         )
     }
 }

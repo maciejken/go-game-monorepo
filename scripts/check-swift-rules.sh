@@ -16,6 +16,7 @@ swiftc -O \
   ios-app/GoGame/Models/QuickGamePreset.swift \
   ios-app/GoGame/Models/GameState.swift \
   ios-app/GoGame/Models/GameHistory.swift \
+  ios-app/GoGame/Models/GameReviewStore.swift \
   ios-app/GoGame/Models/GameSummary.swift \
   ios-app/GoGame/Engine/KataBoard.swift \
   ios-app/GoGame/Engine/KataLadders.swift \
@@ -24,6 +25,7 @@ swiftc -O \
   ios-app/GoGame/Engine/KataCoreMLNetwork.swift \
   ios-app/GoGame/Engine/KataPlayer.swift \
   ios-app/GoGame/Engine/KataLevel.swift \
+  ios-app/GoGame/Engine/KataReview.swift \
   ios-app/GoGame/Engine/ComputerOpponent.swift \
   ios-app/GoGame/Networking/GameTransport.swift \
   ios-app/GoGame/Networking/LocalTransport.swift \

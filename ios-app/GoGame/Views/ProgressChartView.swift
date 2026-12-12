@@ -1,20 +1,10 @@
 import Charts
 import SwiftUI
 
-// The validated series steps from client/src/index.css, where the web
-// client's charts take theirs: a cool and a warm pole with the zero line
-// as the neutral between them. The dark pair is its own step rather than a
-// lightened flip of the light one.
-private let wonColor = Color(uiColor: UIColor { traits in
-    traits.userInterfaceStyle == .dark
-        ? UIColor(red: 0.224, green: 0.529, blue: 0.898, alpha: 1) // #3987e5
-        : UIColor(red: 0.165, green: 0.471, blue: 0.839, alpha: 1) // #2a78d6
-})
-private let lostColor = Color(uiColor: UIColor { traits in
-    traits.userInterfaceStyle == .dark
-        ? UIColor(red: 0.851, green: 0.349, blue: 0.149, alpha: 1) // #d95926
-        : UIColor(red: 0.922, green: 0.408, blue: 0.204, alpha: 1) // #eb6834
-})
+// The validated series steps, now shared with the game's own graph so the
+// two charts cannot drift apart (Igo5.seriesAhead / seriesBehind).
+private let wonColor = Igo5.seriesAhead
+private let lostColor = Igo5.seriesBehind
 
 // How the games that ended in a count have gone: one bar each, the margin
 // in points from this player's own side, above or below a line at zero.

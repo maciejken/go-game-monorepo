@@ -67,6 +67,8 @@ struct ReferenceNet: Decodable {
     // KataGo's ownership of every point, from White's side (+1 is White's),
     // for the main network. Absent from a fixture made before it was added.
     let whiteOwnership: [Double]?
+    // The main network's score lead, from White's side.
+    let whiteLead: Double?
 }
 
 struct ReferencePosition: Decodable {
@@ -321,6 +323,120 @@ do {
     }
     check(seen == ["2,2", "3,3", "4,4"], "a refused favourite is replaced: played \(seen)")
 }
+
+// The review of a move, with stand-in networks: a main network that thinks
+// every stone is worth its column (a stone further right is worth more), so
+// the best move is known, and a human network whose taste depends on the rank
+// it is told.
+struct ColumnNetwork: KataEvaluating {
+    var weights: [Float]
+    func evaluate(_ input: KataInput, board: KataBoard, next: KataColour) throws -> KataOutput {
+        let n = board.size
+        var lead: Float = 0
+        for p in 0..<(n * n) where board.cells[p] != kEmpty {
+            lead += Float(p % n) * (board.cells[p] == next ? 1 : -1)
+        }
+        var policy = weights
+        for p in policy.indices where !board.isLegal(next, p) { policy[p] = 0 }
+        let total = policy.reduce(0, +)
+        return KataOutput(policy: policy.map { $0 / total }, pass: 0, winForMover: 0.5,
+                          ownership: [Float](repeating: 0, count: n * n), leadForMover: lead)
+    }
+}
+struct RankTasteNetwork: KataEvaluating {
+    // The rank is how many of the metadata's rank places are set.
+    func evaluate(_ input: KataInput, board: KataBoard, next: KataColour) throws -> KataOutput {
+        let rank = Float(input.meta[6..<40].filter { $0 == 1 }.count)
+        var policy = [Float](repeating: 0, count: board.cells.count)
+        policy[0] = 1 / rank
+        policy[1] = 1 - 1 / rank
+        return KataOutput(policy: policy, pass: 0, winForMover: 0.5, ownership: [Float](repeating: 0, count: policy.count))
+    }
+}
+do {
+    let size = 9
+    let config = GameConfiguration(size: size, handicap: 0, komi: 6.5)
+    // The favourites, in order: (2,0), (5,1), (3,2), then everything else alike.
+    var weights = [Float](repeating: 0.001, count: size * size)
+    weights[0 * size + 2] = 0.5; weights[1 * size + 5] = 0.3; weights[2 * size + 3] = 0.1
+    let main = ColumnNetwork(weights: weights)
+    let opening: [GameEvent] = [.move(color: .black, point: Point(x: 4, y: 4)), .move(color: .white, point: Point(x: 4, y: 6))]
+    func assess(_ point: Point, human: KataEvaluating? = nil) -> MoveAssessment? {
+        try! KataReview.assess(events: opening + [.move(color: .black, point: point)], at: 2, configuration: config,
+                               main: main, human: human, candidates: 3, ranks: [29, 14, 3])
+    }
+    let weak = assess(Point(x: 0, y: 8))!
+    check(weak.options.count == 4 && weak.best.choice == .move(Point(x: 5, y: 1)), "review: the best of the favourites is the furthest right: \(weak.options)")
+    check(approx(Double(weak.pointsLost), 5), "review: a stone on column 0 loses 5 against one on column 5 (\(weak.pointsLost))")
+    check(approx(Double(weak.leadBefore), 0), "review: the lead before the move")
+    check(zip(weak.options, weak.options.dropFirst()).allSatisfy { $0.lead >= $1.lead }, "review: the options are best first")
+    let strong = assess(Point(x: 8, y: 8))!
+    check(strong.pointsLost == 0 && strong.best.choice == strong.played, "review: a move better than every favourite loses nothing")
+    let favourite = assess(Point(x: 5, y: 1))!
+    check(favourite.options.count == 3 && favourite.pointsLost == 0, "review: a favourite is not counted twice")
+    check(approx(Double(favourite.mainChoice), 0.3 / (0.9 + 0.001 * 76), 1e-4), "review: the main network's probability for the move (\(favourite.mainChoice))")
+    let tasted = assess(Point(x: 0, y: 0), human: RankTasteNetwork())!
+    check(Set(tasted.humanChoice.keys) == [29, 14, 3], "review: asked about the ranks given")
+    check(approx(Double(tasted.humanChoice[29]!), 1 / 29.0, 1e-5) && approx(Double(tasted.humanChoice[3]!), 1 / 3.0, 1e-5),
+          "review: each rank's own answer (\(tasted.humanChoice))")
+    check(try! KataReview.assess(events: opening + [.pass(color: .black)], at: 2, configuration: config, main: main, human: nil) == nil,
+          "review: a pass is not assessed")
+    check(try! KataReview.assess(events: opening, at: 5, configuration: config, main: main, human: nil) == nil, "review: past the end")
+
+    // The verdict, from an assessment made by hand: the played move is worth
+    // nothing and the best option `lost`, so that is what the move gave away.
+    let played = Point(x: 0, y: 0)
+    func assessment(lost: Float, choices: [Int: Float]) -> MoveAssessment {
+        MoveAssessment(
+            leadBefore: 0,
+            options: [MoveAssessment.Option(choice: .move(Point(x: 1, y: 1)), lead: lost),
+                      MoveAssessment.Option(choice: .move(played), lead: 0)],
+            played: .move(played), mainChoice: 0, humanChoice: choices
+        )
+    }
+    let found: [Int: Float] = [14: 0.03, 3: 0.30]
+    func verdict(_ lost: Float, _ choices: [Int: Float] = found, size: Int = 19, reference: Int = 14) -> MoveVerdict {
+        KataReview.verdict(assessment(lost: lost, choices: choices), size: size, reference: reference)
+    }
+    check(KataReview.ranks(for: 14) == [14, 3], "verdict: 5k is asked about itself and 7d")
+    check(KataReview.ranks(for: 29) == [29, 3], "verdict: 20k is asked about itself and 7d")
+    check(KataReview.ranks(for: 3) == [3, 1], "verdict: 7d is measured against 9d, the only stronger level")
+    check(verdict(3) == .mistake(pointsLost: 3, better: .move(Point(x: 1, y: 1))),
+          "verdict: three points on 19x19 is a mistake, and the better move comes with it")
+    check(verdict(2.9) != .mistake(pointsLost: 2.9, better: .move(Point(x: 1, y: 1))),
+          "verdict: just under the threshold is not a mistake")
+    check(verdict(2, size: 9) == .mistake(pointsLost: 2, better: .move(Point(x: 1, y: 1))),
+          "verdict: two points is a mistake on 9x9, where there is less to give away")
+    check(verdict(2.9, size: 9) == .mistake(pointsLost: 2.9, better: .move(Point(x: 1, y: 1))),
+          "verdict: a mistake wins over a good move however the move was found")
+    check(verdict(0.2) == .good, "verdict: giving up almost nothing, and 7d plays it ten times as often")
+    check(verdict(0.6) == .ordinary, "verdict: half a point given away is already not praised")
+    check(verdict(0.2, [14: 0.25, 3: 0.60]) == .ordinary, "verdict: not praised when the player's own level finds it anyway")
+    check(verdict(0.2, [14: 0.01, 3: 0.04]) == .ordinary, "verdict: not praised when 7d hardly plays it either")
+    check(verdict(0.2, [14: 0.10, 3: 0.15]) == .ordinary, "verdict: not praised unless the stronger player is twice as likely")
+    check(verdict(0.2, [14: 0, 3: 0]) == .ordinary, "verdict: a move nobody plays at any level is not praised")
+    check(verdict(0.2, [3: 0.30]) == .ordinary, "verdict: nothing to praise without the player's own level")
+    check(verdict(0.2, [29: 0.03, 3: 0.30], reference: 29) == .good, "verdict: the same for a 20k player")
+
+    // The curve: one lead per position, always from Black's side. The stand-in
+    // network scores a stone by its column from the mover's side, so Black on
+    // column 5 against White on column 4 is worth 1 to Black whoever is next.
+    func lead(_ events: [GameEvent]) -> Float {
+        try! KataReview.lead(after: events, configuration: config, main: main)
+    }
+    check(approx(Double(lead([])), 0), "curve: an empty board is level")
+    check(approx(Double(lead([.move(color: .black, point: Point(x: 5, y: 0))])), 5),
+          "curve: Black on column 5 is 5 to Black (\(lead([.move(color: .black, point: Point(x: 5, y: 0))])))")
+    check(approx(Double(lead([.move(color: .white, point: Point(x: 5, y: 0))])), -5),
+          "curve: the same stone played by White is 5 the other way")
+    let pair: [GameEvent] = [.move(color: .black, point: Point(x: 5, y: 0)), .move(color: .white, point: Point(x: 4, y: 2))]
+    check(approx(Double(lead(pair)), 1), "curve: read from Black's side whoever moves next (\(lead(pair)))")
+    // The same number the assessment reports, so the curve and the verdicts
+    // cannot tell different stories about one position.
+    let atMove = assess(Point(x: 0, y: 8))!
+    check(approx(Double(lead(opening)), Double(atMove.leadBefore)),
+          "curve: agrees with the assessment's lead before the move, Black to play (\(lead(opening)) vs \(atMove.leadBefore))")
+}
 print("group 2: player decisions")
 
 // MARK: - 3 and 4. The real networks
@@ -395,6 +511,7 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
     var passAgree = 0, passPlays = 0, mainPassError = 0.0
     var ownershipPositions = 0, ownershipPoints = 0, ownershipConfident = 0, ownershipSignFlips = 0
     var ownershipError = 0.0, ownershipWorst = 0.0
+    var leadPositions = 0, leadError = 0.0, leadWorst = 0.0
     func compare(_ output: KataOutput, _ net: ReferenceNet) -> (topSame: Bool, kl: Double) {
         // Passing is one of the options, and where a game is ending nearly all of the probability.
         var kl = net.pass > 1e-9 ? net.pass * log(net.pass / max(Double(output.pass), 1e-9)) : 0.0
@@ -429,6 +546,12 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
         humanPassError = max(humanPassError, abs(Double(h.pass) - position.human.pass))
         let whiteWin = encoding.next == .white ? Double(m.winForMover) : 1 - Double(m.winForMover)
         winError += abs(whiteWin - position.main.whiteWin)
+        if let reference = position.main.whiteLead {
+            let white = Double(encoding.next == .white ? m.leadForMover : -m.leadForMover)
+            leadPositions += 1
+            leadError += abs(white - reference)
+            leadWorst = max(leadWorst, abs(white - reference))
+        }
         if let reference = position.main.whiteOwnership, reference.count == m.ownership.count {
             ownershipPositions += 1
             for (i, theirs) in reference.enumerated() {
@@ -453,6 +576,12 @@ if modelsDirectory.isEmpty || !FileManager.default.fileExists(atPath: humanURL.p
         print(String(format: "group 3: main ownership over %d positions: mean difference %.4f, largest %.3f, side disagrees at %d of %d points KataGo is sure of",
                      ownershipPositions, ownershipError / Double(ownershipPoints), ownershipWorst, ownershipSignFlips, ownershipConfident))
     }
+    if leadPositions > 0 {
+        print(String(format: "group 3: main score lead over %d positions: mean difference %.3f points, largest %.3f",
+                     leadPositions, leadError / Double(leadPositions), leadWorst))
+    }
+    check(leadPositions == 0 || leadError / Double(leadPositions) < 0.05, "the main network's score lead is off by \(leadError / Double(max(leadPositions, 1))) points on average")
+    check(leadWorst < 0.25, "the main network's score lead is off by \(leadWorst) points in one position")
     check(ownershipPoints == 0 || ownershipError / Double(ownershipPoints) < 0.005,
           "the main network's ownership is off by \(ownershipError / Double(max(ownershipPoints, 1))) on average")
     check(ownershipWorst < 0.05, "the main network's ownership is off by \(ownershipWorst) at one point")

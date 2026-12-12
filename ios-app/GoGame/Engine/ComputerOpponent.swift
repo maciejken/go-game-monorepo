@@ -95,6 +95,24 @@ actor ComputerOpponent: ComputerPlaying {
         return DeadStones.suggestion(from: DeadStones.chains(cells: cells, size: size, ownershipWhite: ownership))
     }
 
+    /// What the networks say about the move `events[index]`, for the review
+    /// of a game (see KataReview). nil when that event is not a move.
+    func assess(
+        events: [GameEvent], at index: Int, configuration: GameConfiguration, ranks: [Int]
+    ) throws -> MoveAssessment? {
+        let networks = try loaded()
+        return try KataReview.assess(
+            events: events, at: index, configuration: configuration,
+            main: networks.main, human: networks.human, ranks: ranks
+        )
+    }
+
+    /// The score lead once `events` have been played, from Black's side, for
+    /// the graph of a game (see KataReview.lead).
+    func lead(after events: [GameEvent], configuration: GameConfiguration) throws -> Float {
+        try KataReview.lead(after: events, configuration: configuration, main: try loaded().main)
+    }
+
     func choose(
         events: [GameEvent],
         configuration: GameConfiguration,
