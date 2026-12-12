@@ -212,11 +212,6 @@ struct GameListView: View {
             // point is exactly when a link received earlier needs picking
             // up. .onChange below covers a link arriving after that.
             .task { consumeDeepLink() }
-            // Games the app has just sent up leave this list as device
-            // games and arrive in it as the server's.
-            .onReceive(NotificationCenter.default.publisher(for: .gamesPublished)) { _ in
-                Task { await loadGames() }
-            }
             .onChange(of: deepLinkRouter.targetGameId) { _, _ in consumeDeepLink() }
             // Both home-screen quick actions land here, because both of
             // them end on this tab anyway — one opens the form, the other
@@ -390,10 +385,6 @@ struct GameListView: View {
     private func merged(serverGames: [GameSummary]) -> [GameSummary] {
         guard isHome else { return serverGames }
         let local = OfflineGameStore.shared.all()
-        // A game kept on the server by sync is there under the id it has
-        // here, so it is in the list twice. The phone's copy is the one to
-        // show: it is the one that is played, the computer included.
-        let kept = Set(local.filter { $0.syncedAt != nil }.map(\.serverId))
         let offline = local
             // A published game is in the list twice otherwise. The device's
             // copy is what's left when the server can't be reached, so it
@@ -401,7 +392,7 @@ struct GameListView: View {
             .filter { session.isOffline || session.currentUser == nil || $0.publishedGameId == nil }
             .filter { deviceSearch.isEmpty || $0.matches(deviceSearch) }
             .map(\.summary)
-        return (offline + serverGames.filter { !kept.contains($0.id) }).sorted { $0.updatedAt > $1.updatedAt }
+        return (offline + serverGames).sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private func loadMore() async {

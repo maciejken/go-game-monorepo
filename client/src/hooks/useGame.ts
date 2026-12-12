@@ -11,7 +11,6 @@ import {
   reopenScoring as reopenScoringRequest,
   resignGame,
   setScoringMarks as setScoringMarksRequest,
-  undoMove,
   type Captures,
   type EndReason,
   type LastEvent,
@@ -59,7 +58,6 @@ export function useGame(gameId: string) {
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
   const [lastMove, setLastMove] = useState<Point | null>(null);
   const [lastEvent, setLastEvent] = useState<LastEvent | null>(null);
-  const [canUndo, setCanUndo] = useState(false);
   const [shortResult, setShortResult] = useState<string | null>(null);
   const [resultBreakdown, setResultBreakdown] = useState<{ black: number; white: number } | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -105,7 +103,6 @@ export function useGame(gameId: string) {
         setTurnStartedAt(game.turnStartedAt);
         setLastMove(game.lastMove);
         setLastEvent(game.lastEvent);
-        setCanUndo(game.canUndo);
         setShortResult(game.shortResult);
         setResultBreakdown(game.resultBreakdown);
       })
@@ -122,7 +119,7 @@ export function useGame(gameId: string) {
     refresh();
   }, [refresh]);
 
-  // Live updates: the opponent's move/pass/undo request lands here without
+  // Live updates: the opponent's move or pass lands here without
   // needing a manual reload.
   useLiveSocket(`/ws/games/${gameId}`, refresh);
 
@@ -181,24 +178,6 @@ export function useGame(gameId: string) {
         setResult(res.result);
         setEndReason('ended');
         return refresh();
-      })
-      .catch((err: Error) => setError(err.message));
-  }, [gameId, refresh]);
-
-  const undo = useCallback(() => {
-    setError(null);
-    undoMove(gameId)
-      .then((res) => {
-        setPendingUndoBy(res.pendingUndoBy);
-        if (res.action === 'confirmed') {
-          setBoard(res.board);
-          setCurrentColor(res.currentColor);
-          setStatus(res.status);
-          setResult(res.result);
-          setCaptures(res.captures);
-          // Undo resets turnStartedAt server-side — pick that up.
-          return refresh();
-        }
       })
       .catch((err: Error) => setError(err.message));
   }, [gameId, refresh]);
@@ -315,7 +294,6 @@ export function useGame(gameId: string) {
     turnStartedAt,
     lastMove,
     lastEvent,
-    canUndo,
     shortResult,
     resultBreakdown,
     notFound,
@@ -324,7 +302,6 @@ export function useGame(gameId: string) {
     pass,
     resign,
     endGame,
-    undo,
     finalizeScoring,
     reopenScoring,
     clearError,

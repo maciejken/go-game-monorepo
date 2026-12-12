@@ -103,10 +103,6 @@ struct OfflineGameRecord: Codable {
     // Short labels the person put on the game, sent up with it when it is
     // published. Absent in games saved before tags were kept here.
     var tags: [String]?
-    // The device time of the last copy of this game the server is known to
-    // hold (sync). The game has changed since if `updatedAt` is later. Set
-    // only by `markSynced`, which does not count as a change.
-    var syncedAt: Int?
     // Only set once scoring has been finalised: a resignation's result is
     // derivable from the log, a counted one is not.
     var scoredResult: String?
@@ -136,39 +132,11 @@ struct OfflineGameRecord: Codable {
         id.hasPrefix(offlineGameIdPrefix) ? String(id.dropFirst(offlineGameIdPrefix.count)) : id
     }
 
-    /// Whether the app sends this game up to be kept as it goes. A game of one
-    /// person's own (a nearby one has somebody else on the other side), with
-    /// at least one move or pass in it (nothing to carry on with before),
-    /// not published by hand already (that copy is a different game on the
-    /// server), played since the setting began to apply, and changed since the
-    /// server last had it.
-    func isDueForSync(since: Int) -> Bool {
-        guard publishedGameId == nil, hostColor == nil, updatedAt >= since else { return false }
-        guard syncedAt.map({ $0 < updatedAt }) ?? true else { return false }
-        return gameEvents.contains { event in
-            if case .handicap = event { return false }
-            return true
-        }
-    }
 
     var isFinished: Bool {
         scoredResult != nil || GameFlow.replay(gameEvents, configuration: configuration).status == .finished
     }
 
-    /// Whether the app sends this game up by itself. A game of one person's
-    /// own (a nearby one has somebody else on the other side, and publishing
-    /// would put both seats on this phone's owner), played out, not sent
-    /// already, finished after the setting began to apply (older games are
-    /// left for the Publish menu item rather than all going up at once), and
-    /// at rest for `grace` milliseconds, so that scoring reopened a moment
-    /// after finishing doesn't leave a result on the server that no longer
-    /// stands. A game against the computer waits for a server that knows
-    /// the opponent.
-    func isDueForAutoPublish(since: Int, now: Int, grace: Int, serverTakesComputer: Bool) -> Bool {
-        guard publishedGameId == nil, hostColor == nil, isFinished else { return false }
-        guard updatedAt >= since, now - updatedAt >= grace else { return false }
-        return computer == nil || serverTakesComputer
-    }
 
     /// Whether the list's search finds this game: the query is somewhere in
     /// its title or in a tag, ignoring case. Not the players: there are two,
@@ -392,27 +360,6 @@ final class OfflineGameStore {
         try save(record, touching: false)
     }
 
-    /// Notes that the server has the copy of this game from `updatedAt`, without
-    /// that counting as a change to the game.
-    func markSynced(_ id: String, at updatedAt: Int) throws {
-        var record = try load(id)
-        record.syncedAt = updatedAt
-        try save(record, touching: false)
-    }
-
-    // A game that was kept on the server and is deleted here has to be
-    // deleted there too, which cannot always be done at the moment: the ids
-    // wait here until it can.
-    private static let pendingDeletesKey = "go-pending-server-deletes"
-
-    static func pendingServerDeletes() -> [String] {
-        UserDefaults.standard.stringArray(forKey: pendingDeletesKey) ?? []
-    }
-
-    static func clearServerDelete(_ serverId: String) {
-        UserDefaults.standard.set(pendingServerDeletes().filter { $0 != serverId }, forKey: pendingDeletesKey)
-    }
-
     // The server's rule for a title (sanitizeTitle): trimmed, a hundred
     // characters at most, and empty means none.
     func setTitle(_ id: String, to title: String) throws {
@@ -477,15 +424,7 @@ final class OfflineGameStore {
             .map { TagSuggestion(tag: $0.tag, isPublic: false, count: $0.count) }
     }
 
-    /// `queueingServerDelete` is false when the game is deleted here because
-    /// it was deleted on the server, which has nothing left to be told.
-    func delete(_ id: String, queueingServerDelete: Bool = true) throws {
-        if queueingServerDelete, let record = try? load(id), record.syncedAt != nil {
-            let waiting = Self.pendingServerDeletes()
-            if !waiting.contains(record.serverId) {
-                UserDefaults.standard.set(waiting + [record.serverId], forKey: Self.pendingDeletesKey)
-            }
-        }
+    func delete(_ id: String) throws {
         try? FileManager.default.removeItem(at: url(for: id))
         NotificationCenter.default.post(name: .offlineGameSaved, object: nil)
     }
@@ -530,10 +469,6 @@ struct PublishedGameBody: Encodable {
     let sekiPoints: [Point]
     let tags: [String]
     let opponent: Opponent?
-    // Only in what a sync sends: whether scoring was finalised, and when this
-    // copy was last changed, which is what decides between two copies.
-    var scored: Bool? = nil
-    var updatedAt: Int? = nil
 }
 
 extension OfflineGameRecord {
@@ -551,113 +486,6 @@ extension OfflineGameRecord {
             tags: tags,
             opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) }
         )
-    }
-}
-
-// A game as the server keeps it for sync — what GET /api/games/:id/sync-log
-// answers, in the same shape a device sends one.
-struct SyncedLog: Decodable {
-    struct Event: Decodable {
-        let type: String
-        let color: StoneColor?
-        let x: Int?
-        let y: Int?
-    }
-
-    struct Opponent: Decodable {
-        let engine: String
-        let rank: String
-        let colour: StoneColor
-    }
-
-    let size: Int
-    let handicap: Int
-    let komi: Double
-    let title: String?
-    let opponent: Opponent?
-    let events: [Event]
-    let deadPoints: [Point]
-    let sekiPoints: [Point]
-    let scored: Bool
-    let tags: [String]
-    let updatedAt: Int?
-}
-
-extension OfflineGameStore {
-    /// Takes a game the server keeps into this phone, to be played here: the
-    /// computer's turn is answered by the phone that has the game open. The
-    /// newest copy wins, so a copy here that is at least as new stays as it
-    /// is, and one that is older is replaced (the id and the date it was
-    /// started stay). Nothing here counts as a change: it is what the server
-    /// has, so it is not sent back.
-    @discardableResult
-    func adopt(_ log: SyncedLog, serverId: String, myName: String?) throws -> OfflineGameRecord {
-        let id = offlineGameIdPrefix + serverId
-        let existing = try? load(id)
-        let serverAt = log.updatedAt ?? 0
-        if let existing, existing.updatedAt >= serverAt {
-            return existing
-        }
-
-        let configuration = GameConfiguration(size: log.size, handicap: log.handicap, komi: log.komi)
-        var events = GameFlow.openingEvents(configuration: configuration)
-        for event in log.events {
-            switch (event.type, event.color) {
-            case let ("move", colour?):
-                if let x = event.x, let y = event.y { events.append(.move(color: colour, point: Point(x: x, y: y))) }
-            case let ("pass", colour?):
-                events.append(.pass(color: colour))
-            case let ("resign", colour?):
-                events.append(.resign(color: colour))
-            default:
-                break
-            }
-        }
-
-        let computer = log.opponent.map { ComputerSeat(rank: $0.rank, colour: $0.colour) }
-        let computerName = computer.map { KataGo.label($0.rank) }
-        var record = OfflineGameRecord(
-            id: id,
-            title: log.title,
-            size: log.size,
-            handicap: log.handicap,
-            komi: configuration.komi,
-            createdAt: existing?.createdAt ?? serverAt,
-            updatedAt: serverAt,
-            events: events.map(StoredGameEvent.init),
-            deadPoints: log.deadPoints,
-            sekiPoints: log.sekiPoints,
-            blackName: computer.map { $0.colour == .black ? computerName : myName } ?? myName,
-            whiteName: computer.map { $0.colour == .white ? computerName : myName } ?? myName,
-            hostColor: nil,
-            computer: computer,
-            tags: log.tags.isEmpty ? nil : log.tags,
-            syncedAt: serverAt,
-            scoredResult: nil,
-            scoredBlack: nil,
-            scoredWhite: nil
-        )
-        if log.scored {
-            let flow = GameFlow.replay(record.gameEvents, configuration: configuration)
-            let (effective, adjusted) = applyDeadStones(flow.board, flow.captures, log.deadPoints)
-            let score = scoreBoard(effective, adjusted, komi: configuration.komi, declaredSekiPoints: log.sekiPoints)
-            record.scoredResult = GameFlow.shortResult(forScore: score)
-            record.scoredBlack = score.black
-            record.scoredWhite = score.white
-        }
-        try save(record, touching: false)
-        return record
-    }
-}
-
-extension OfflineGameRecord {
-    /// What PUT /api/games/:id/sync is sent: the same log a publish sends, and
-    /// how far it got.
-    func syncBody() -> PublishedGameBody {
-        var body = publishedBody(tags: tagList)
-        body.scored = scoredResult != nil
-        body.updatedAt = updatedAt
-        return body
     }
 }
 

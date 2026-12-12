@@ -27,15 +27,6 @@ export const certPath = process.env.CERT_PATH;
 // Off where this process is the edge server, as it is on the Pi.
 export const trustProxy = process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1';
 
-// Taking a move back, on or off for this server. On unless asked otherwise —
-// it has always been there — so the way to switch it off is UNDO_ENABLED=false.
-// Off, the undo endpoint refuses, the web client stops offering the button
-// (and Resume from scoring, which is the same endpoint), and any request
-// that was waiting for an answer is dropped when the server starts, so a
-// request left over from before cannot hold a game up. It is a switch for
-// when undo needs to be out of the way — the iOS app has no way to answer a
-// request, and while one is waiting nobody can move.
-export const undoEnabled = process.env.UNDO_ENABLED !== 'false';
 
 export const apnsKeyPath = process.env.APNS_KEY_PATH;
 export const apnsKeyId = process.env.APNS_KEY_ID;

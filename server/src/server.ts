@@ -33,7 +33,7 @@ import {
 
 import {
   dbPath, port, httpsPort, keyPath, certPath, trustProxy, aasaApp, registerLimit, adminUsername,
-  supportEmail, loginLimit, undoEnabled,
+  supportEmail, loginLimit,
 } from './config.js';
 import {
   clearSessionCookie,
@@ -60,14 +60,9 @@ import { isApnsConfigured, sendPushNotification, type PushData } from './apns.js
 seedDefaultUser();
 seedAiUsers();
 
-// With undo switched off, a request that was waiting when the server last ran
 // would still stop every move, pass and resignation in its game — and there
 // would be no way left to answer it. They are dropped at startup, so turning
 // the flag off is enough on its own.
-if (!undoEnabled) {
-  db.prepare('UPDATE games SET pending_undo_by = NULL WHERE pending_undo_by IS NOT NULL').run();
-}
-
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
@@ -243,7 +238,6 @@ interface GameRow {
   updated_at: number;
   black_user_id: string | null;
   white_user_id: string | null;
-  pending_undo_by: string | null;
   end_reason: string | null;
   pending_reopen_by: string | null;
   scoring_marks: string | null;
@@ -261,8 +255,6 @@ interface GameRow {
   komi: number | null;
   invited_user_id: string | null;
   invite_status: string | null;
-  origin: string | null;
-  device_updated_at: number | null;
 }
 
 // Every error the clients put in front of a user goes out through here.
@@ -284,25 +276,13 @@ function fail(res: Response, status: number, errorKey: string, params: (string |
 function getGameRow(id: string): GameRow | undefined {
   return db.prepare(`
     SELECT id, size, status, result, handicap, title, created_at, updated_at,
-           black_user_id, white_user_id, pending_undo_by, end_reason, pending_reopen_by,
+           black_user_id, white_user_id, end_reason, pending_reopen_by,
            scoring_marks, scoring_confirmed_by,
            time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
            black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-           katago_rank, komi, invited_user_id, invite_status, origin, device_updated_at
+           katago_rank, komi, invited_user_id, invite_status
     FROM games WHERE id = ?
   `).get(id) as GameRow | undefined;
-}
-
-// A game kept here by sync is played on a device: this server only stores it.
-// Anything that would change it from here — a move, a pass, scoring, taking
-// one back, a new title — would be overwritten by the device's next push, so
-// it is refused, and the person is told where to carry on.
-function refuseDeviceGame(game: GameRow, res: Response): boolean {
-  if (game.origin !== 'device') {
-    return false;
-  }
-  fail(res, 400, 'This game is played in the iOS app. Open it there to carry on.');
-  return true;
 }
 
 // True only for the invited side, and only until they respond — used to
@@ -1044,16 +1024,6 @@ function getLastEvent(gameId: string): LastEvent | null {
   };
 }
 
-// Whether there's a player action to undo at all — false at the very start
-// of a game, where the only event so far (if any) is the handicap setup.
-function hasUndoableEvent(gameId: string): boolean {
-  const lastEvent = db.prepare(`
-    SELECT event_type FROM events WHERE game_id = ? ORDER BY move_number DESC LIMIT 1
-  `).get(gameId) as { event_type: string } | undefined;
-
-  return lastEvent !== undefined && lastEvent.event_type !== 'HANDICAP';
-}
-
 interface MoveHistoryEntry {
   moveNumber: number;
   board: Board;
@@ -1462,11 +1432,6 @@ async function maybeTriggerAiMove(gameId: string): Promise<void> {
   if (game.status !== 'in_progress') {
     return;
   }
-  // The computer's turn in a game played on a device is the device's to take.
-  if (game.origin === 'device') {
-    return;
-  }
-
   const moveNumber = getNextMoveNumber(game.id);
   const currentColor = getCurrentColor(turnMoveNumber(moveNumber, game.handicap));
   const colorUserId = currentColor === 'black' ? game.black_user_id : game.white_user_id;
@@ -1740,7 +1705,6 @@ app.get('/api/auth/me', async (req, res) => {
       // before that assumes a server that does not say plays it.
       gnugo: false,
       katago: await isKatagoAvailable(),
-      undo: undoEnabled,
       // Whether a game published from a device can name the computer as its
       // opponent. A server that predates it would store both seats as the
       // publisher, so the app asks first.
@@ -1749,8 +1713,6 @@ app.get('/api/auth/me', async (req, res) => {
       // on the device). A server that predates it would store that as another
       // mode, so the app asks first.
       computerPreset: true,
-      // Whether games played on a device can be kept here as they go (sync).
-      sync: true,
     },
   });
 });
@@ -2749,7 +2711,6 @@ app.get('/api/games', (req, res) => {
     whiteUserId: row.white_user_id,
     myColor: getMyColor(row, currentUser?.id ?? null),
     isAiOpponent: isAiOpponentGame(row),
-    playedOnDevice: row.origin === 'device',
     katagoRank: row.katago_rank,
     timeControl: row.time_control,
     starred: isStarred(row.id, currentUser?.id ?? null),
@@ -2958,9 +2919,6 @@ app.post('/api/games/:id/continue', async (req, res) => {
   const source = getGameRow(req.params.id);
   if (!source) {
     fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(source, res)) {
     return;
   }
 
@@ -3388,259 +3346,6 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
 // past this server's clock); an older copy is refused, and answered with the
 // newer one to adopt. A copy that does not replay is refused and the stored
 // one left alone.
-const syncRateLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  limit: 600,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many games synced — try again later.' },
-});
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const SYNC_CLOCK_SLACK_MS = 5 * 60 * 1000;
-
-// What a device needs to rebuild a game: the shape its own log has.
-function deviceLogOf(game: GameRow, userId: string) {
-  const rows = db
-    .prepare('SELECT event_type, payload FROM events WHERE game_id = ? ORDER BY move_number ASC')
-    .all(game.id) as { event_type: string; payload: string }[];
-  const events: Record<string, unknown>[] = [];
-  for (const row of rows) {
-    const payload = JSON.parse(row.payload) as { color?: Color; x?: number; y?: number };
-    if (row.event_type === 'MOVE') {
-      events.push({ type: 'move', color: payload.color, x: payload.x, y: payload.y });
-    } else if (row.event_type === 'PASS') {
-      events.push({ type: 'pass', color: payload.color });
-    } else if (row.event_type === 'RESIGN') {
-      events.push({ type: 'resign', color: payload.color });
-    }
-  }
-  const blackIsComputer = isAiUser(game.black_user_id);
-  const whiteIsComputer = isAiUser(game.white_user_id);
-  const marks = readScoringMarks(game);
-  return {
-    size: game.size,
-    handicap: game.handicap,
-    komi: resolveKomi(game),
-    title: game.title,
-    opponent:
-      (blackIsComputer || whiteIsComputer) && game.katago_rank
-        ? { engine: 'katago', rank: game.katago_rank, colour: blackIsComputer ? 'black' : 'white' }
-        : null,
-    events,
-    deadPoints: marks.dead,
-    sekiPoints: marks.seki,
-    scored: game.status === 'finished' && game.end_reason === 'scoring',
-    tags: getGameTags(game.id, userId),
-    updatedAt: game.device_updated_at,
-  };
-}
-
-app.put('/api/games/:id/sync', syncRateLimiter, (req, res) => {
-  const user = requireAuth(req, res);
-  if (!user) {
-    return;
-  }
-  const id = String(req.params.id);
-  if (!UUID_PATTERN.test(id)) {
-    fail(res, 404, 'Game not found');
-    return;
-  }
-  if (db.prepare('SELECT 1 FROM deleted_games WHERE id = ? AND user_id = ?').get(id, user.id)) {
-    fail(res, 410, 'That game was deleted');
-    return;
-  }
-  const existing = getGameRow(id);
-  if (existing && (existing.origin !== 'device' || !isParticipant(existing, user.id))) {
-    fail(res, 409, 'That game id is already used');
-    return;
-  }
-
-  const requestedSize = Number(req.body?.size);
-  if (!ALLOWED_BOARD_SIZES.includes(requestedSize)) {
-    fail(res, 400, 'Unsupported board size');
-    return;
-  }
-  const size = requestedSize;
-  const maxHandicap = size === 19 ? 9 : 5;
-  const handicap = Math.min(Math.max(0, Number(req.body?.handicap) || 0), maxHandicap);
-  const requestedKomi = Number(req.body?.komi);
-  const allowedKomi = handicap > 0 ? ALLOWED_KOMI_HANDICAP : ALLOWED_KOMI_EVEN;
-  const komi = allowedKomi.includes(requestedKomi) ? requestedKomi : handicap > 0 ? 0.5 : 6.5;
-  const title = sanitizeTitle(req.body?.title);
-
-  const seats = seatsFor(req.body?.opponent, user.id);
-  if ('error' in seats) {
-    fail(res, 400, seats.error);
-    return;
-  }
-
-  const rawEvents: unknown = req.body?.events;
-  if (!Array.isArray(rawEvents)) {
-    fail(res, 400, 'A published game needs its moves');
-    return;
-  }
-  if (rawEvents.length > MAX_IMPORTED_EVENTS) {
-    fail(res, 400, 'That game has too many moves to publish');
-    return;
-  }
-  const now = Date.now();
-  const reportedAt = Number(req.body?.updatedAt);
-  if (!Number.isFinite(reportedAt) || reportedAt <= 0) {
-    fail(res, 400, 'A published game needs its moves');
-    return;
-  }
-  const deviceUpdatedAt = Math.min(Math.floor(reportedAt), now + SYNC_CLOCK_SLACK_MS);
-
-  // The newest wins, so an older copy is not written — and is shown the
-  // newer one, so the device does not have to ask for it.
-  if (existing && existing.device_updated_at !== null && deviceUpdatedAt < existing.device_updated_at) {
-    res.status(409).json({
-      error: 'A newer copy of that game is here',
-      errorKey: 'A newer copy of that game is here',
-      errorParams: [],
-      log: deviceLogOf(existing, user.id),
-    });
-    return;
-  }
-
-  const replay = replayDeviceLog(size, handicap, rawEvents);
-  if ('error' in replay) {
-    fail(res, 400, replay.error);
-    return;
-  }
-  const { pending, board, captures, ending, resignedColor, handicapPoints } = replay;
-
-  let status: 'in_progress' | 'scoring' | 'finished' = 'in_progress';
-  let endReason: string | null = null;
-  let result: string | null = null;
-  let marks: { dead: Point[]; seki: Point[] } | null = null;
-  if (ending === 'resign') {
-    status = 'finished';
-    endReason = 'resign';
-    result = `${resignedColor === 'black' ? 'Black' : 'White'} resigned`;
-  } else if (ending === 'scoring') {
-    marks = { dead: parsePointArray(req.body?.deadPoints, size), seki: parsePointArray(req.body?.sekiPoints, size) };
-    if (req.body?.scored === true) {
-      status = 'finished';
-      endReason = 'scoring';
-      result = countedResult(board, captures, komi, marks.dead, marks.seki);
-    } else {
-      status = 'scoring';
-    }
-  }
-
-  const tags = sanitizePresetTags(req.body?.tags);
-  db.transaction(() => {
-    if (existing) {
-      db.prepare('DELETE FROM events WHERE game_id = ?').run(id);
-      db.prepare('DELETE FROM snapshots WHERE game_id = ?').run(id);
-      db.prepare(`
-        UPDATE games SET size = ?, handicap = ?, title = ?, updated_at = ?, status = ?, black_user_id = ?,
-          white_user_id = ?, komi = ?, result = ?, end_reason = ?, katago_rank = ?, scoring_marks = ?,
-          device_updated_at = ?
-        WHERE id = ?
-      `).run(
-        size, handicap, title, now, status, seats.blackUserId, seats.whiteUserId, komi, result, endReason,
-        seats.katagoRank, marks ? JSON.stringify(marks) : null, deviceUpdatedAt, id,
-      );
-    } else {
-      db.prepare(`
-        INSERT INTO games (
-          id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
-          komi, result, end_reason, katago_rank, scoring_marks, origin, device_updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'device', ?)
-      `).run(
-        id, size, handicap, title, now, now, status, seats.blackUserId, seats.whiteUserId, komi, result, endReason,
-        seats.katagoRank, marks ? JSON.stringify(marks) : null, deviceUpdatedAt,
-      );
-    }
-
-    if (handicapPoints.length > 0) {
-      const placed = createEmptyBoard(size);
-      for (const [x, y] of handicapPoints) {
-        placed[y][x] = 'black';
-      }
-      db.prepare('INSERT INTO snapshots (game_id, move_number, state, hash, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(id, 0, JSON.stringify(placed), hashBoard(placed).toString(), now);
-      db.prepare('INSERT INTO events (game_id, move_number, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(id, 0, 'HANDICAP', JSON.stringify({ handicap, points: handicapPoints }), now);
-    }
-    for (const event of pending) {
-      if (event.snapshot) {
-        db.prepare('INSERT INTO snapshots (game_id, move_number, state, hash, created_at) VALUES (?, ?, ?, ?, ?)')
-          .run(id, event.moveNumber, event.snapshot.state, event.snapshot.hash, now);
-      }
-      db.prepare('INSERT INTO events (game_id, move_number, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(id, event.moveNumber, event.eventType, JSON.stringify(event.payload), now);
-    }
-
-    // The tags are the device's: the ones it no longer has go, the new ones
-    // come in. All of them are the person's own — nobody else is in the game.
-    const wanted = new Set(tags.map((tag) => tag.toLowerCase()));
-    const current = existing ? getGameTags(id, user.id) : [];
-    for (const tag of current) {
-      if (!wanted.has(tag.toLowerCase())) {
-        db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND user_id = ?')
-          .run(id, tag.toLowerCase(), user.id);
-        forgetUnusedUserTag(user.id, tag.toLowerCase());
-      }
-    }
-    const had = new Set(current.map((tag) => tag.toLowerCase()));
-    for (const tag of tags) {
-      if (!had.has(tag.toLowerCase())) {
-        addGameTag(id, tag, user.id, now);
-        rememberUserTag(user.id, tag, false, now);
-      }
-    }
-  })();
-
-  broadcastGameUpdate(id);
-  broadcastGamesListUpdate();
-
-  res.status(existing ? 200 : 201).json({ id, status, result, updatedAt: deviceUpdatedAt });
-});
-
-// The stored copy, in the shape a device sends: for one that has not got the
-// game yet, or has lost to a newer copy.
-app.get('/api/games/:id/sync-log', (req, res) => {
-  const user = requireAuth(req, res);
-  if (!user) {
-    return;
-  }
-  const game = getGameRow(String(req.params.id));
-  if (!game || game.origin !== 'device' || !isParticipant(game, user.id)) {
-    fail(res, 404, 'Game not found');
-    return;
-  }
-  res.json(deviceLogOf(game, user.id));
-});
-
-// What changed since the caller last asked, by this server's clock: the
-// games, by id and the device time of their copy, and the ones deleted. The
-// answer says what time it is, which is what to ask with next.
-app.get('/api/sync', (req, res) => {
-  const user = requireAuth(req, res);
-  if (!user) {
-    return;
-  }
-  const since = Number(req.query.since) || 0;
-  const games = db
-    .prepare(
-      `SELECT id, device_updated_at FROM games
-       WHERE origin = 'device' AND (black_user_id = ? OR white_user_id = ?) AND updated_at > ?`,
-    )
-    .all(user.id, user.id, since) as { id: string; device_updated_at: number | null }[];
-  const deleted = db
-    .prepare('SELECT id FROM deleted_games WHERE user_id = ? AND deleted_at > ?')
-    .all(user.id, since) as { id: string }[];
-  res.json({
-    now: Date.now(),
-    games: games.map((game) => ({ id: game.id, updatedAt: game.device_updated_at })),
-    deleted: deleted.map((game) => game.id),
-  });
-});
 
 app.get('/api/games/:id', (req, res) => {
   let game = getGameRow(req.params.id);
@@ -3679,14 +3384,12 @@ app.get('/api/games/:id', (req, res) => {
     // free-text `result` sentence shown under the board.
     shortResult: deriveSgfResult(game),
     resultBreakdown: deriveScoreBreakdown(game),
-    canUndo: hasUndoableEvent(game.id),
     blackUsername: getUsername(game.black_user_id),
     whiteUsername: getUsername(game.white_user_id),
     blackUserId: game.black_user_id,
     whiteUserId: game.white_user_id,
     myColor: getMyColor(game, currentUser?.id ?? null),
     pendingInviteResponse: isPendingInviteFor(game, currentUser?.id ?? null),
-    pendingUndoBy: game.pending_undo_by,
     endReason: game.end_reason,
     pendingReopenBy: game.pending_reopen_by,
     // Only while two players are scoring together; null everywhere else, so a
@@ -3694,9 +3397,6 @@ app.get('/api/games/:id', (req, res) => {
     scoringMarks: game.status === 'scoring' && isSharedScoring(game) ? readScoringMarks(game) : null,
     scoringConfirmedBy: game.status === 'scoring' && isSharedScoring(game) ? readScoringConfirmed(game) : null,
     isAiOpponent: isAiOpponentGame(game),
-    // Played on a device and only stored here: the clients show it, and
-    // the server refuses moves to it.
-    playedOnDevice: game.origin === 'device',
     katagoRank: game.katago_rank,
     // The engine didn't answer in time for this game. Shown to the player so
     // a waiting board isn't mistaken for a thinking one.
@@ -3717,9 +3417,6 @@ app.patch('/api/games/:id', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -3748,9 +3445,6 @@ app.post('/api/games/:id/tags', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -3815,9 +3509,6 @@ app.delete('/api/games/:id/tags/:tag', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -4017,9 +3708,6 @@ app.post('/api/games/:id/vision-token', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
-  if (refuseDeviceGame(game, res)) {
-    return;
-  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4096,12 +3784,6 @@ app.delete('/api/games/:id', (req, res) => {
     return;
   }
 
-  // A game kept by sync is deleted for good: the mark is what stops a device
-  // that still has it from bringing it back, and tells the others.
-  if (game.origin === 'device') {
-    db.prepare('INSERT OR REPLACE INTO deleted_games (id, user_id, deleted_at) VALUES (?, ?, ?)')
-      .run(game.id, user.id, Date.now());
-  }
   deleteGameRecord(game.id);
 
   broadcastGameUpdate(game.id);
@@ -4182,10 +3864,6 @@ app.post('/api/games/:id/moves/validate', (req, res) => {
     fail(res, 400, 'Game is not in progress');
     return;
   }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
-    return;
-  }
 
   const { x, y, color } = req.body ?? {};
   if (typeof x !== 'number' || typeof y !== 'number' || (color !== 'black' && color !== 'white')) {
@@ -4211,9 +3889,6 @@ app.post('/api/games/:id/moves', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
-  if (refuseDeviceGame(game, res)) {
-    return;
-  }
 
   const visionAuthorized = isValidVisionToken(req, game.id);
   const user = visionAuthorized ? null : requireAuth(req, res);
@@ -4224,10 +3899,6 @@ app.post('/api/games/:id/moves', (req, res) => {
   game = withTimeoutCheck(game);
   if (game.status !== 'in_progress') {
     fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -4261,9 +3932,6 @@ app.post('/api/games/:id/pass', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
-  if (refuseDeviceGame(game, res)) {
-    return;
-  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4273,10 +3941,6 @@ app.post('/api/games/:id/pass', (req, res) => {
   game = withTimeoutCheck(game);
   if (game.status !== 'in_progress') {
     fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -4369,9 +4033,6 @@ app.post('/api/games/:id/finalize-scoring', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
-  if (refuseDeviceGame(game, res)) {
-    return;
-  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4384,10 +4045,6 @@ app.post('/api/games/:id/finalize-scoring', (req, res) => {
 
   if (game.status !== 'scoring') {
     fail(res, 400, 'Game is not in the scoring phase');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
   if (isSharedScoring(game)) {
@@ -4417,9 +4074,6 @@ function sharedScoringContext(
     fail(res, 404, 'Game not found');
     return null;
   }
-  if (refuseDeviceGame(game, res)) {
-    return null;
-  }
   const user = requireAuth(req, res);
   if (!user) {
     return null;
@@ -4430,10 +4084,6 @@ function sharedScoringContext(
   }
   if (game.status !== 'scoring') {
     fail(res, 400, 'Game is not in the scoring phase');
-    return null;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return null;
   }
   if (!isSharedScoring(game)) {
@@ -4556,9 +4206,6 @@ app.post('/api/games/:id/reopen-scoring', (req, res) => {
     fail(res, 404, 'Game not found');
     return;
   }
-  if (refuseDeviceGame(game, res)) {
-    return;
-  }
 
   const user = requireAuth(req, res);
   if (!user) {
@@ -4570,10 +4217,6 @@ app.post('/api/games/:id/reopen-scoring', (req, res) => {
   }
   if (game.status !== 'finished' || game.end_reason !== 'scoring') {
     fail(res, 400, 'Only a game finished by scoring can be reopened');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -4609,142 +4252,11 @@ app.post('/api/games/:id/reopen-scoring', (req, res) => {
   res.json({ action: 'confirmed', status: 'scoring', result: null, pendingReopenBy: null });
 });
 
-// A single endpoint drives the whole undo negotiation: in a local game (one
-// account playing both colors) or an AI game (there's no second human to
-// ask) it undoes immediately, same as before. In a remote game between two
-// different accounts, the first call files a request and the *other*
-// player must call this same endpoint to confirm it — calling it again as
-// the original requester cancels the request instead.
-app.post('/api/games/:id/undo', (req, res) => {
-  if (!undoEnabled) {
-    fail(res, 403, 'Undo is turned off');
-    return;
-  }
-  let game = getGameRow(req.params.id);
-  if (!game) {
-    fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(game, res)) {
-    return;
-  }
-
-  const user = requireAuth(req, res);
-  if (!user) {
-    return;
-  }
-  if (!isParticipant(game, user.id)) {
-    fail(res, 403, 'Only players in this game can undo moves');
-    return;
-  }
-
-  // Undo is otherwise allowed regardless of status (e.g. undoing a
-  // resignation), so only block it here if the clock just now — as of this
-  // very check — ran out and ended the game; a pre-existing finished/scoring
-  // status should fall through exactly as before.
-  const statusBeforeTimeoutCheck = game.status;
-  game = withTimeoutCheck(game);
-  if (statusBeforeTimeoutCheck === 'in_progress' && game.status === 'finished') {
-    fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_reopen_by) {
-    fail(res, 400, 'A redo-scoring request is pending confirmation');
-    return;
-  }
-
-  const lastEvent = db.prepare(`
-    SELECT move_number, event_type, payload FROM events WHERE game_id = ?
-    ORDER BY move_number DESC LIMIT 1
-  `).get(game.id) as { move_number: number; event_type: string; payload: string } | undefined;
-
-  // move_number 0 is the handicap setup, not a player action — nothing to undo past it.
-  if (!lastEvent || lastEvent.event_type === 'HANDICAP') {
-    fail(res, 400, 'Nothing to undo');
-    return;
-  }
-
-  const isImmediate = game.black_user_id === game.white_user_id || isAiOpponentGame(game);
-  const myColor: Color = game.black_user_id === user.id ? 'black' : 'white';
-
-  if (!isImmediate) {
-    if (!game.pending_undo_by) {
-      db.prepare('UPDATE games SET pending_undo_by = ? WHERE id = ?').run(myColor, game.id);
-      broadcastGameUpdate(game.id);
-      res.json({ action: 'requested', pendingUndoBy: myColor });
-      return;
-    }
-    if (game.pending_undo_by === myColor) {
-      db.prepare('UPDATE games SET pending_undo_by = NULL WHERE id = ?').run(game.id);
-      broadcastGameUpdate(game.id);
-      res.json({ action: 'cancelled', pendingUndoBy: null });
-      return;
-    }
-    // Otherwise myColor is the other player, confirming — fall through and perform the undo.
-  }
-
-  const now = Date.now();
-  const moveNumbersToDelete = [lastEvent.move_number];
-
-  // If the computer already answered the human's move before Undo was clicked —
-  // a real race, since maybeTriggerAiMove fires immediately after every
-  // move — a plain "undo the last event" would only remove the computer's reply
-  // and leave the human's own move in place. Undo both together instead,
-  // landing back at the human's own turn, which is what they actually
-  // wanted to reconsider.
-  if (isAiOpponentGame(game) && lastEvent.event_type === 'MOVE') {
-    const aiColor: Color = isAiUser(game.black_user_id) ? 'black' : 'white';
-    const lastColor = (JSON.parse(lastEvent.payload) as { color?: Color }).color;
-
-    if (lastColor === aiColor) {
-      const precedingEvent = db.prepare(`
-        SELECT event_type FROM events WHERE game_id = ? AND move_number = ?
-      `).get(game.id, lastEvent.move_number - 1) as { event_type: string } | undefined;
-
-      // Don't reach past the human's very first move into the handicap setup.
-      if (precedingEvent && precedingEvent.event_type !== 'HANDICAP') {
-        moveNumbersToDelete.push(lastEvent.move_number - 1);
-      }
-    }
-  }
-
-  for (const moveNumber of moveNumbersToDelete) {
-    db.prepare('DELETE FROM events WHERE game_id = ? AND move_number = ?').run(game.id, moveNumber);
-    db.prepare('DELETE FROM snapshots WHERE game_id = ? AND move_number = ?').run(game.id, moveNumber);
-  }
-  // Whoever's turn it now is gets a freshly-started clock reading from this
-  // moment — there's no historical timing to restore for an undone move.
-  db.prepare('UPDATE games SET status = ?, result = ?, pending_undo_by = NULL, scoring_marks = NULL, scoring_confirmed_by = NULL, updated_at = ?, turn_started_at = ? WHERE id = ?')
-    .run('in_progress', null, now, now, game.id);
-
-  broadcastGameUpdate(game.id);
-  broadcastGamesListUpdate();
-
-  const board = getCurrentBoard(game.id, game.size);
-  const nextMoveNumber = getNextMoveNumber(game.id);
-
-  res.json({
-    action: 'confirmed',
-    board,
-    status: 'in_progress',
-    result: null,
-    currentColor: getCurrentColor(turnMoveNumber(nextMoveNumber, game.handicap)),
-    captures: getCumulativeCaptures(game.id),
-    pendingUndoBy: null,
-  });
-
-  // If what got undone was the AI's own move, it's the AI's turn again —
-  // nothing else would prompt it to move, so ask it to reconsider now.
-  maybeTriggerAiMove(game.id);
-});
 
 app.post('/api/games/:id/resign', (req, res) => {
   let game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -4756,10 +4268,6 @@ app.post('/api/games/:id/resign', (req, res) => {
   game = withTimeoutCheck(game);
   if (game.status !== 'in_progress') {
     fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -4791,9 +4299,6 @@ app.post('/api/games/:id/recompute-ai-move', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(game, res)) {
     return;
   }
 
@@ -4833,9 +4338,6 @@ app.post('/api/games/:id/end', (req, res) => {
   let game = getGameRow(req.params.id);
   if (!game) {
     fail(res, 404, 'Game not found');
-    return;
-  }
-  if (refuseDeviceGame(game, res)) {
     return;
   }
 

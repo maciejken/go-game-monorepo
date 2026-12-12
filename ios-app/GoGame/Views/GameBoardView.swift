@@ -160,19 +160,6 @@ struct GameBoardView: View {
         guard session.currentUser != nil else { return nil }
         guard isOfflineGameId(gameId), NearbySessions.shared.transport(forGameId: gameId) == nil else { return nil }
         guard let record = try? OfflineGameStore.shared.load(gameId), record.publishedGameId == nil else { return nil }
-        // Kept on the server already, or about to be: a game of one person's
-        // own goes up by itself where the server can keep it as it goes, and
-        // publishing it as well would be a second copy.
-        if record.syncedAt != nil { return nil }
-        // Where the server keeps games as they go, a game of one person's own
-        // goes up by itself if it counts (it is newer than the setting and
-        // the switch is on). If it does not — it is older, or the switch is
-        // off — this item is how it gets there, played out or not.
-        if session.features.sync == true, record.hostColor == nil {
-            let now = Int(Date().timeIntervalSince1970 * 1000)
-            if GamePublisher.isEnabled, record.isDueForSync(since: GamePublisher.since(now: now)) { return nil }
-            return record.isDueForSync(since: 0) ? record : nil
-        }
         // Only to a server that keeps the computer as the opponent: an older
         // one would put both seats on the publisher and lose who it was.
         guard record.computer == nil || session.features.importOpponent == true else { return nil }
@@ -190,14 +177,6 @@ struct GameBoardView: View {
             // with nobody signed in has no name on their seat yet.
             if let name = session.currentUser?.username {
                 try? OfflineGameStore.shared.claimSeats(record.id, for: name)
-            }
-            if session.features.sync == true, record.hostColor == nil {
-                // Kept as it goes from here on, like any other.
-                try await APIClient.syncGame(record)
-                try? OfflineGameStore.shared.markSynced(record.id, at: record.updatedAt)
-                NotificationCenter.default.post(name: .gamesPublished, object: nil)
-                noticeMessage = String(localized: "This game is now on the server, in your games list.")
-                return
             }
             let publishedId = try await APIClient.publishGame(record, tags: record.tagList)
             var published = record
@@ -236,6 +215,16 @@ struct GameBoardView: View {
     // never changes.
     @State private var history: GameHistoryResponse?
     @State private var reviewMoveNumber: Int?
+    // What the computer has made of this game (KataReview): the lead after
+    // every position, and the moves of the person's own it has looked at
+    // closely. Read from GameReviewStore when the history arrives and written
+    // back as it fills, so a game looked at once stays looked at. Whether the
+    // better move is drawn on the board is the person's choice, move by move.
+    @State private var gameReview = GameReview()
+    @State private var assessingMoveNumber: Int?
+    @State private var showsBetterMove = false
+    /// How far through measuring the game, and nil when that is not running.
+    @State private var measuring: Double?
     // Bumped on every return from the background to restart the live
     // socket — see the .task(id:) below.
     @Environment(\.scenePhase) private var scenePhase
@@ -318,16 +307,6 @@ struct GameBoardView: View {
         // .inactive for things like a Control Centre pull-down or the app
         // switcher, and reconnecting for those would just mean extra
         // refetches for a connection that was never actually interrupted.
-        // A game kept on this phone that has just been played out is due to
-        // go up to the account (see GamePublisher).
-        .onChange(of: game?.status) { _, status in
-            if status == "finished", isOfflineGameId(gameId) {
-                NotificationCenter.default.post(name: .offlineGameFinished, object: nil)
-            }
-        }
-        // A game the server only stores, because it is played on a device,
-        // is taken onto this phone to be carried on here.
-        .task(id: game?.playedOnDevice == true) { await adoptDeviceGame() }
         // The server had a newer copy of this game and it has been brought in.
         // The suggestion is made once each time scoring starts, as soon as the
         // board is on screen, and is asked for again by the menu item.
@@ -350,9 +329,6 @@ struct GameBoardView: View {
                 // last would stop the next from being suggested.
                 pendingSekiKeys = []
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .offlineGamePulled)) { note in
-            if note.object as? String == gameId { Task { await load() } }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -2872,17 +2848,6 @@ struct GameBoardView: View {
     // what the server has — which it only stores. So the game is fetched into
     // this phone and the board replaced by the phone's own, where the computer
     // answers and the moves are kept and sent back.
-    private func adoptDeviceGame() async {
-        guard game?.playedOnDevice == true, !isOfflineGameId(gameId), session.currentUser != nil else { return }
-        do {
-            let log = try await APIClient.syncLog(id: gameId)
-            let record = try OfflineGameStore.shared.adopt(log, serverId: gameId, myName: session.currentUser?.username)
-            deepLinkRouter.targetGameId = record.id
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
     // Whether the phone can suggest dead stones for the board in scoring: any
     // game the person is scoring (the guest of a nearby game is not: scoring
     // is the host's), with the networks in the build.

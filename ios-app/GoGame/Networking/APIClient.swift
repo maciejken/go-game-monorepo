@@ -428,43 +428,6 @@ enum APIClient {
     // Sends a finished game played on this device up to the server, where
     // it is replayed and checked before being kept. The result isn't sent:
     // the server counts the game itself, from the moves.
-    /// Keeps a game played on this device on the server as it goes, under its
-    /// own id (see PUT /api/games/:id/sync): the whole log each time, which the
-    /// server replays. A 409 is a newer copy there, a 410 a game deleted from
-    /// another device.
-    @discardableResult
-    static func syncGame(_ record: OfflineGameRecord) async throws -> SyncedGame {
-        try await put("api/games/\(record.serverId)/sync", body: record.syncBody())
-    }
-
-    /// What changed on the server since `since` (its own clock): the games kept
-    /// there by sync, with the device time of each copy, and the ones deleted.
-    struct SyncFeed: Decodable {
-        struct Entry: Decodable {
-            let id: String
-            let updatedAt: Int?
-        }
-
-        let now: Int
-        let games: [Entry]
-        let deleted: [String]
-    }
-
-    static func syncFeed(since: Int) async throws -> SyncFeed {
-        try await get("api/sync?since=\(since)")
-    }
-
-    /// The server's copy of a game it keeps by sync, as a device sends one.
-    static func syncLog(id: String) async throws -> SyncedLog {
-        try await get("api/games/\(id)/sync-log")
-    }
-
-    struct SyncedGame: Decodable {
-        let id: String
-        let status: String
-        let updatedAt: Int
-    }
-
     static func publishGame(_ record: OfflineGameRecord, tags: [String] = []) async throws -> String {
         struct Response: Decodable { let id: String }
         let response: Response = try await post("api/games/import", body: record.publishedBody(tags: tags))

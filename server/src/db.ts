@@ -210,16 +210,12 @@ if (!gamesColumns.has('handicap')) {
 if (!gamesColumns.has('title')) {
   db.exec('ALTER TABLE games ADD COLUMN title TEXT');
 }
-// Participant assignment (who may act as black/white) and the in-flight
-// undo request/confirm flow between two different players.
+// Participant assignment: who may act as black and who as white.
 if (!gamesColumns.has('black_user_id')) {
   db.exec('ALTER TABLE games ADD COLUMN black_user_id TEXT');
 }
 if (!gamesColumns.has('white_user_id')) {
   db.exec('ALTER TABLE games ADD COLUMN white_user_id TEXT');
-}
-if (!gamesColumns.has('pending_undo_by')) {
-  db.exec('ALTER TABLE games ADD COLUMN pending_undo_by TEXT');
 }
 // Time control: NULL main_time_seconds means unlimited (no clock at all).
 // Byoyomi covers all timed presets uniformly — "correspondence" is just
@@ -258,10 +254,8 @@ if (!gamesColumns.has('turn_started_at')) {
 if (!gamesColumns.has('end_reason')) {
   db.exec('ALTER TABLE games ADD COLUMN end_reason TEXT');
 }
-// Mirrors pending_undo_by's request/confirm negotiation, but for reopening
-// a finished game back into the scoring phase — kept separate from
-// pending_undo_by since the two are conceptually different actions that
-// could otherwise collide on the same column.
+// One player asks to reopen a finished game back into the scoring phase and
+// the other confirms; this holds who asked.
 if (!gamesColumns.has('pending_reopen_by')) {
   db.exec('ALTER TABLE games ADD COLUMN pending_reopen_by TEXT');
 }
@@ -390,26 +384,16 @@ if (!gamesColumns.has('invite_status')) {
   db.exec('ALTER TABLE games ADD COLUMN invite_status TEXT');
 }
 
-// A game played on a device and kept here by sync ('device'), as opposed to
-// one this server referees (NULL). The server only stores and replays it: it
-// never plays the computer's turn in it, and refuses moves made to it. The
-// time is when the device last changed it, which is what decides between two
-// copies (the newest wins); updated_at stays this server's own clock.
-if (!gamesColumns.has('origin')) {
-  db.exec('ALTER TABLE games ADD COLUMN origin TEXT');
+// Taking back a move, keeping games on a device as they go and the record of
+// what that deleted are all gone, so what they left behind goes with them.
+// Dropped rather than left in place: a column nobody reads is a question
+// every reader of this file has to answer again.
+for (const column of ['pending_undo_by', 'origin', 'device_updated_at']) {
+  if (gamesColumns.has(column)) {
+    db.exec(`ALTER TABLE games DROP COLUMN ${column}`);
+  }
 }
-if (!gamesColumns.has('device_updated_at')) {
-  db.exec('ALTER TABLE games ADD COLUMN device_updated_at INTEGER');
-}
-// A synced game that was deleted. Kept so that a device still holding a copy
-// cannot bring it back with its next push, and so that the others hear of it.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS deleted_games (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    deleted_at INTEGER NOT NULL
-  );
-`);
+db.exec('DROP TABLE IF EXISTS deleted_games');
 
 // What a report is about, copied at the time (see the reports table above).
 // NULL for reports made before they were kept, which fall back to the live

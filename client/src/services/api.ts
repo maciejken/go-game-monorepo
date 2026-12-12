@@ -90,7 +90,6 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   result: string | null;
   captures: Captures;
   myColor: MyColor;
-  pendingUndoBy: Color | null;
   endReason: EndReason;
   pendingReopenBy: Color | null;
   // While two players score together, the dead and seki marks they both see
@@ -103,7 +102,6 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   // Played on a device (the iOS app) and only stored here: there is nothing
   // to do to it from a browser but look at it. Optional: a server that
   // predates sync never says so.
-  playedOnDevice?: boolean;
   // Optional: a server that predates KataGo games never sends it.
   katagoRank?: string | null;
   // The computer ran out of time on this position and the server stopped
@@ -112,7 +110,6 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   aiStalled?: boolean;
   lastMove: Point | null;
   lastEvent: LastEvent | null;
-  canUndo: boolean;
   shortResult: string | null;
   resultBreakdown: { black: number; white: number } | null;
 }
@@ -136,7 +133,6 @@ export interface GameSummary {
   whiteUserId: string | null;
   myColor: MyColor;
   isAiOpponent: boolean;
-  playedOnDevice?: boolean;
   katagoRank?: string | null;
   timeControl: StoredTimeControl;
   starred: boolean;
@@ -165,23 +161,6 @@ export interface EndGameResponse {
   status: string;
   result: null;
 }
-
-// A local game (one account playing both colors) always undoes immediately
-// ('confirmed'). A remote game negotiates: the first call from either
-// player 'requested's it, and only the other player's call can 'confirmed'
-// it — calling again as the original requester 'cancelled's it instead.
-export type UndoResponse =
-  | { action: 'requested'; pendingUndoBy: Color }
-  | { action: 'cancelled'; pendingUndoBy: null }
-  | {
-      action: 'confirmed';
-      pendingUndoBy: null;
-      board: Board;
-      status: string;
-      result: string | null;
-      currentColor: Color;
-      captures: Captures;
-    };
 
 export interface FinalizeScoringResponse {
   status: string;
@@ -221,8 +200,8 @@ export function confirmScoring(id: string, confirmed: boolean): Promise<ConfirmS
   }).then((res) => handle<ConfirmScoringResponse>(res));
 }
 
-// Same request/confirm negotiation shape as UndoResponse, for reopening a
-// scoring-finished game so dead stones can be re-marked.
+// One player asks to reopen a scoring-finished game so dead stones can be
+// re-marked, and the other confirms; a game with nobody to ask reopens at once.
 export type ReopenScoringResponse =
   | { action: 'requested'; pendingReopenBy: Color }
   | { action: 'cancelled'; pendingReopenBy: null }
@@ -497,10 +476,6 @@ export function endGame(id: string): Promise<EndGameResponse> {
   return fetch(`${API_BASE}/games/${id}/end`, { method: 'POST' }).then((res) => handle<EndGameResponse>(res));
 }
 
-export function undoMove(id: string): Promise<UndoResponse> {
-  return fetch(`${API_BASE}/games/${id}/undo`, { method: 'POST' }).then((res) => handle<UndoResponse>(res));
-}
-
 export function reopenScoring(id: string): Promise<ReopenScoringResponse> {
   return fetch(`${API_BASE}/games/${id}/reopen-scoring`, { method: 'POST' }).then((res) =>
     handle<ReopenScoringResponse>(res),
@@ -574,7 +549,6 @@ export interface ServerFeatures {
   katago?: boolean;
   // Whether this server lets players take moves back. Optional: a server
   // that predates the switch simply does, so absent means yes.
-  undo?: boolean;
 }
 
 // True for a server old enough not to say, which is how every server

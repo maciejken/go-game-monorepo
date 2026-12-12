@@ -108,7 +108,6 @@ function sumCaptures(entries: HistoryEntry[], upToMoveNumber: number): Captures 
 }
 
 const SHOW_COORDS_KEY = 'go-show-coordinates';
-const SHOW_UNDO_KEY = 'go-show-undo';
 const CONFIRM_MOVES_KEY = 'go-confirm-moves';
 const CANCEL_ON_LEFT_KEY = 'go-cancel-button-left';
 
@@ -121,29 +120,9 @@ function parsePointKey(key: string): Point {
   return { x, y };
 }
 
-// Local games (myColor 'both') and AI games undo immediately, since
-// there's nobody else to ask; remote games negotiate — the label reflects
-// whichever side of that negotiation the viewer is on.
-function describeUndoAction(
-  myColor: MyColor,
-  pendingUndoBy: Color | null,
-  scoring: boolean,
-  isAiOpponent: boolean,
-): string {
-  if (myColor === 'both' || isAiOpponent) {
-    return scoring ? t('Resume') : t('Undo');
-  }
-  if (pendingUndoBy === null) {
-    return t('Request Undo');
-  }
-  if (pendingUndoBy === myColor) {
-    return t('Cancel Undo Request');
-  }
-  return t('Confirm Undo');
-}
-
-// Same immediate-vs-negotiate split as describeUndoAction, for reopening a
-// scoring-finished game to re-mark dead stones.
+// A local game (one account on both sides) or one against the computer has
+// nobody to ask, so reopening happens at once; between two people it is
+// asked for and confirmed.
 function describeReopenAction(myColor: MyColor, pendingReopenBy: Color | null, isAiOpponent: boolean): string {
   if (myColor === 'both' || isAiOpponent) {
     return t('Reopen Scoring');
@@ -278,7 +257,6 @@ function GameView({ gameId }: GameViewProps) {
     blackUserId,
     whiteUserId,
     myColor,
-    pendingUndoBy,
     endReason,
     pendingReopenBy,
     scoringMarks,
@@ -298,7 +276,6 @@ function GameView({ gameId }: GameViewProps) {
     turnStartedAt,
     lastMove,
     lastEvent,
-    canUndo,
     shortResult,
     resultBreakdown,
     notFound,
@@ -307,7 +284,6 @@ function GameView({ gameId }: GameViewProps) {
     pass,
     resign,
     endGame,
-    undo,
     finalizeScoring,
     markScoring,
     confirmScoring,
@@ -316,15 +292,12 @@ function GameView({ gameId }: GameViewProps) {
   } = useGame(gameId);
   const { history, error: historyError, load: loadHistory, clearError: clearHistoryError } = useGameHistory(gameId);
   const { user, features } = useAuth();
-  // Resume from scoring goes through the undo endpoint too, so it goes with it.
-  const undoOn = features.undo !== false;
   const { confirm: confirmDialog, alert: alertDialog } = useDialog();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
   const wasReviewing = useRef(false);
   const [showCoords, setShowCoords] = useState(() => localStorage.getItem(SHOW_COORDS_KEY) !== 'false');
-  const [showUndo, setShowUndo] = useState(() => localStorage.getItem(SHOW_UNDO_KEY) !== 'false');
   const [confirmMoves, setConfirmMoves] = useState(() => localStorage.getItem(CONFIRM_MOVES_KEY) === 'true');
   // Which side of the turn button the cancel button sits on while a move
   // awaits confirmation: where "previous" is in a finished game, rather than
@@ -361,14 +334,6 @@ function GameView({ gameId }: GameViewProps) {
     setShowCoords((prev) => {
       const next = !prev;
       localStorage.setItem(SHOW_COORDS_KEY, String(next));
-      return next;
-    });
-  };
-
-  const toggleUndo = () => {
-    setShowUndo((prev) => {
-      const next = !prev;
-      localStorage.setItem(SHOW_UNDO_KEY, String(next));
       return next;
     });
   };
@@ -449,12 +414,6 @@ function GameView({ gameId }: GameViewProps) {
           <input type="checkbox" checked={showCoords} onChange={toggleCoords} />
           {t('Show coordinates')}
         </label>
-        {undoOn && (
-          <label className="modal-checkbox-row">
-            <input type="checkbox" checked={showUndo} onChange={toggleUndo} />
-            {t('Show Undo button')}
-          </label>
-        )}
         <label className="modal-checkbox-row">
           <input type="checkbox" checked={confirmMoves} onChange={toggleConfirmMoves} />
           {t('Confirm moves before playing them')}
@@ -668,8 +627,6 @@ function GameView({ gameId }: GameViewProps) {
   const opponentHasConfirmed =
     sharedScoring && myColor != null && (scoringConfirmedBy ?? []).some((color) => color !== myColor);
   const navDisabled = latestMoveNumber === null || reviewMoveNumber === null;
-  // Local games and AI games undo immediately (no negotiation) — same split
-  // describeUndoAction uses to pick a label.
   const plainResult = describeResult(shortResult);
   // Per-player setup details, shown under that player's name: KataGo's rank
   // under whichever side it played (it plays through one shared account
@@ -809,7 +766,6 @@ function GameView({ gameId }: GameViewProps) {
     </div>
   );
 
-  const isImmediateUndo = myColor === 'both' || isAiOpponent;
   // shortResult's leading letter names the winner regardless of how the
   // game ended (scored, resigned, or timed out) — reused here so the star
   // doesn't need its own separate parsing of `result`.
@@ -987,12 +943,6 @@ function GameView({ gameId }: GameViewProps) {
   const markShared = (mode: 'dead' | 'seki', keys: string[], marked: Set<string>) => {
     const unmark = keys.some((key) => marked.has(key));
     markScoring(mode, keys.map(parsePointKey), !unmark).catch(() => {});
-  };
-
-  const resume = () => {
-    setPendingDead(new Set());
-    setPendingSeki(new Set());
-    undo();
   };
 
   const finalize = () => {
@@ -1315,13 +1265,6 @@ function GameView({ gameId }: GameViewProps) {
               : t('The other player agrees with the score. Confirm it if you do too.')}
           </p>
         )}
-        {!isReviewing && isParticipant && pendingUndoBy && myColor !== 'both' && (
-          <p>
-            {pendingUndoBy === myColor
-              ? t('Waiting for the other player to confirm your undo request.')
-              : t('%@ requested to undo the last move.', colorLabel(pendingUndoBy))}
-          </p>
-        )}
         {!isReviewing && isParticipant && pendingReopenBy && myColor !== 'both' && (
           <p>
             {pendingReopenBy === myColor
@@ -1329,7 +1272,7 @@ function GameView({ gameId }: GameViewProps) {
               : t('%@ requested to reopen scoring.', colorLabel(pendingReopenBy))}
           </p>
         )}
-        {status === 'in_progress' && isParticipant && !isMyTurn && !pendingUndoBy && (
+        {status === 'in_progress' && isParticipant && !isMyTurn && (
           <p>
             {t(
               'Waiting for %@ to move.',
@@ -1423,18 +1366,6 @@ function GameView({ gameId }: GameViewProps) {
                 </button>
                 {isParticipant && turnMenuOpen && !confirming && (
                   <div className="go-turn-balloon">
-                    {undoOn && showUndo && (isImmediateUndo || canUndo) && (
-                      <button
-                        type="button"
-                        disabled={isImmediateUndo && !canUndo}
-                        onClick={() => {
-                          setTurnMenuOpen(false);
-                          undo();
-                        }}
-                      >
-                        {describeUndoAction(myColor, pendingUndoBy, false, isAiOpponent)}
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1460,23 +1391,6 @@ function GameView({ gameId }: GameViewProps) {
             )}
             {scoring && isParticipant && (
               <div className="go-actions">
-                {undoOn && (() => {
-                  const resumeLabel = describeUndoAction(myColor, pendingUndoBy, true, isAiOpponent);
-                  return resumeLabel === t('Resume') ? (
-                    <button type="button" className="icon-action-button" aria-label={t('Resume')} onClick={resume}>
-                      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                        <path
-                          fill="currentColor"
-                          d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                        />
-                      </svg>
-                    </button>
-                  ) : (
-                    <button type="button" onClick={resume}>
-                      {resumeLabel}
-                    </button>
-                  );
-                })()}
                 <button
                   type="button"
                   className="icon-action-button"
