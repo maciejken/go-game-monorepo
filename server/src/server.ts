@@ -255,6 +255,7 @@ interface GameRow {
   komi: number | null;
   invited_user_id: string | null;
   invite_status: string | null;
+  continued_from: string | null;
 }
 
 // Every error the clients put in front of a user goes out through here.
@@ -280,7 +281,7 @@ function getGameRow(id: string): GameRow | undefined {
            scoring_marks, scoring_confirmed_by,
            time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
            black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-           katago_rank, komi, invited_user_id, invite_status
+           katago_rank, komi, invited_user_id, invite_status, continued_from
     FROM games WHERE id = ?
   `).get(id) as GameRow | undefined;
 }
@@ -2992,9 +2993,9 @@ app.post('/api/games/:id/continue', async (req, res) => {
         id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
         time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
         black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-        katago_rank, komi, invited_user_id, invite_status
+        katago_rank, komi, invited_user_id, invite_status, continued_from
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, source.size, source.handicap, source.title, now, now, 'in_progress', source.black_user_id, source.white_user_id,
       source.time_control, source.main_time_seconds, source.byoyomi_seconds, source.byoyomi_periods,
@@ -3003,6 +3004,7 @@ app.post('/api/games/:id/continue', async (req, res) => {
       source.katago_rank, source.komi,
       invitedOpponentId,
       invitedOpponentId ? 'pending' : null,
+      source.id,
     );
 
     const insertEvent = db.prepare(
@@ -3291,10 +3293,15 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
     db.prepare(`
       INSERT INTO games (
         id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
-        komi, result, end_reason, katago_rank
+        komi, result, end_reason, katago_rank, continued_from
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, size, handicap, title, now, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, size, handicap, title, now, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank,
+      // A variation published from a device says so, so that trying a move
+      // again is not counted as a game. The id is the device's own and need
+      // not name a game this server holds; what it marks is that this one
+      // was continued from something.
+      typeof req.body?.continuedFrom === 'string' ? req.body.continuedFrom.slice(0, 64) : null);
 
     if (handicapPoints.length > 0) {
       const placed = createEmptyBoard(size);
@@ -3397,6 +3404,8 @@ app.get('/api/games/:id', (req, res) => {
     scoringMarks: game.status === 'scoring' && isSharedScoring(game) ? readScoringMarks(game) : null,
     scoringConfirmedBy: game.status === 'scoring' && isSharedScoring(game) ? readScoringConfirmed(game) : null,
     isAiOpponent: isAiOpponentGame(game),
+    // The game this one was continued from, for the link back to it.
+    continuedFrom: game.continued_from,
     katagoRank: game.katago_rank,
     // The engine didn't answer in time for this game. Shown to the player so
     // a waiting board isn't mistaken for a thinking one.
@@ -3624,6 +3633,7 @@ app.get('/api/progress', async (req, res) => {
           AND status = 'finished' AND end_reason = 'scoring'
           AND size = ? AND handicap = ?
           AND komi IS ? AND time_control IS ?
+          AND continued_from IS NULL
         ORDER BY updated_at`,
     )
     .all(user.id, user.id, preset.size, preset.handicap, preset.komi, preset.time_control) as GameRow[];

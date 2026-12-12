@@ -188,6 +188,31 @@ expect(asLocal?.games?.[0]?.opponent === null, `a game played alone names ${asLo
 await setPreset(alice, { mode: 'local', komi: 0.5 });
 expect((await progress(alice))?.games?.length === 0, 'a different komi still matched the played games');
 
+// --- A variation is not a result ---------------------------------------
+// Continue playing branches a game so a different move can be tried. The
+// branch is a game in its own right, but counting it would let somebody
+// play the same position until it came out well and call that progress.
+await setPreset(alice, { mode: 'local', komi: 6.5 });
+const played = await alice('POST', '/api/games', {
+  size: 9, komi: 6.5, mode: 'local', color: 'black', timeControl: 'unlimited',
+});
+const playedId = played.body?.id;
+await scoreOut(playedId, alice);
+const countedBefore = (await progress(alice))?.games?.length ?? 0;
+
+const branched = await alice('POST', `/api/games/${playedId}/continue`, { moveNumber: 0 });
+const branchId = branched.body?.id;
+expect(typeof branchId === 'string', `couldn't continue a game (${JSON.stringify(branched.body)})`);
+const state = await alice('GET', `/api/games/${branchId}`);
+expect(state.body?.continuedFrom === playedId,
+  `the branch does not name the game it came from (${state.body?.continuedFrom})`);
+await scoreOut(branchId, alice);
+const countedAfter = (await progress(alice))?.games?.length ?? 0;
+expect(countedAfter === countedBefore,
+  `a variation was counted in the series (${countedBefore} before, ${countedAfter} after)`);
+expect((await alice('GET', `/api/games/${playedId}`)).body?.continuedFrom === null,
+  'a game begun from an empty board names a parent');
+
 // --- Logged out ---------------------------------------------------------
 
 const anonymous = session();

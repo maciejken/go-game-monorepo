@@ -93,6 +93,11 @@ struct OfflineGameRecord: Codable {
     // it has been. The device's own copy stays as it is — publishing sends
     // a finished game up, it doesn't move it.
     var publishedGameId: String?
+    // The game this one was continued from, when it is a variation of
+    // another — somewhere a different move was tried. Carried up when it is
+    // published so the progress series can leave variations out of the
+    // results. nil for a game begun from an empty board.
+    var continuedFrom: String?
     // Set only for a game shared with a nearby device: the colour this
     // device plays, the guest taking the other. nil means nobody else is
     // playing and both colours are this player's.
@@ -469,6 +474,8 @@ struct PublishedGameBody: Encodable {
     let sekiPoints: [Point]
     let tags: [String]
     let opponent: Opponent?
+    // The game this one was continued from, if any.
+    let continuedFrom: String?
 }
 
 extension OfflineGameRecord {
@@ -484,7 +491,8 @@ extension OfflineGameRecord {
             deadPoints: deadPoints,
             sekiPoints: sekiPoints,
             tags: tags,
-            opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) }
+            opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) },
+            continuedFrom: continuedFrom
         )
     }
 }

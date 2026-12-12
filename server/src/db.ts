@@ -384,6 +384,15 @@ if (!gamesColumns.has('invite_status')) {
   db.exec('ALTER TABLE games ADD COLUMN invite_status TEXT');
 }
 
+// The game this one was continued from (Continue playing, and the branch a
+// review hint starts): NULL for a game begun from an empty board. A game
+// with a parent is a variation of it — somewhere to try a different move —
+// so it is not counted as a result in the progress series, and it is what
+// links a game to the one it came out of.
+if (!gamesColumns.has('continued_from')) {
+  db.exec('ALTER TABLE games ADD COLUMN continued_from TEXT');
+}
+
 // Taking back a move, keeping games on a device as they go and the record of
 // what that deleted are all gone, so what they left behind goes with them.
 // Dropped rather than left in place: a column nobody reads is a question

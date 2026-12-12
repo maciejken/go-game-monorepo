@@ -187,6 +187,7 @@ struct LocalTransport: GameTransport {
             computer: record.computer
         )
         next.events = GameFlow.continuationEvents(record.gameEvents, upTo: moveNumber).map(StoredGameEvent.init)
+        next.continuedFrom = record.id
         try store.save(next)
         return next.id
     }
@@ -228,6 +229,7 @@ struct LocalTransport: GameTransport {
             computer: ComputerSeat(rank: rank, colour: mine == .black ? .white : .black)
         )
         next.events += GameFlow.continuationEvents(played, upTo: moveNumber).map(StoredGameEvent.init)
+        next.continuedFrom = game.id
         try store.save(next)
         return next.id
     }

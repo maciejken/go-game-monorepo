@@ -1030,6 +1030,11 @@ do {
     let continued = try runBlocking { try await transport.continueGame(gameId: game.id, moveNumber: 3) }
     let carried = try transport.store.load(continued)
     expect(carried.computer == ComputerSeat(rank: "5k", colour: .white), "computer: continuing lost the computer")
+    // A variation says which game it came out of, so that trying a move
+    // again is not published as another result.
+    expect(carried.continuedFrom == game.id, "continue: the new game names the one it came from")
+    expect(carried.publishedBody(tags: []).continuedFrom == game.id, "continue: and says so when it is published")
+    expect(try transport.store.load(game.id).continuedFrom == nil, "continue: a game begun from an empty board names a parent")
 
     // A pass from the computer, then one from the person, ends play.
     script.next = .pass
