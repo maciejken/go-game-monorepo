@@ -801,6 +801,16 @@
   outline-offset: 2px;
 }
 
+/* The game this one was continued from and the ones continued from it:
+   several links on their own lines rather than a sentence, since there can
+   be more than one and each is a place to go. */
+.go-game-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
+}
+
 .go-actions {
   display: flex;
   align-items: center;

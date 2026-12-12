@@ -263,8 +263,9 @@ function GameView({ gameId }: GameViewProps) {
     scoringConfirmedBy,
     isAiOpponent,
     aiStalled,
-    playedOnDevice,
     katagoRank,
+    continuedFrom,
+    continuations,
     timeControl,
     mainTimeSeconds,
     byoyomiSeconds,
@@ -390,7 +391,7 @@ function GameView({ gameId }: GameViewProps) {
           title={title}
           tags={tags}
           starred={starred}
-          canEdit={myColor !== null && !playedOnDevice}
+          canEdit={myColor !== null}
           onTitleChange={setTitle}
           publicTags={publicTags}
           onTagsChange={(updated, updatedPublic) => {
@@ -604,10 +605,10 @@ function GameView({ gameId }: GameViewProps) {
   // are the app's. So for everything but deleting, its player is treated as
   // one of the people looking on.
   const ownsGame = myColor !== null;
-  const isParticipant = ownsGame && !playedOnDevice;
+  const isParticipant = ownsGame;
   const isMyTurn = myColor === 'both' || myColor === currentColor;
   // status === 'in_progress' already rules out isReviewing being true.
-  const canInteract = status === 'in_progress' && isMyTurn && !playedOnDevice;
+  const canInteract = status === 'in_progress' && isMyTurn;
   // Only while actually waiting on the computer: an AI game in progress whose
   // turn it currently is. Mirrors GameBoardView.swift's isAiTurn.
   const isAiTurn =
@@ -1280,11 +1281,20 @@ function GameView({ gameId }: GameViewProps) {
             )}
           </p>
         )}
-        {playedOnDevice && status !== 'finished' && (
-          <p>{t('This game is played in the iOS app. Open it there to carry on.')}</p>
-        )}
-        {!isParticipant && !playedOnDevice && status !== 'finished' && (
+        {!isParticipant && status !== 'finished' && (
           <p>{t("You're viewing as a spectator — log in as a player in this game to make moves.")}</p>
+        )}
+        {(continuedFrom || (continuations ?? []).length > 0) && (
+          <p className="go-game-links">
+            {continuedFrom && <Link to={`/games/${continuedFrom}`}>{t('Continued from another game')}</Link>}
+            {(continuations ?? []).map((game) => (
+              <Link key={game.id} to={`/games/${game.id}`}>
+                {game.title
+                  ? t('Continued: %@', game.title)
+                  : t('Continued on %@', new Date(game.createdAt).toLocaleDateString())}
+              </Link>
+            ))}
+          </p>
         )}
         {isReviewing && (
           <p>

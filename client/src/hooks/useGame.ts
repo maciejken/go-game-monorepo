@@ -13,6 +13,7 @@ import {
   setScoringMarks as setScoringMarksRequest,
   type Captures,
   type EndReason,
+  type GameStateResponse,
   type LastEvent,
   type MyColor,
   type StoredTimeControl,
@@ -44,8 +45,11 @@ export function useGame(gameId: string) {
   const [scoringMarks, setScoringMarks] = useState<{ dead: Point[]; seki: Point[] } | null>(null);
   const [scoringConfirmedBy, setScoringConfirmedBy] = useState<Color[] | null>(null);
   const [isAiOpponent, setIsAiOpponent] = useState(false);
-  const [playedOnDevice, setPlayedOnDevice] = useState(false);
   const [katagoRank, setKatagoRank] = useState<string | null>(null);
+  // Where this game sits among its relatives: the one it was continued
+  // from, and the ones continued from it.
+  const [continuedFrom, setContinuedFrom] = useState<string | null>(null);
+  const [continuations, setContinuations] = useState<GameStateResponse['continuations']>([]);
   const [aiStalled, setAiStalled] = useState(false);
   const [timeControl, setTimeControl] = useState<StoredTimeControl>(null);
   const [mainTimeSeconds, setMainTimeSeconds] = useState<number | null>(null);
@@ -89,8 +93,9 @@ export function useGame(gameId: string) {
         setScoringMarks(game.scoringMarks ?? null);
         setScoringConfirmedBy(game.scoringConfirmedBy ?? null);
         setIsAiOpponent(game.isAiOpponent);
-        setPlayedOnDevice(game.playedOnDevice === true);
         setKatagoRank(game.katagoRank ?? null);
+        setContinuedFrom(game.continuedFrom ?? null);
+        setContinuations(game.continuations ?? []);
         setAiStalled(game.aiStalled === true);
         setTimeControl(game.timeControl);
         setMainTimeSeconds(game.mainTimeSeconds);
@@ -280,8 +285,9 @@ export function useGame(gameId: string) {
     markScoring,
     confirmScoring,
     isAiOpponent,
-    playedOnDevice,
     katagoRank,
+    continuedFrom,
+    continuations,
     aiStalled,
     timeControl,
     mainTimeSeconds,

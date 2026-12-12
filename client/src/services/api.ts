@@ -99,11 +99,12 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   scoringMarks?: { dead: Point[]; seki: Point[] } | null;
   scoringConfirmedBy?: Color[] | null;
   isAiOpponent: boolean;
-  // Played on a device (the iOS app) and only stored here: there is nothing
-  // to do to it from a browser but look at it. Optional: a server that
-  // predates sync never says so.
   // Optional: a server that predates KataGo games never sends it.
   katagoRank?: string | null;
+  // The game this one was continued from, and the games continued from it.
+  // Both optional: a server that predates them says nothing either way.
+  continuedFrom?: string | null;
+  continuations?: { id: string; title: string | null; createdAt: number }[];
   // The computer ran out of time on this position and the server stopped
   // waiting. Optional: a server that predates the field simply never
   // says so, and a stalled game looks like a thinking one, as before.
