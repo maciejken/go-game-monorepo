@@ -3404,8 +3404,17 @@ app.get('/api/games/:id', (req, res) => {
     scoringMarks: game.status === 'scoring' && isSharedScoring(game) ? readScoringMarks(game) : null,
     scoringConfirmedBy: game.status === 'scoring' && isSharedScoring(game) ? readScoringConfirmed(game) : null,
     isAiOpponent: isAiOpponentGame(game),
-    // The game this one was continued from, for the link back to it.
+    // The game this one was continued from, and the games continued from
+    // it: a position tried again is a game of its own, and these lead back
+    // and forth between them.
     continuedFrom: game.continued_from,
+    continuations: db
+      .prepare('SELECT id, title, created_at FROM games WHERE continued_from = ? ORDER BY created_at')
+      .all(game.id)
+      .map((row) => {
+        const made = row as { id: string; title: string | null; created_at: number };
+        return { id: made.id, title: made.title, createdAt: made.created_at };
+      }),
     katagoRank: game.katago_rank,
     // The engine didn't answer in time for this game. Shown to the player so
     // a waiting board isn't mistaken for a thinking one.

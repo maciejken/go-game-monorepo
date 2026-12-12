@@ -212,6 +212,12 @@ expect(countedAfter === countedBefore,
   `a variation was counted in the series (${countedBefore} before, ${countedAfter} after)`);
 expect((await alice('GET', `/api/games/${playedId}`)).body?.continuedFrom === null,
   'a game begun from an empty board names a parent');
+// The link goes both ways: the game it came from lists it.
+const parentState = await alice('GET', `/api/games/${playedId}`);
+const listed = (parentState.body?.continuations ?? []).map((game) => game.id);
+expect(listed.includes(branchId), `the game played does not list what was continued from it (${listed})`);
+expect((await alice('GET', `/api/games/${branchId}`)).body?.continuations?.length === 0,
+  'a game nobody continued lists continuations');
 
 // --- Logged out ---------------------------------------------------------
 

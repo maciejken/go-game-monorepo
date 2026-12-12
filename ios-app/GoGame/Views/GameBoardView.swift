@@ -741,6 +741,7 @@ struct GameBoardView: View {
                     moveVerdictRow(game)
                     gameGraphRow(game)
                 }
+                gameLinksRow(game)
 
                 // Order is board → mark mode → estimate: the picker and
                 // estimate text used to sit above the board (the estimate
@@ -2135,6 +2136,49 @@ struct GameBoardView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.horizontal)
         }
+    }
+
+    // The game this one was continued from, and the ones continued from it.
+    // Shown whether or not the game is over: a variation is most worth
+    // leaving while you are in the middle of one, wondering what it came
+    // out of.
+    @ViewBuilder
+    private func gameLinksRow(_ game: GameState) -> some View {
+        let continuations = game.continuations ?? []
+        if game.continuedFrom != nil || !continuations.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                if let parent = game.continuedFrom {
+                    Button {
+                        deepLinkRouter.targetGameId = parent
+                    } label: {
+                        Label("Continued from another game", systemImage: "arrow.turn.up.left")
+                    }
+                }
+                ForEach(continuations) { continuation in
+                    Button {
+                        deepLinkRouter.targetGameId = continuation.id
+                    } label: {
+                        Label(linkName(continuation), systemImage: "arrow.turn.down.right")
+                    }
+                }
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.top, 4)
+        }
+    }
+
+    /// What to call a game continued from this one: its own title when it
+    /// has been given one, and the day it was started otherwise.
+    private func linkName(_ link: GameLink) -> String {
+        if let title = link.title, !title.trimmingCharacters(in: .whitespaces).isEmpty {
+            return String(localized: "Continued: %@", defaultValue: "Continued: \(title)")
+        }
+        guard let createdAt = link.createdAt else { return String(localized: "Continued elsewhere") }
+        let day = Date(timeIntervalSince1970: Double(createdAt) / 1000)
+            .formatted(date: .abbreviated, time: .omitted)
+        return String(localized: "Continued on %@", defaultValue: "Continued on \(day)")
     }
 
     // How the game went, once it has been measured, and the button that

@@ -318,6 +318,12 @@ struct LocalTransport: GameTransport {
             isAiOpponent: record.computer != nil,
             aiStalled: nil,
             katagoRank: record.computer?.rank,
+            continuedFrom: record.continuedFrom,
+            // Scanned rather than kept: a phone holds tens of games, not
+            // thousands, and an index would be another thing to keep true.
+            continuations: store.all()
+                .filter { $0.continuedFrom == record.id }
+                .map { GameLink(id: $0.id, title: $0.title, createdAt: $0.createdAt) },
             komi: record.komi,
             createdAt: record.createdAt,
             tags: record.tagList,

@@ -1,5 +1,14 @@
 import Foundation
 
+// A game named only well enough to offer it as a link: the one this game
+// was continued from, or one continued from it.
+struct GameLink: Codable, Identifiable, Equatable {
+    let id: String
+    let title: String?
+    /// Epoch milliseconds, for naming a game that was never given a title.
+    let createdAt: Int?
+}
+
 // Mirrors client/src/services/api.ts's resultBreakdown shape.
 struct ResultBreakdown: Codable {
     let black: Double
@@ -62,6 +71,11 @@ struct GameState: Codable {
     // The rank KataGo was created to play like; nil for any other game, and
     // from a server that predates it.
     var katagoRank: String?
+    // The game this one was continued from, and the games continued from it:
+    // a position tried again is a game of its own, and these are what lead
+    // back and forth between them. Both nil from a server that predates them.
+    var continuedFrom: String?
+    var continuations: [GameLink]?
     let komi: Double
     // Epoch milliseconds. Optional so the app still decodes against a
     // server that predates this field being added to GET /api/games/:id.
