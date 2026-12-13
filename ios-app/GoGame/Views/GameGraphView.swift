@@ -27,7 +27,52 @@ struct GameGraphView: View {
     /// The move the board is showing, marked so the graph and the board
     /// cannot disagree about where you are.
     let selected: Int?
+    /// What there is to say about the move being looked at, written on its
+    /// line: what it cost, or that it was a good one. This is the review's
+    /// only word about a move, so that stepping through a game cannot
+    /// change the height of anything.
+    struct Note {
+        let text: String
+        /// A star for a move worth praising, in the yellow, which is a
+        /// fill: it is a shape here, not a word, and reads at this size.
+        let praised: Bool
+    }
+
+    let selectedNote: Note?
+
+    /// How wide the note turned out, measured rather than assumed: it is a
+    /// sentence in nine languages, and it has to be kept inside the chart
+    /// whichever one it is in.
+    @State private var noteWidth: CGFloat = 0
+
+    private struct NoteWidth: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    }
     let onSelect: (Int) -> Void
+
+    /// Whole game, or a window of about as many moves as the list used to
+    /// show. A whole game on a phone is a point and a half per move, which
+    /// no thumb can pick out; zoomed in it is nearer twenty.
+    @State private var zoomedIn = false
+
+    /// Moves across the chart when it is zoomed in — roughly what the moves
+    /// list fitted on screen, which is the granularity this is standing in
+    /// for.
+    private static let windowWidth = 24
+
+    /// The window follows the move being looked at, the way the list used
+    /// to scroll it to the middle. So there is nothing else to steer: the
+    /// chevrons and the curve both move the selection, and the view comes
+    /// along. It stops following at either end rather than showing empty
+    /// chart past the first or last move.
+    private var window: ClosedRange<Int> {
+        let last = max(leads.count - 1, 1)
+        guard zoomedIn, last > Self.windowWidth else { return 0...last }
+        let middle = (selected ?? 0) - Self.windowWidth / 2
+        let lower = min(max(middle, 0), last - Self.windowWidth)
+        return lower...(lower + Self.windowWidth)
+    }
 
     private struct Reading: Identifiable {
         let moveNumber: Int
@@ -101,6 +146,7 @@ struct GameGraphView: View {
                     .accessibilityLabel(Text("Move \(reading.moveNumber)"))
             }
         }
+        .chartXScale(domain: window)
         .chartYScale(domain: -span...span)
         // Without this the capped line is drawn straight on past the top of
         // the chart and over whatever sits above it.
@@ -132,9 +178,93 @@ struct GameGraphView: View {
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in select(at: value.location, proxy: proxy, geometry: geometry) }
                     )
+                // Drawn in the overlay rather than as a Charts annotation,
+                // which is laid out outside the plot: the plot would lose
+                // the height the note takes, and the curve would move every
+                // time the note appeared. An overlay costs the chart
+                // nothing.
+                if let selectedNote, let selected, let plot = proxy.plotFrame,
+                   let offset = proxy.position(forX: selected) {
+                    let frame = geometry[plot]
+                    // Along the top, unless the curve is up there too: a
+                    // lead at or near the cap runs along the top of the
+                    // chart, and the note would be written over it. Then it
+                    // drops to the level line in the middle, which the
+                    // curve has by definition left if it is up at the cap.
+                    let lead = Double(leads[min(max(selected, 0), leads.count - 1)])
+                    let high = min(max(lead, -span), span) > span / 2
+                    // Half the note, so it stops at the chart's edge rather
+                    // than hanging off it — and never more than half the
+                    // chart, so a note too long for the width sits in the
+                    // middle instead of being pushed off the other side.
+                    let half = min(noteWidth / 2 + 4, frame.width / 2)
+                    HStack(spacing: 4) {
+                        if selectedNote.praised {
+                            Image(systemName: "star.fill").foregroundStyle(Igo5.yellow)
+                        }
+                        Text(selectedNote.text)
+                    }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        // Sized to the words, so the capsule is not a wide
+                        // empty box around a short one.
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(.background.opacity(0.8), in: Capsule())
+                        .background {
+                            GeometryReader { note in
+                                Color.clear.preference(key: NoteWidth.self, value: note.size.width)
+                            }
+                        }
+                        .onPreferenceChange(NoteWidth.self) { noteWidth = $0 }
+                        // Kept clear of either edge, so a note on the first
+                        // or last move is still readable whole.
+                        .position(
+                            x: min(max(frame.minX + offset, frame.minX + half), frame.maxX - half),
+                            y: high ? frame.midY - 12 : frame.minY + 10
+                        )
+                        .allowsHitTesting(false)
+                }
             }
         }
         .frame(height: 140)
+        // Pinch as well as the button, since a chart is a thing people
+        // pinch. Simultaneous rather than ahead of the tap underneath:
+        // a pinch needs two fingers, so the first one still lands as a
+        // selection, and the move it picks is the one the window then
+        // opens around — which is what pinching somewhere means anyway.
+        //
+        // There are two states rather than a scale, so this reads a
+        // threshold instead of a factor: far enough apart is in, far
+        // enough together is out.
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    if value.magnification > 1.3 {
+                        zoomedIn = true
+                    } else if value.magnification < 0.77 {
+                        zoomedIn = false
+                    }
+                }
+        )
+        // In the corner of the chart rather than in a row of its own: a row
+        // would cost the height this is meant to save. Not one of the
+        // design system's circular icon buttons either — at 46pt one would
+        // cover a third of the chart. A glyph with a tap target around it,
+        // like an axis label you can press.
+        .overlay(alignment: .topTrailing) {
+            Button { zoomedIn.toggle() } label: {
+                Image(systemName: zoomedIn ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(zoomedIn ? Text("Show the whole game") : Text("Zoom in"))
+        }
         // Read as one shape, not as 300 stops: the moves list beside it is
         // where VoiceOver steps move by move.
         .accessibilityElement(children: .ignore)

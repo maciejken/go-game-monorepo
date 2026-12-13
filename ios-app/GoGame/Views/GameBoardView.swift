@@ -739,11 +739,26 @@ struct GameBoardView: View {
 
                 if isReviewing(game) {
                     if let entry = reviewEntry {
+                        // The spinner rides at the end of this line rather
+                        // than taking one of its own: it says this move is
+                        // being looked at, which is a note about the move
+                        // the line already names.
                         Text("\(entry.moveNumber). \(describeEntry(entry, size: game.size))")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
                             .padding(.horizontal)
+                            // Over the end of the line, not after it: in the
+                            // line the text shifted left every time a move
+                            // was being looked at.
+                            .overlay(alignment: .trailing) {
+                                if assessingMoveNumber == assessmentKey, assessmentKey != nil {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .padding(.trailing)
+                                }
+                            }
                     }
                 } else if let lastEvent = game.lastEvent {
                     // Independent of the board itself: a pass leaves no
@@ -761,35 +776,46 @@ struct GameBoardView: View {
                 }
 
                 if isReviewing(game), let history {
+                    // The graph says what the list says, in less room: both
+                    // are the game in order, and the curve adds how it was
+                    // going. So the list stands down once the curve is
+                    // drawn, and stepping is the footer's chevrons and a
+                    // tap on the curve. Until then it is the only way
+                    // through the game, so it stays.
+                    //
                     // Extra breathing room beyond the VStack's own 12pt
                     // spacing, so the move list doesn't crowd right up
                     // against the description line above it.
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(history.moves, id: \.moveNumber) { entry in
-                                    moveChainMarker(entry, size: game.size)
-                                        .id(entry.moveNumber)
+                    if !graphIsDrawn {
+                        ScrollViewReader { proxy in
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(history.moves, id: \.moveNumber) { entry in
+                                        moveChainMarker(entry, size: game.size)
+                                            .id(entry.moveNumber)
+                                    }
                                 }
+                                .padding(.horizontal)
+                                .padding(.vertical, 8)
                             }
-                            .padding(.horizontal)
-                            .padding(.vertical, 8)
-                        }
-                        .padding(.top, 8)
-                        .onChange(of: reviewMoveNumber) { _, newValue in
-                            guard let newValue else { return }
-                            withAnimation { proxy.scrollTo(newValue, anchor: .center) }
-                        }
-                        .task {
-                            if let reviewMoveNumber {
-                                proxy.scrollTo(reviewMoveNumber, anchor: .center)
+                            .padding(.top, 8)
+                            .onChange(of: reviewMoveNumber) { _, newValue in
+                                guard let newValue else { return }
+                                withAnimation { proxy.scrollTo(newValue, anchor: .center) }
+                            }
+                            .task {
+                                if let reviewMoveNumber {
+                                    proxy.scrollTo(reviewMoveNumber, anchor: .center)
+                                }
                             }
                         }
                     }
-                    // Below the list, not above it: the move list is what you
-                    // step through, and a row that changes height above it
-                    // would shift the thing your finger is aiming at.
-                    moveVerdictRow(game)
+                    // The graph first, the verdict under it. Whatever you
+                    // step through is what has to hold still, and that is
+                    // the graph now the list has gone: the verdict is a
+                    // row that is empty on an ordinary move, a line on a
+                    // good one and two lines on a mistake, so above the
+                    // graph it moved the graph on every step.
                     gameGraphRow(game)
                 }
                 gameLinksRow(game)
@@ -1449,50 +1475,19 @@ struct GameBoardView: View {
         case "scoring":
             finalizeButton(game)
         default:
-            // While a hint is up the footer is the hint's. Stepping to
-            // another move would leave the suggestion behind, and the one
-            // thing worth doing from this position is playing it out — so
-            // the button already under the thumb does that, and the arrows
-            // stand down until the hint does. It is the only action on the
-            // screen in that moment, which is what makes it the primary one.
-            if let moveNumber = tryableHintMove {
-                Button { Task { await continueGame(from: moveNumber - 1) } } label: {
-                    Image(systemName: "arrow.turn.down.right")
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
-                }
-                .buttonStyle(.igo5PrimaryCircle)
-                .disabled(isBusy)
-                .accessibilityLabel(Text("Try it"))
-            } else if let shortResult = game.shortResult {
-                // Same fill-the-shape-with-the-winner's-color treatment as
-                // the in-progress turn marker, just a touch bigger (52pt vs
-                // 44pt) since it also has to hold text. The size itself
-                // stays fixed regardless of score length ("B+5.5" vs
-                // "W+123.5") — .minimumScaleFactor shrinks the font instead
-                // of the button growing, so the footer's center slot never
-                // shifts width across game phases.
-                // Winner's colour fills the whole button via the glass
-                // style's tint, with nothing drawn over it — see the turn
-                // marker above: an overlaid rim is a separate layer that
-                // can't stretch with the material, so it stays a rigid
-                // circle while the glass deforms under a press, which is
-                // exactly what made this read as a static disc sitting in
-                // a glass button. The text is the only thing inside, and
-                // takes the contrasting colour since the fill is opaque.
-                let winnerIsBlack = shortResult.hasPrefix("B")
-                let tint: Color = winnerIsBlack ? .black : .white
-                let textColor: Color = winnerIsBlack ? .white : .black
-                let label = Text(shortResult)
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-                    .foregroundStyle(textColor)
-                    .frame(width: 52, height: 52)
-                // Flanking First/Last review-nav buttons, ~62% the result
-                // button's size, per request — no separate Prev/Next: those
-                // happen by tapping a stone directly in the move-chain strip
-                // instead, to keep this footer row from getting crowded.
+            // The review's footer: the chevrons step through the game, and
+            // the middle says where you are. The result normally, or what
+            // this move cost when it cost something — and pressing it opens
+            // what it shows, the result sheet or the better move, which is
+            // the bargain the result button has always made.
+            //
+            // Showing the hint and playing it out are never the same place.
+            // One tap apart under the same thumb is how "Try it" came to be
+            // pressed by accident. So the middle shows the hint and hides it
+            // again, without changing while it is up, and playing it out
+            // appears to the right, where the next move would have been.
+            let lost = hintablePointsLost
+            if game.shortResult != nil || lost != nil {
                 HStack(spacing: 8) {
                     ReviewNavButton(
                         systemName: "chevron.left",
@@ -1500,36 +1495,99 @@ struct GameBoardView: View {
                         step: { goToMove((reviewMoveNumber ?? 0) - 1) },
                         jump: { goToMove(0) }
                     )
-                    if #available(iOS 26.0, *) {
-                        Button {
-                            showResultSheet = true
-                        } label: {
-                            label
+                    if let lost {
+                        // Yellow filled, ink on top: the design system's
+                        // primary, because on a move that gave points away
+                        // this is the thing worth pressing.
+                        footerDisc(tint: Igo5.yellow) { showsBetterMove.toggle() } label: {
+                            // A minus rather than the note's "~": in a
+                            // circle this reads as a score, and a score that
+                            // went down says so with a sign. Sign and digits
+                            // centred together as one number — hanging the
+                            // sign outside kept the digits on the same spot
+                            // from move to move, but only one move's number
+                            // is ever on screen, so there was nothing for
+                            // that to line up with.
+                            Text(verbatim: "−\(lost)")
+                                .font(.title3.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.4)
+                                .foregroundStyle(Igo5.ink)
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(tint)
-                        .buttonBorderShape(.circle)
-                    } else {
-                        Button {
-                            showResultSheet = true
-                        } label: {
-                            // 52 pt of label in glass renders 66; the same
-                            // padding the glass adds, so this is as big.
-                            label
-                                .padding(7)
-                                .background(tint, in: Circle())
-                                .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
+                        .accessibilityLabel(Text(String(
+                            localized: "~%lld points lost", defaultValue: "~\(lost) points lost"
+                        )))
+                    } else if let shortResult = game.shortResult {
+                        // The winner's colour fills the whole button, with
+                        // nothing drawn over it — see the turn marker above:
+                        // an overlaid rim is a separate layer that can't
+                        // stretch with the material, so it stays a rigid
+                        // circle while the glass deforms under a press. The
+                        // text is the only thing inside, and takes the
+                        // contrasting colour since the fill is opaque. Its
+                        // size is fixed whatever the score reads ("B+5.5" or
+                        // "W+123.5"): .minimumScaleFactor shrinks the font
+                        // rather than letting the button grow.
+                        let winnerIsBlack = shortResult.hasPrefix("B")
+                        footerDisc(tint: winnerIsBlack ? .black : .white) { showResultSheet = true } label: {
+                            Text(shortResult)
+                                .font(.footnote.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.4)
+                                .foregroundStyle(winnerIsBlack ? Color.white : Color.black)
                         }
-                        .buttonStyle(.plain)
                     }
-                    ReviewNavButton(
-                        systemName: "chevron.right",
-                        disabled: history == nil || reviewMoveNumber == (history?.moves.count ?? 1) - 1,
-                        step: { goToMove((reviewMoveNumber ?? 0) + 1) },
-                        jump: { goToMove((history?.moves.count ?? 1) - 1) }
-                    )
+                    if let moveNumber = tryableHintMove {
+                        // The size of the chevron it stands in for, not of
+                        // the middle: starting a new game is not the biggest
+                        // thing on the screen.
+                        Button { Task { await continueGame(from: moveNumber - 1) } } label: {
+                            Image(systemName: "arrow.turn.down.right")
+                                .font(.system(size: 17, weight: .semibold))
+                                .frame(width: Igo5.compactCircleDiameter, height: Igo5.compactCircleDiameter)
+                        }
+                        .buttonStyle(.igo5PrimaryCircle)
+                        .disabled(isBusy)
+                        .accessibilityLabel(Text("Try it"))
+                    } else {
+                        ReviewNavButton(
+                            systemName: "chevron.right",
+                            disabled: history == nil || reviewMoveNumber == (history?.moves.count ?? 1) - 1,
+                            step: { goToMove((reviewMoveNumber ?? 0) + 1) },
+                            jump: { goToMove((history?.moves.count ?? 1) - 1) }
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    /// The round thing in the middle of the review's footer. It shows
+    /// something about the move you are on, and pressing it opens that
+    /// thing. One shape and one size whichever it shows, so stepping
+    /// through a game never shuffles the row.
+    @ViewBuilder
+    private func footerDisc<Label: View>(
+        tint: Color,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        let content = label().frame(width: 52, height: 52)
+        if #available(iOS 26.0, *) {
+            Button(action: action) { content }
+                .buttonStyle(.glassProminent)
+                .tint(tint)
+                .buttonBorderShape(.circle)
+        } else {
+            // 52pt of label in glass renders 66; the same padding the glass
+            // adds, so this is as big.
+            Button(action: action) {
+                content
+                    .padding(7)
+                    .background(tint, in: Circle())
+                    .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -2528,6 +2586,15 @@ struct GameBoardView: View {
     /// made from just before it. Playing the suggestion out starts one move
     /// earlier than the move selected, which is the position the board is
     /// already showing while a hint is up.
+    /// What this move cost, when there is a better move on the board to
+    /// show for it: what the middle of the footer offers to open.
+    private var hintablePointsLost: Int? {
+        guard let moveNumber = assessmentKey, moveNumber > 0, let game,
+              case let .mistake(points, better)? = verdict(moveNumber, in: game),
+              case .move = better else { return nil }
+        return Int(points.rounded())
+    }
+
     private var tryableHintMove: Int? {
         guard betterMoveShown != nil, let moveNumber = assessmentKey, moveNumber > 0 else { return nil }
         return moveNumber
@@ -2544,25 +2611,37 @@ struct GameBoardView: View {
     // when it is one of the person's own. The row keeps its height whatever
     // it says, so the move list below it does not jump from move to move.
     @ViewBuilder
-    private func moveVerdictRow(_ game: GameState) -> some View {
-        if canAssessMoves(game) {
-            Group {
-                if let moveNumber = assessmentKey {
-                    if let verdict = verdict(moveNumber, in: game) {
-                        verdictContent(verdict)
-                    } else if assessingMoveNumber == moveNumber {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("Checking this move…")
-                        }
-                    }
-                }
+    /// What the graph writes on the move being looked at. The whole of the
+    /// review's commentary: a mistake says what it cost, a good move is
+    /// praised, and an ordinary one has nothing said about it. It lives on
+    /// the chart rather than in a row of its own because a row that is
+    /// empty, then one line, then two, moves everything under it on every
+    /// step through the game.
+    private func graphNote(_ game: GameState) -> GameGraphView.Note? {
+        guard canAssessMoves(game), let moveNumber = assessmentKey,
+              let verdict = verdict(moveNumber, in: game)
+        else { return nil }
+        switch verdict {
+        case .good:
+            return GameGraphView.Note(
+                text: String(localized: "Good move: stronger players choose it"), praised: true
+            )
+        case let .mistake(points, better):
+            let lost = Int(points.rounded())
+            if case .pass = better {
+                return GameGraphView.Note(
+                    text: String(localized: "~%lld points lost: pass was better",
+                                 defaultValue: "~\(lost) points lost: pass was better"),
+                    praised: false
+                )
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.horizontal)
+            // The middle button shows the number; this says what it means.
+            return GameGraphView.Note(
+                text: String(localized: "~%lld points lost", defaultValue: "~\(lost) points lost"),
+                praised: false
+            )
+        case .ordinary:
+            return nil
         }
     }
 
@@ -2622,6 +2701,7 @@ struct GameBoardView: View {
                         mistakes: gameReview.biggestMistakes(size: game.size, reference: referenceRank),
                         goodMoves: gameReview.goodMoves(size: game.size, reference: referenceRank),
                         selected: reviewMoveNumber,
+                        selectedNote: graphNote(game),
                         onSelect: { goToMove($0) }
                     )
                 }
@@ -2636,41 +2716,6 @@ struct GameBoardView: View {
             }
             .padding(.horizontal)
             .padding(.top, 4)
-        }
-    }
-
-    @ViewBuilder
-    private func verdictContent(_ verdict: MoveVerdict) -> some View {
-        switch verdict {
-        case .good:
-            Label("Good move: stronger players choose it", systemImage: "star.fill")
-        case let .mistake(points, better):
-            let lost = Int(points.rounded())
-            if case .pass = better {
-                Label(String(localized: "~%lld points lost: pass was better",
-                             defaultValue: "~\(lost) points lost: pass was better"),
-                      systemImage: "exclamationmark.circle")
-            } else {
-                VStack(spacing: 8) {
-                    HStack(spacing: 12) {
-                        Label(String(localized: "~%lld points lost", defaultValue: "~\(lost) points lost"),
-                              systemImage: "exclamationmark.circle")
-                        // A circle of a fixed size, the same one the cancel
-                        // move button uses: a button whose word changes
-                        // changes width with it, and the row around it
-                        // shifts every time the hint goes up or down.
-                        Button { showsBetterMove.toggle() } label: {
-                            Image(systemName: showsBetterMove ? "xmark" : "questionmark")
-                                .font(.system(size: 17, weight: .semibold))
-                                .frame(width: Igo5.compactCircleDiameter, height: Igo5.compactCircleDiameter)
-                        }
-                        .buttonStyle(.igo5GhostCircle)
-                        .accessibilityLabel(showsBetterMove ? "Hide" : "Hint")
-                    }
-                }
-            }
-        case .ordinary:
-            EmptyView()
         }
     }
 
