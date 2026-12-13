@@ -144,9 +144,38 @@ Button(action: step) { icon }.buttonStyle(.igo5GhostCircle)
   own rule — one primary per screen, the affirmative action — it has the better
   claim to primary than anything else on the game list.
 
-The turn marker and the result button keep their own treatment: both are
-indicators that happen to be tappable, not actions, and the turn marker's fill
-carries the colour whose turn it is.
+### The centre button
+
+The circle in the middle of the footer is one slot that says whatever the game
+needs it to say. At rest it is an indicator that happens to be tappable — the
+turn marker, whose fill carries the colour whose turn it is, or the short
+result, which opens the result sheet — and in those states it takes neither of
+the circle styles.
+
+But when the game enters a state with one obvious thing to do, that slot
+becomes the action, in `.igo5PrimaryCircle`, and whatever shared the row with
+it stands down. It is a contextual dispatcher: what it does depends on the
+temporary state the game is in, and that is deliberate rather than a lapse in
+the one-primary-per-screen rule. In such a state it *is* the one primary, by
+being the only action offered.
+
+The first of these is the review hint. With a hint up, the board shows the
+position before the move played with the suggestion on it instead, so the
+prev/next arrows have nothing truthful to step through; they are hidden, and
+the centre button starts the variation that plays the suggestion out
+(`arrow.turn.down.right`, the same glyph the links to continued games use).
+Dismissing the hint restores the arrows and the result.
+
+Two things this costs, both accepted. The result sheet is unreachable while a
+hint is up — one tap of the hint's own dismiss brings it back. And the rule
+above has to be read as "indicators at rest", not "indicators always".
+
+Why it is worth it: the centre of the footer is the easiest place on the
+screen for a thumb, and an action put anywhere else competes with whatever is
+near it. The first attempt put *Try it* in the verdict row, where it was
+pressed by mistake; moving it to its own line below helped only until the eye
+noticed both were still on the same centre line. Giving the action the slot
+the thumb is already going to solves what moving it around could not.
 
 `Color.accentColor` is still the system blue — there is no `AccentColor` asset in
 the catalogue, and there should not be one. Setting it to the yellow would tint

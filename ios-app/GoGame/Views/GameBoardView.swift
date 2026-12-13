@@ -1369,7 +1369,22 @@ struct GameBoardView: View {
         case "scoring":
             finalizeButton(game)
         default:
-            if let shortResult = game.shortResult {
+            // While a hint is up the footer is the hint's. Stepping to
+            // another move would leave the suggestion behind, and the one
+            // thing worth doing from this position is playing it out — so
+            // the button already under the thumb does that, and the arrows
+            // stand down until the hint does. It is the only action on the
+            // screen in that moment, which is what makes it the primary one.
+            if let moveNumber = tryableHintMove {
+                Button { Task { await continueGame(from: moveNumber - 1) } } label: {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
+                }
+                .buttonStyle(.igo5PrimaryCircle)
+                .disabled(isBusy)
+                .accessibilityLabel(Text("Try it"))
+            } else if let shortResult = game.shortResult {
                 // Same fill-the-shape-with-the-winner's-color treatment as
                 // the in-progress turn marker, just a touch bigger (52pt vs
                 // 44pt) since it also has to hold text. The size itself
@@ -2167,6 +2182,15 @@ struct GameBoardView: View {
     }
 
 
+    /// The move a hint is being shown for, when there is a new game to be
+    /// made from just before it. Playing the suggestion out starts one move
+    /// earlier than the move selected, which is the position the board is
+    /// already showing while a hint is up.
+    private var tryableHintMove: Int? {
+        guard betterMoveShown != nil, let moveNumber = assessmentKey, moveNumber > 0 else { return nil }
+        return moveNumber
+    }
+
     private var betterMoveShown: Point? {
         guard showsBetterMove, let moveNumber = assessmentKey, let game,
               case let .mistake(_, better)? = verdict(moveNumber, in: game),
@@ -2300,21 +2324,6 @@ struct GameBoardView: View {
                         }
                         .buttonStyle(.igo5GhostCircle)
                         .accessibilityLabel(showsBetterMove ? "Hide" : "Hint")
-                    }
-                    // On its own line, below: beside the hint button it was
-                    // close enough to be pressed by mistake, and starting a
-                    // new game is not something to do by accident.
-                    //
-                    // It begins the new game one move earlier than the one
-                    // selected, which is the position on the board while a
-                    // hint is shown, so the suggested move can be played
-                    // instead of the one that lost the points. Continue
-                    // playing in the result sheet is untouched and still
-                    // starts from the move selected.
-                    if showsBetterMove, let moveNumber = assessmentKey, moveNumber > 0 {
-                        Button("Try it") { Task { await continueGame(from: moveNumber - 1) } }
-                            .buttonStyle(.igo5Secondary)
-                            .disabled(isBusy)
                     }
                 }
             }
