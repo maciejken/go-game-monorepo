@@ -182,6 +182,10 @@ struct GameBoardView: View {
             var published = record
             published.publishedGameId = publishedId
             try? OfflineGameStore.shared.save(published)
+            // The game measured itself as it was played; the copy on the
+            // server is the same game, so it opens with its graph already
+            // drawn instead of working the whole thing out again.
+            GameReviewStore.shared.keep(record.id, alsoAs: publishedId)
             noticeMessage = String(localized: "This game is now on the server, in your games list.")
         } catch {
             errorMessage = error.localizedDescription

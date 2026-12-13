@@ -223,6 +223,15 @@ final class GameReviewStore {
         _ = try? FileManager.default.replaceItemAt(destination, withItemAt: temporary)
     }
 
+    /// Kept under a second name, for a game published to the server: the
+    /// server gives the copy an id of its own, and a file named after the
+    /// id it had here is a file the published game will never look for.
+    /// The moves are the same moves, so every number in it still stands.
+    func keep(_ gameId: String, alsoAs other: String) {
+        guard let data = try? Data(contentsOf: url(for: gameId)) else { return }
+        try? data.write(to: url(for: other), options: .atomic)
+    }
+
     /// Dropped when its game is, so a deleted game leaves nothing behind.
     func delete(_ gameId: String) {
         try? FileManager.default.removeItem(at: url(for: gameId))

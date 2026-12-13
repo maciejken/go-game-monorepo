@@ -1146,6 +1146,14 @@ do {
     expect(store.review(for: "a-game", matching: played + [.move(color: .white, point: Point(x: 9, y: 9))]) == review,
            "review store: a game carried on from where it was is still good")
 
+    // Published, a game is given a new id by the server, and the review
+    // has to answer to that name too or the graph is measured again.
+    store.keep("a-game", alsoAs: "published-id")
+    expect(store.review(for: "published-id", matching: played) == review,
+           "review store: a published game keeps what was measured here")
+    expect(store.review(for: "not-published", matching: played).leads.isEmpty,
+           "review store: and only the game published got it")
+
     // A handicap game opens with a placement that is nobody's move, so the
     // count of events and the count of moves differ. Comparing one against
     // the other threw away every handicap game's measurements.
