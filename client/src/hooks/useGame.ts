@@ -39,7 +39,6 @@ export function useGame(gameId: string) {
   const [blackUserId, setBlackUserId] = useState<string | null>(null);
   const [whiteUserId, setWhiteUserId] = useState<string | null>(null);
   const [myColor, setMyColor] = useState<MyColor>(null);
-  const [pendingUndoBy, setPendingUndoBy] = useState<Color | null>(null);
   const [endReason, setEndReason] = useState<EndReason>(null);
   const [pendingReopenBy, setPendingReopenBy] = useState<Color | null>(null);
   const [scoringMarks, setScoringMarks] = useState<{ dead: Point[]; seki: Point[] } | null>(null);
@@ -87,7 +86,6 @@ export function useGame(gameId: string) {
         setBlackUserId(game.blackUserId);
         setWhiteUserId(game.whiteUserId);
         setMyColor(game.myColor);
-        setPendingUndoBy(game.pendingUndoBy);
         setEndReason(game.endReason);
         setPendingReopenBy(game.pendingReopenBy);
         setScoringMarks(game.scoringMarks ?? null);
@@ -277,7 +275,6 @@ export function useGame(gameId: string) {
     blackUserId,
     whiteUserId,
     myColor,
-    pendingUndoBy,
     endReason,
     pendingReopenBy,
     scoringMarks,

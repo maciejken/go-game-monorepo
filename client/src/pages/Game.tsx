@@ -292,7 +292,7 @@ function GameView({ gameId }: GameViewProps) {
     clearError,
   } = useGame(gameId);
   const { history, error: historyError, load: loadHistory, clearError: clearHistoryError } = useGameHistory(gameId);
-  const { user, features } = useAuth();
+  const { user } = useAuth();
   const { confirm: confirmDialog, alert: alertDialog } = useDialog();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();

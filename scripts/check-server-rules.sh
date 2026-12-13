@@ -4,6 +4,27 @@
 # you care about: the file lives in a temp directory and goes with it.
 set -e
 cd "$(dirname "$0")/.."
+
+# What the Pi runs on a push, run here first so a push cannot be the thing
+# that finds a type error. Worth its own step even though the checks below
+# boot the real server: they run it from source through tsx, which compiles
+# each file as it is loaded and never looks at the client at all.
+#
+# It has to be this command and not `tsc --noEmit`. The client's tsconfig is
+# a solution file holding nothing but references, so `--noEmit` against it
+# checks no sources whatever and passes on a client that cannot build; the
+# build runs `tsc -b`, which follows the references and also refuses an
+# unused local. A removed feature once left two of those behind and the
+# deploy was what caught them.
+echo "building every workspace, as a deploy does"
+BUILD_LOG=$(mktemp)
+if ! npm run build > "$BUILD_LOG" 2>&1; then
+  grep -E 'error|Error' "$BUILD_LOG" | head -20
+  echo "the build failed; the whole log is in $BUILD_LOG"
+  exit 1
+fi
+rm -f "$BUILD_LOG"
+
 WORK=$(mktemp -d)
 PORT=${FLOW_PORT:-3010}
 cleanup() {
