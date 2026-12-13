@@ -40,6 +40,10 @@ struct BoardGridView: View {
     // at the point being named.
     var highlightColumn: Int?
     var highlightRow: Int?
+    /// Green for the coordinate field, which only ever shows a point it has
+    /// already accepted. Aiming with the turn button sets its own: yellow
+    /// while the thumb is still choosing, then the answer.
+    var highlightColor: Color = .green
     let onTap: (Int, Int) -> Void
 
     private let woodColor = Color(red: 0.863, green: 0.718, blue: 0.447)
@@ -66,9 +70,6 @@ struct BoardGridView: View {
                                 with: .color(.black.opacity(0.55))
                             )
                         }
-                        // The same system green as the entry field's valid
-                        // tick, so the lines and the icon read as one signal.
-                        let highlightColor = Color.green
                         if let highlightColumn, highlightColumn >= 0, highlightColumn < size {
                             let pos = cell / 2 + CGFloat(highlightColumn) * cell
                             context.stroke(

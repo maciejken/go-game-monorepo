@@ -200,6 +200,38 @@ struct GameBoardView: View {
     // the setting rather than removing the suggestion: counting a game out
     // is a thing worth learning, and being handed the answer skips it.
     @AppStorage("go-suggest-dead-stones") private var suggestsDeadStones = true
+    // Holding the turn button puts a crosshair on the board and steers it
+    // with the thumb. A point on a 19x19 board is about a third of a
+    // thumb's width, and the board is at the top of the screen; this aims
+    // from the bottom, and as precisely as the thumb can be read rather
+    // than as precisely as it can be placed.
+    @AppStorage("go-aim-with-button") private var aimWithButton = false
+    /// Where the crosshair is; nil when nobody is aiming.
+    @State private var aim: Point?
+    /// How far the thumb has shifted from where the hold began, which is
+    /// what the crosshair's speed is read from, and the part of a line it
+    /// has crossed but not yet completed.
+    @State private var aimOffset: CGSize = .zero
+    @State private var aimCarry: CGSize = .zero
+    /// The loop that keeps the crosshair moving for as long as the thumb
+    /// is held off centre.
+    @State private var aimDrift: Task<Void, Never>?
+    /// Which way each axis is currently being pushed (-1, 0, 1), so that
+    /// the start of a push can be told from its continuation.
+    @State private var aimPushX = 0
+    @State private var aimPushY = 0
+    /// Lines a second the crosshair is actually travelling, which chases
+    /// the speed the thumb is asking for rather than jumping to it.
+    @State private var aimRateX: Double = 0
+    @State private var aimRateY: Double = 0
+    /// How long each axis has been pushed the way it is being pushed,
+    /// which is what the pause before it starts repeating is measured
+    /// against.
+    @State private var aimHeldX: Double = 0
+    @State private var aimHeldY: Double = 0
+    /// What the referee said about the point, once the thumb has lifted:
+    /// nil while still choosing, which is what the yellow lines mean.
+    @State private var aimAccepted: Bool?
     @State private var coordinateText = ""
     @State private var coordinateEditing = false
     @FocusState private var coordinateFocused: Bool
@@ -662,15 +694,16 @@ struct GameBoardView: View {
                     // the stone it would have been.
                     pendingMove: game.status == "in_progress" ? pendingMove : betterMoveShown,
                     pendingMoveColor: game.status == "in_progress" ? game.currentColor : (reviewEntry?.color ?? game.currentColor),
-                    highlightColumn: coordinateEntryEnabled && isInteractive(game)
+                    highlightColumn: aim?.x ?? (coordinateEntryEnabled && isInteractive(game)
                         ? partialColumn(coordinateText, size: game.size)
-                        : nil,
+                        : nil),
                     // Only once the row is there too, and only until the
                     // move is played — playCoordinate clears the field,
                     // which takes both lines with it.
-                    highlightRow: coordinateEntryEnabled && isInteractive(game)
+                    highlightRow: aim?.y ?? (coordinateEntryEnabled && isInteractive(game)
                         ? parseCoordinate(coordinateText, size: game.size)?.y
-                        : nil,
+                        : nil),
+                    highlightColor: aimColour,
                     onTap: { x, y in
                         // On the tap itself, not on the move landing: the
                         // feedback is for the touch, and a move played over
@@ -893,6 +926,7 @@ struct GameBoardView: View {
             // For anyone the board doesn't work for — VoiceOver skips it
             // entirely — or who would rather type the coordinate than tap.
             Toggle("Enter moves as coordinates", isOn: $coordinateEntryEnabled)
+            Toggle("Hold the turn button to aim", isOn: $aimWithButton)
             Toggle("Keep the screen awake", isOn: $keepScreenAwake)
             Toggle("Haptic feedback", isOn: $hapticsEnabled)
             if ComputerOpponent.isAvailable {
@@ -1289,6 +1323,12 @@ struct GameBoardView: View {
             // cancel button beside it.
             let confirming = isAwaitingConfirmation(game)
             let action: () -> Void = {
+                // A hold that aimed also ends in a release on the button,
+                // and the button cannot tell that apart from a tap. The
+                // crosshair can: it is up from the moment the hold takes
+                // until half a second after the thumb lifts, which covers
+                // the release exactly.
+                guard aim == nil else { return }
                 if confirming {
                     Task { await confirmPendingMove() }
                 } else if game.myColor != nil {
@@ -1308,6 +1348,38 @@ struct GameBoardView: View {
             let tick = Image(systemName: "checkmark")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(game.currentColor == .black ? Color.white : Color.black)
+            // Up while the thumb is still choosing, gone once the referee
+            // has answered and the lines have turned green or red.
+            let steering = aim != nil && aimAccepted == nil
+            let compass = aimCompass(ink: game.currentColor == .black ? Color.white : Color.black)
+            // Held rather than tapped: the hold puts the crosshair up and
+            // the thumb then steers it. Alongside the button's own gesture
+            // rather than ahead of it — a high-priority gesture swallows
+            // the touch, and a press too short to be a hold then ends in a
+            // long press that failed, which never reports anything, so the
+            // tap that opens the actions sheet went nowhere. Simultaneous,
+            // the button keeps its tap and its press animation, and the
+            // release that ends an aim is turned away by `action` above.
+            let aimGesture = LongPressGesture(minimumDuration: 0.25)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    // Still aiming while a move waits to be confirmed: the
+                    // button's tap is the tick, and its hold moves the
+                    // point the tick would play. Correcting an aim without
+                    // throwing it away is most of what makes aiming
+                    // workable at all.
+                    guard aimWithButton, isInteractive(game) else { return }
+                    if case let .second(_, drag) = value {
+                        if aim == nil { startAiming(game) }
+                        aimOffset = drag?.translation ?? .zero
+                    }
+                }
+                .onEnded { _ in
+                    aimDrift?.cancel()
+                    aimDrift = nil
+                    guard aim != nil else { return }
+                    Task { await releaseAim(game) }
+                }
             // Spacing as between the result button and "next" in a finished
             // game. An equal empty slot on the left keeps the turn button in
             // the exact centre while the cancel button is there.
@@ -1347,6 +1419,8 @@ struct GameBoardView: View {
                     .buttonStyle(.glassProminent)
                     .tint(tint)
                     .buttonBorderShape(.circle)
+                    .overlay { if steering { compass } }
+                    .simultaneousGesture(aimGesture)
                     .accessibilityLabel(confirming ? Text("Confirm move") : Text("."))
                 } else {
                     Button(action: action) {
@@ -1360,6 +1434,8 @@ struct GameBoardView: View {
                             .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
                     }
                     .buttonStyle(.plain)
+                    .overlay { if steering { compass } }
+                    .simultaneousGesture(aimGesture)
                     .accessibilityLabel(confirming ? Text("Confirm move") : Text("."))
                 }
                 if confirming {
@@ -2182,6 +2258,268 @@ struct GameBoardView: View {
     }
 
 
+    // MARK: - Aiming with the turn button
+
+    /// Yellow while the thumb is still choosing, then the referee's answer
+    /// for the moment before the lines go.
+    private var aimColour: Color {
+        guard let aimAccepted else { return Igo5.yellow }
+        return aimAccepted ? .green : .red
+    }
+
+    /// How fast the crosshair travels, read from how far the thumb has
+    /// shifted from where the hold began rather than from how far it has
+    /// travelled: held still it stays put, shifted a little it steps a
+    /// line at a time about three times a second, and pushed to the edge
+    /// of the thumb's reach it crosses a 19x19 board in half a second.
+    /// So the thumb
+    /// steers instead of dragging, and its reach never has to be as long
+    /// as the board — which is also what makes this right on an iPad,
+    /// where anything measured in travel would have to know how big the
+    /// board had been drawn.
+    ///
+    /// Speed grows with the cube of the shift, so most of the room the
+    /// thumb has goes to the slow end, where the aiming actually happens,
+    /// and the last few points of reach are what the sweeping is for. A
+    /// spring that stiffens as it compresses is a real spring — it is what
+    /// a car's suspension is made of — and it is the one that suits a
+    /// thumb, which has far better control of a small shift than of a
+    /// large one.
+    ///
+    /// What it costs: the crosshair is a rate, not a position, so letting
+    /// the thumb return to the middle stops it rather than putting it
+    /// back. Stopping where you are is what aiming wants; going back is
+    /// another shift the other way.
+    private static let aimDeadZone: Double = 8
+    private static let aimFullShift: Double = 48
+    private static let aimSlowCellsPerSecond: Double = 3
+    private static let aimFastCellsPerSecond: Double = 34
+
+    /// What the push and the drag are worth, in lines a second squared:
+    /// the crosshair gains speed at one constant rate and loses it at the
+    /// other, until it is going as fast as the shift above asks for.
+    ///
+    /// This is the damping rather than the force law, and the damping is
+    /// dry friction rather than the viscous kind. Hooke's law puts
+    /// acceleration in proportion to the push, which read literally means
+    /// a crosshair that keeps its speed when the thumb returns to the
+    /// middle and has to be braked by pushing the other way — the hardest
+    /// of all the mappings to land on a point with. So the shift still
+    /// sets the speed, the way it does for anything that has a terminal
+    /// velocity, and these two are the winding up and the running down on
+    /// either side of it.
+    ///
+    /// Constant rather than proportional to speed, because that is what
+    /// tells the two ends of the range apart: at a creep the crosshair
+    /// stops within a hundredth of a line, so a nudge is exactly a nudge,
+    /// while a sweep still carries about a line past the thumb. Viscous
+    /// damping cannot do that — it scales whatever it is given by the
+    /// same proportion, so the slow end trails off just as far as the
+    /// fast end does for its speed.
+    private static let aimPushForce: Double = 120
+    private static let aimDrag: Double = 600
+
+    /// A push moves one line at once and then waits before it starts
+    /// repeating, the way a held key does. Without the pause, the only
+    /// way to move exactly one line is to let go inside the third of a
+    /// second before the next one, and a point is picked by nudging back
+    /// and forth until it happens to land.
+    ///
+    /// The pause is the full half second at the gentlest push and nothing
+    /// at all at the hardest, so a sweep still leaves at once: a nudge
+    /// means one line, and a shove means go.
+    private static let aimRepeatPause: Double = 0.5
+
+    private static func aimRepeatDelay(shift: Double) -> Double {
+        aimRepeatPause * (1 - aimShare(shift: shift))
+    }
+
+    /// Moves the speed towards the one being asked for at whichever of
+    /// the two constant rates applies, and never past it.
+    private static func settle(_ rate: Double, towards wanted: Double, over seconds: Double) -> Double {
+        // Gaining only while the push and the speed agree about the way
+        // and the push is asking for more. Everything else is the drag,
+        // a reversal included: it brakes before it turns around.
+        let gaining = wanted * rate >= 0 && abs(wanted) > abs(rate)
+        let change = (gaining ? aimPushForce : aimDrag) * seconds
+        if wanted > rate { return min(rate + change, wanted) }
+        if wanted < rate { return max(rate - change, wanted) }
+        return wanted
+    }
+
+    /// How hard the thumb is pushing along one axis: 0 inside the dead
+    /// zone, 1 at the far end of its reach. The speed and the compass are
+    /// both this number, so what is shown is what is happening.
+    private static func aimShare(shift: Double) -> Double {
+        let reach = abs(shift)
+        guard reach > aimDeadZone else { return 0 }
+        return min((reach - aimDeadZone) / (aimFullShift - aimDeadZone), 1)
+    }
+
+    /// Lines a second along one axis, signed the way the thumb went.
+    private static func aimSpeed(shift: Double) -> Double {
+        let share = aimShare(shift: shift)
+        guard share > 0 else { return 0 }
+        let cells = aimSlowCellsPerSecond
+            + (aimFastCellsPerSecond - aimSlowCellsPerSecond) * share * share * share
+        return shift < 0 ? -cells : cells
+    }
+
+    /// Where the chevrons sit, measured from the turn button's centre.
+    /// The button is 58pt across, so a 9pt chevron at 24 sits on its rim,
+    /// just inside the edge.
+    private static let aimCompassRadius: CGFloat = 24
+
+    /// A compass inside the turn button while the thumb is steering: all
+    /// four ways faintly as soon as the hold takes, and the ways being
+    /// used brightly. The crosshair is at the top of the screen and the
+    /// thumb is at the bottom, so this is also what says the hold has
+    /// taken before the crosshair has moved — the gentlest push spends
+    /// most of a second on its first line.
+    ///
+    /// Inside the button rather than ringed around it because the footer
+    /// is only a few points taller than the button: chevrons outside it
+    /// would poke up through the glass and over the board.
+    private func aimCompass(ink: Color) -> some View {
+        let across = Self.aimShare(shift: Double(aimOffset.width))
+        let down = Self.aimShare(shift: Double(aimOffset.height))
+        return ZStack {
+            aimChevron("chevron.up", ink: ink, push: aimOffset.height < 0 ? down : 0, x: 0, y: -1)
+            aimChevron("chevron.down", ink: ink, push: aimOffset.height > 0 ? down : 0, x: 0, y: 1)
+            aimChevron("chevron.left", ink: ink, push: aimOffset.width < 0 ? across : 0, x: -1, y: 0)
+            aimChevron("chevron.right", ink: ink, push: aimOffset.width > 0 ? across : 0, x: 1, y: 0)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// One chevron on the rim. The push is carried by how bright it is
+    /// rather than by moving it: there is nowhere further out to lean.
+    private func aimChevron(_ name: String, ink: Color, push: Double, x: CGFloat, y: CGFloat) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(ink.opacity(0.3 + 0.7 * push))
+            .offset(x: x * Self.aimCompassRadius, y: y * Self.aimCompassRadius)
+    }
+
+    /// Where aiming starts: the point already marked, if there is one, so
+    /// that a second hold corrects the first rather than starting over.
+    /// Otherwise the last move, which is usually what the next one
+    /// answers, and the middle of a board nobody has played on.
+    private func aimStart(_ game: GameState) -> Point {
+        pendingMove ?? game.lastMove ?? Point(x: game.size / 2, y: game.size / 2)
+    }
+
+    private func startAiming(_ game: GameState) {
+        aim = aimStart(game)
+        aimOffset = .zero
+        aimCarry = .zero
+        aimPushX = 0
+        aimPushY = 0
+        aimRateX = 0
+        aimRateY = 0
+        aimHeldX = 0
+        aimHeldY = 0
+        aimAccepted = nil
+        if hapticsEnabled { UISelectionFeedbackGenerator().selectionChanged() }
+        let size = game.size
+        aimDrift?.cancel()
+        aimDrift = Task { await driftAim(size: size) }
+    }
+
+    /// Moves the crosshair about once a frame for as long as the thumb
+    /// holds it off centre.
+    private func driftAim(size: Int) async {
+        var last = Date()
+        while !Task.isCancelled, aim != nil {
+            try? await Task.sleep(for: .milliseconds(16))
+            let now = Date()
+            let seconds = now.timeIntervalSince(last)
+            last = now
+            advanceAim(by: seconds, size: size)
+        }
+    }
+
+    private func advanceAim(by seconds: Double, size: Int) {
+        guard let current = aim else { return }
+        let sideways = Self.aimSpeed(shift: Double(aimOffset.width))
+        let downwards = Self.aimSpeed(shift: Double(aimOffset.height))
+        // A push that has just started spends its first line at once: a
+        // small shift means "one line this way", and waiting a third of a
+        // second to see it is what reads as sluggish. Setting the carry
+        // rather than adding to it also drops whatever fraction the
+        // previous direction left owing, so the line after it is a whole
+        // line away.
+        let sidewaysWay = sideways == 0 ? 0 : (sideways < 0 ? -1 : 1)
+        let downwardsWay = downwards == 0 ? 0 : (downwards < 0 ? -1 : 1)
+        if sidewaysWay != aimPushX {
+            aimPushX = sidewaysWay
+            aimCarry.width = CGFloat(sidewaysWay)
+            aimHeldX = 0
+        } else {
+            aimHeldX += seconds
+        }
+        if downwardsWay != aimPushY {
+            aimPushY = downwardsWay
+            aimCarry.height = CGFloat(downwardsWay)
+            aimHeldY = 0
+        } else {
+            aimHeldY += seconds
+        }
+        // Nothing more until the push has been held past its pause, and
+        // each axis waits out its own.
+        let rollsSideways = aimHeldX >= Self.aimRepeatDelay(shift: Double(aimOffset.width))
+        let rollsDownwards = aimHeldY >= Self.aimRepeatDelay(shift: Double(aimOffset.height))
+        // After that first line the crosshair works its way up to the
+        // speed being asked for instead of arriving at it, and the drag
+        // takes it back down again.
+        aimRateX = Self.settle(aimRateX, towards: rollsSideways ? sideways : 0, over: seconds)
+        aimRateY = Self.settle(aimRateY, towards: rollsDownwards ? downwards : 0, over: seconds)
+        // The rest is kept as a fraction of a line from one frame to the
+        // next, so the slowest speeds add up instead of being rounded away.
+        aimCarry.width += CGFloat(aimRateX * seconds)
+        aimCarry.height += CGFloat(aimRateY * seconds)
+        let across = Int(aimCarry.width)
+        let down = Int(aimCarry.height)
+        guard across != 0 || down != 0 else { return }
+        aimCarry.width -= CGFloat(across)
+        aimCarry.height -= CGFloat(down)
+        let next = Point(
+            x: min(max(current.x + across, 0), size - 1),
+            y: min(max(current.y + down, 0), size - 1)
+        )
+        guard next != aim else { return }
+        aim = next
+        // A tick for each line crossed: the thumb is over the button and
+        // the board is at the other end of the screen, so this is meant to
+        // be felt rather than watched.
+        if hapticsEnabled { UISelectionFeedbackGenerator().selectionChanged() }
+    }
+
+    /// The thumb has lifted. The referee answers, the lines say what it
+    /// said, and a point it accepted waits as a pending move — whatever
+    /// "Confirm moves before playing them" says, because lifting a thumb is
+    /// not a decision. The turn button is already the tick that confirms.
+    private func releaseAim(_ game: GameState) async {
+        guard let point = aim else { return }
+        aimDrift?.cancel()
+        aimDrift = nil
+        var accepted = false
+        if let result = try? await transport.validateMove(
+            gameId: gameId, x: point.x, y: point.y, color: game.currentColor
+        ) {
+            accepted = result.valid
+        }
+        aimAccepted = accepted
+        if accepted { pendingMove = point }
+        if hapticsEnabled {
+            UINotificationFeedbackGenerator().notificationOccurred(accepted ? .success : .error)
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        aim = nil
+        aimOffset = .zero
+        aimAccepted = nil
+    }
+
     /// The move a hint is being shown for, when there is a new game to be
     /// made from just before it. Playing the suggestion out starts one move
     /// earlier than the move selected, which is the position the board is
@@ -2879,10 +3217,15 @@ struct GameBoardView: View {
         }
     }
 
-    // A move is awaiting confirmation when confirm-moves is on and a point
-    // is marked on a board this player can move on.
+    // A move is awaiting confirmation when a point is marked on a board
+    // this player can move on. Not only when confirm-moves is on: a point
+    // is marked by deliberate acts — tapping with that setting on, typing
+    // a coordinate, aiming with the turn button — and the last of those
+    // marks one either way, because lifting a thumb is not a decision.
+    // With the setting off that left a stone on the board that the button
+    // offered no way to play.
     private func isAwaitingConfirmation(_ game: GameState) -> Bool {
-        confirmMovesEnabled && pendingMove != nil && canAct(game)
+        pendingMove != nil && canAct(game)
     }
 
     private func confirmPendingMove() async {
@@ -2894,7 +3237,7 @@ struct GameBoardView: View {
 
     // Drops the marked point, and the coordinate typed for it, if any.
     private func cancelPendingMove() {
-        guard confirmMovesEnabled, pendingMove != nil else { return }
+        guard pendingMove != nil else { return }
         pendingMove = nil
         coordinateText = ""
     }
