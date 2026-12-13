@@ -77,6 +77,11 @@ struct GameReview: Codable, Equatable {
     /// everything from that point on wrong, and a game that no longer starts
     /// this way is how that is noticed.
     var fingerprint: String = ""
+    /// How many of the game's events the fingerprint covers. Counted in
+    /// events and not in moves, because the two differ: a handicap game
+    /// opens with a placement that is nobody's move, so comparing one
+    /// against the other threw every handicap game's measurements away.
+    var eventsCovered: Int = 0
 
     /// Where the lead is known up to: the number of moves covered.
     var movesCovered: Int { max(leads.count - 1, 0) }
@@ -163,10 +168,10 @@ struct GameReview: Codable, Equatable {
     /// The record to go on with for a game that now reads `events`: this one
     /// when the moves still match, and an empty one when they do not.
     func carriedForward(to events: [GameEvent]) -> GameReview {
-        let covered = Array(events.prefix(movesCovered))
-        guard !leads.isEmpty, Self.fingerprint(covered) == fingerprint else {
-            return GameReview()
-        }
+        let covered = Array(events.prefix(eventsCovered))
+        guard !leads.isEmpty, covered.count == eventsCovered,
+              Self.fingerprint(covered) == fingerprint
+        else { return GameReview() }
         return self
     }
 }

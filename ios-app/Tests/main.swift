@@ -1124,7 +1124,8 @@ do {
     ]
     expect(store.review(for: "nothing-yet", matching: played).leads.isEmpty, "review store: a game never looked at is empty")
 
-    var review = GameReview(leads: [0, 2, -1, -1.5], moves: [:], fingerprint: GameReview.fingerprint(played))
+    var review = GameReview(leads: [0, 2, -1, -1.5], moves: [:],
+                            fingerprint: GameReview.fingerprint(played), eventsCovered: played.count)
     review.setMove(AssessedMove(pointsLost: 7.5, better: .move(Point(x: 4, y: 4)), humanChoice: [14: 0.3, 3: 0.6]), at: 1)
     store.save(review, for: "a-game")
 
@@ -1144,6 +1145,26 @@ do {
            "review store: nor one shorter than what was measured")
     expect(store.review(for: "a-game", matching: played + [.move(color: .white, point: Point(x: 9, y: 9))]) == review,
            "review store: a game carried on from where it was is still good")
+
+    // A handicap game opens with a placement that is nobody's move, so the
+    // count of events and the count of moves differ. Comparing one against
+    // the other threw away every handicap game's measurements.
+    let withStones: [GameEvent] = [
+        .handicap(points: [Point(x: 3, y: 3), Point(x: 15, y: 15)]),
+        .move(color: .white, point: Point(x: 15, y: 3)),
+        .move(color: .black, point: Point(x: 3, y: 15)),
+    ]
+    let handicapped = GameReview(leads: [0, -1, 0.5], moves: [:],
+                                 fingerprint: GameReview.fingerprint(withStones), eventsCovered: withStones.count)
+    store.save(handicapped, for: "handicap-game")
+    expect(store.review(for: "handicap-game", matching: withStones) == handicapped,
+           "review store: a handicap game is read back, placement and all")
+    expect(store.review(for: "handicap-game", matching: withStones + [.pass(color: .white)]) == handicapped,
+           "review store: and still is once it is played on")
+    var movedStones = withStones
+    movedStones[0] = .handicap(points: [Point(x: 3, y: 3), Point(x: 15, y: 3)])
+    expect(store.review(for: "handicap-game", matching: movedStones).leads.isEmpty,
+           "review store: different handicap stones are a different game")
 
     let passed = AssessedMove(pointsLost: 3, better: .pass, humanChoice: [:])
     expect(passed.better == .pass, "review store: passing as the better move")

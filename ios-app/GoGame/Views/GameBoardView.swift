@@ -266,6 +266,20 @@ struct GameBoardView: View {
             Task { await playComputerTurn() }
         }
         .task(id: assessmentKey) { await assessSelectedMove() }
+        // With the graph already drawn — a game measured as it was played —
+        // what is left is the handful of closely assessed moves, a few
+        // seconds, so it starts by itself. A game that was never measured
+        // still asks first, since that is the ten-second one.
+        .task(id: graphIsDrawn) {
+            guard graphIsDrawn, measuring == nil, let game else { return }
+            await measureGame(game)
+        }
+        // A move landing in a game kept on this phone saves it, which is
+        // when there is a new position to measure.
+        .onReceive(NotificationCenter.default.publisher(for: .offlineGameSaved)) { note in
+            guard note.object as? String == gameId else { return }
+            Task { await measureAsPlayed() }
+        }
         // What was measured last time this game was looked at, if anything,
         // and only once the moves are known: the store checks them against
         // what it kept, so a game with a move taken back starts again.
@@ -1974,6 +1988,13 @@ struct GameBoardView: View {
 
     private var historyIsLoaded: Bool { history != nil }
 
+    /// Whether the lead is known for every position of the game, which is
+    /// what the graph is drawn from.
+    private var graphIsDrawn: Bool {
+        guard let game, canAssessMoves(game), let history, !history.moves.isEmpty else { return false }
+        return gameReview.leads.count == history.moves.count
+    }
+
     /// The verdict for one of the person's moves, from what has been measured
     /// so far. nil when nothing has been worked out about it yet.
     private func verdict(_ moveNumber: Int, in game: GameState) -> MoveVerdict? {
@@ -2057,6 +2078,42 @@ struct GameBoardView: View {
     /// of a long game would take half a minute. The fall in the line picks
     /// which ones are worth it: measured over 30 games, the fifteen with the
     /// steepest falls hold 98% of the five that really did lose the most.
+    /// The lead after each position of a game played on this phone, worked
+    /// out as it is played rather than all at once afterwards.
+    ///
+    /// A lead is one question of the main network — tens of milliseconds —
+    /// so keeping up with a game costs nothing noticeable, and by the time
+    /// the game is over its graph is already drawn. Only games held here:
+    /// a game on the server would need its history fetched for every move,
+    /// and those are measured when they are reviewed instead.
+    ///
+    /// Run when a game kept here is saved, which is what a move landing
+    /// does. The computer's own move is saved the same way, so this waits
+    /// behind it on the actor rather than delaying a reply.
+    private func measureAsPlayed() async {
+        guard ComputerOpponent.isAvailable, isOfflineGameId(gameId),
+              let game, game.myColor != nil, !isNearbyGuest,
+              let played = try? await transport.history(gameId: gameId)
+        else { return }
+        let (events, positions) = wholeGame(game, history: played)
+        var review = GameReviewStore.shared.review(for: gameId, matching: events)
+        guard review.leads.count < positions.count else { return }
+        let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
+        for position in positions[review.leads.count...] {
+            guard !Task.isCancelled else { return }
+            guard let fromBlack = try? await ComputerOpponent.shared.lead(
+                after: Array(events.prefix(position)), configuration: configuration
+            ) else { return }
+            review.leads.append(fromBlack)
+            review.fingerprint = GameReview.fingerprint(Array(events.prefix(position)))
+            review.eventsCovered = position
+        }
+        GameReviewStore.shared.save(review, for: gameId)
+        // Only when it is further on than what the screen has: a pass of the
+        // review's own may be ahead of this one.
+        if gameReview.leads.count < review.leads.count { gameReview = review }
+    }
+
     private func measureGame(_ game: GameState) async {
         guard let history, measuring == nil, !history.moves.isEmpty else { return }
         let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
@@ -2065,9 +2122,12 @@ struct GameBoardView: View {
         defer { measuring = nil }
 
         var review = gameReview
-        review.fingerprint = GameReview.fingerprint(events)
-        var leads: [Float] = []
-        for position in positions {
+        var leads = review.leads
+        // Starts where the leads already reach, so a game measured as it was
+        // played shows the bar moving through what is left rather than from
+        // nothing.
+        measuring = Double(leads.count) / Double(positions.count) * 0.6
+        for position in positions.dropFirst(leads.count) {
             guard !Task.isCancelled else { return }
             // Kept from Black's side, which is the one side that does not
             // depend on who is looking; the graph turns it round for the
@@ -2078,6 +2138,8 @@ struct GameBoardView: View {
             leads.append(fromBlack)
             // Shown as it goes: the line drawing itself is the progress.
             review.leads = leads
+            review.fingerprint = GameReview.fingerprint(Array(events.prefix(position)))
+            review.eventsCovered = position
             gameReview = review
             measuring = Double(leads.count) / Double(positions.count) * 0.6
         }
@@ -2223,18 +2285,32 @@ struct GameBoardView: View {
                              defaultValue: "~\(lost) points lost: pass was better"),
                       systemImage: "exclamationmark.circle")
             } else {
-                HStack(spacing: 12) {
-                    Label(String(localized: "~%lld points lost", defaultValue: "~\(lost) points lost"),
-                          systemImage: "exclamationmark.circle")
-                    Button(showsBetterMove ? "Hide" : "Hint") { showsBetterMove.toggle() }
-                        .buttonStyle(.igo5Secondary)
-                    // Only once the hint is up, and only then: it starts the
-                    // new game one move earlier than the selected one, which
-                    // is the position on the board while a hint is shown, so
-                    // the suggested move can be played instead of the one
-                    // that lost the points. Continue playing in the result
-                    // sheet is untouched and still starts from the move
-                    // selected.
+                VStack(spacing: 8) {
+                    HStack(spacing: 12) {
+                        Label(String(localized: "~%lld points lost", defaultValue: "~\(lost) points lost"),
+                              systemImage: "exclamationmark.circle")
+                        // A circle of a fixed size, the same one the cancel
+                        // move button uses: a button whose word changes
+                        // changes width with it, and the row around it
+                        // shifts every time the hint goes up or down.
+                        Button { showsBetterMove.toggle() } label: {
+                            Image(systemName: showsBetterMove ? "xmark" : "questionmark")
+                                .font(.system(size: 17, weight: .semibold))
+                                .frame(width: Igo5.compactCircleDiameter, height: Igo5.compactCircleDiameter)
+                        }
+                        .buttonStyle(.igo5GhostCircle)
+                        .accessibilityLabel(showsBetterMove ? "Hide" : "Hint")
+                    }
+                    // On its own line, below: beside the hint button it was
+                    // close enough to be pressed by mistake, and starting a
+                    // new game is not something to do by accident.
+                    //
+                    // It begins the new game one move earlier than the one
+                    // selected, which is the position on the board while a
+                    // hint is shown, so the suggested move can be played
+                    // instead of the one that lost the points. Continue
+                    // playing in the result sheet is untouched and still
+                    // starts from the move selected.
                     if showsBetterMove, let moveNumber = assessmentKey, moveNumber > 0 {
                         Button("Try it") { Task { await continueGame(from: moveNumber - 1) } }
                             .buttonStyle(.igo5Secondary)
@@ -3190,6 +3266,9 @@ struct GameBoardView: View {
         defer { isBusy = false }
         do {
             try await transport.deleteGame(gameId: gameId)
+            // What was measured about it goes with it; there is nothing left
+            // for it to be about.
+            GameReviewStore.shared.delete(gameId)
             dismiss()
         } catch {
             isDeleted = false
