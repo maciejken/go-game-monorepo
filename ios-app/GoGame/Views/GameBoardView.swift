@@ -691,7 +691,7 @@ struct GameBoardView: View {
                     deadPoints: deadKeysInForce(game),
                     blackTerritoryPoints: territoryKeys(livePreview(game)?.blackTerritoryPoints ?? []),
                     whiteTerritoryPoints: territoryKeys(livePreview(game)?.whiteTerritoryPoints ?? []),
-                    sekiHighlightPoints: sekiActive(game) ? sekiKeysInForce(game) : [],
+                    sekiHighlightPoints: sekiSpotlight(game),
                     uncertainPoints: uncertainKeys,
                     // In review, the better move the person asked to see, as
                     // the stone it would have been.
@@ -2091,11 +2091,19 @@ struct GameBoardView: View {
         return game.currentColor != myStoneColor
     }
 
-    // Mirrors client/src/pages/Game.tsx's sekiActive: only dims the board
-    // while actively in Seki mode (not just whenever a seki mark exists),
-    // so switching to Dead mode isn't fighting the dim effect for attention.
-    private func sekiActive(_ game: GameState) -> Bool {
-        game.status == "scoring" && markMode == .seki && !sekiKeysInForce(game).isEmpty
+    // What the seki spotlight picks out, and so also whether the board dims
+    // at all: only while actually in Seki mode (not just whenever a seki
+    // mark exists), so switching to Dead mode isn't fighting the dim effect
+    // for attention — mirrors client/src/pages/Game.tsx's sekiActive.
+    //
+    // Both the marks made here and the seki the scorer found by itself. The
+    // second is what this is for: the score already allows for an automatic
+    // seki, so showing nothing for it read as "not recognised", which is the
+    // one thing it isn't. Marking it by hand changes no number; seeing it is
+    // the whole of what Seki mode has to say about that group.
+    private func sekiSpotlight(_ game: GameState) -> Set<String> {
+        guard game.status == "scoring", markMode == .seki else { return [] }
+        return sekiKeysInForce(game).union(territoryKeys(livePreview(game)?.sekiPoints ?? []))
     }
 
     // Between two players the server keeps the dead and seki marks, so both

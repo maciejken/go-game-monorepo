@@ -116,7 +116,19 @@ private let maxSekiSharedRegionSize = 2
 // point must not cost either side its territory.
 private let maxSekiEyeSize = 2
 
-private func findSekiNeutralRegions(_ regions: [Region]) -> Set<Int> {
+// What the scorer makes of the seki it finds by itself.
+private struct SekiFinding {
+    /// The groups caught in one. Not used by the score — a group's stones
+    /// are on the board either way — but the board draws them, so that
+    /// opening Seki mode shows the seki the score has already allowed for
+    /// rather than an empty spotlight.
+    var groups: Set<Int> = []
+    /// Their own eyes, which stop being territory: neither side can fill
+    /// them without losing the capturing race, so they score for nobody.
+    var neutralRegions: Set<Int> = []
+}
+
+private func findSeki(_ regions: [Region]) -> SekiFinding {
     var privateRegionsByGroup: [Int: [Int]] = [:]
     var eyeCountByGroup: [Int: Int] = [:]
     var hasLargeTerritory: Set<Int> = []
@@ -130,17 +142,18 @@ private func findSekiNeutralRegions(_ regions: [Region]) -> Set<Int> {
         }
     }
 
-    var neutral: Set<Int> = []
+    var finding = SekiFinding()
     for region in regions {
         guard region.colors.count == 2, region.size <= maxSekiSharedRegionSize else { continue }
         guard region.groupIds.allSatisfy({ (eyeCountByGroup[$0] ?? 0) < 2 && !hasLargeTerritory.contains($0) }) else { continue }
         for id in region.groupIds {
+            finding.groups.insert(id)
             for privateIndex in privateRegionsByGroup[id] ?? [] {
-                neutral.insert(privateIndex)
+                finding.neutralRegions.insert(privateIndex)
             }
         }
     }
-    return neutral
+    return finding
 }
 
 // Given a stone belonging to one side of a seki, returns every stone in the
@@ -234,6 +247,13 @@ struct ScoreResult {
     // dame — they score for neither side, so there's nothing to mark.
     let blackTerritoryPoints: [Point]
     let whiteTerritoryPoints: [Point]
+    // The stones of every group the scorer found to be in a seki on its
+    // own, without anybody marking it. Nothing in the score depends on
+    // this — those groups are alive and their eyes are already out of both
+    // territories — it is here so the board can show which groups that
+    // was. The TypeScript engine has no equivalent, and does not need one:
+    // this is what the iOS board draws, not a rule.
+    let sekiPoints: [Point]
 }
 
 // Japanese-style territory scoring: surrounded empty territory plus
@@ -243,7 +263,7 @@ struct ScoreResult {
 func scoreBoard(_ board: Board, _ captures: Captures, komi: Double, declaredSekiPoints: [Point] = []) -> ScoreResult {
     let groupId = labelGroups(board)
     let regions = findRegions(board, groupId)
-    let sekiNeutral = findSekiNeutralRegions(regions)
+    let seki = findSeki(regions)
     let declaredNeutral = findDeclaredSekiRegions(board, groupId, regions, declaredSekiPoints)
 
     var blackTerritory = 0
@@ -252,13 +272,22 @@ func scoreBoard(_ board: Board, _ captures: Captures, komi: Double, declaredSeki
     var whiteTerritoryPoints: [Point] = []
 
     for (index, region) in regions.enumerated() {
-        guard region.colors.count == 1, !sekiNeutral.contains(index), !declaredNeutral.contains(index) else { continue }
+        guard region.colors.count == 1, !seki.neutralRegions.contains(index), !declaredNeutral.contains(index) else { continue }
         if region.colors.contains(.black) {
             blackTerritory += region.size
             blackTerritoryPoints.append(contentsOf: region.points)
         } else {
             whiteTerritory += region.size
             whiteTerritoryPoints.append(contentsOf: region.points)
+        }
+    }
+
+    var sekiPoints: [Point] = []
+    if !seki.groups.isEmpty {
+        for y in 0..<board.count {
+            for x in 0..<board.count where board[y][x] != nil && seki.groups.contains(groupId[y][x]) {
+                sekiPoints.append(Point(x: x, y: y))
+            }
         }
     }
 
@@ -271,6 +300,7 @@ func scoreBoard(_ board: Board, _ captures: Captures, komi: Double, declaredSeki
         winner: black > white ? .black : .white,
         margin: abs(black - white),
         blackTerritoryPoints: blackTerritoryPoints,
-        whiteTerritoryPoints: whiteTerritoryPoints
+        whiteTerritoryPoints: whiteTerritoryPoints,
+        sekiPoints: sekiPoints
     )
 }

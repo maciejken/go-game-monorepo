@@ -244,6 +244,48 @@ for testCase in fixtures.scoring {
     )
 }
 
+// A seki the scorer recognises on its own, with nothing marked: the same
+// position as the "a genuine seki with one-point eyes" case above, asked a
+// question the shared fixtures have no answer for, because the TypeScript
+// engine does not report this. Both groups are short of eyes and share the
+// two dame between them, so both are in the seki and neither one-point eye
+// counts — and the board needs to be able to show which stones those are.
+do {
+    let board = parseBoard([
+        ".B.WW....",
+        "BB.W.W...",
+        "BBBWWW...",
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+    ])
+    let result = scoreBoard(board, Captures(black: 0, white: 0), komi: 6.5)
+    let keys = Set(result.sekiPoints.map { "\($0.x),\($0.y)" })
+    expect(result.black == 0 && result.white == 6.5, "seki: neither eye is territory")
+    expect(keys.count == 13, "seki: both groups are named, got \(keys.count) stones")
+    expect(keys.contains("1,0") && keys.contains("2,2"), "seki: black's stones are among them")
+    expect(keys.contains("4,0") && keys.contains("5,2"), "seki: white's stones are among them")
+
+    // An ordinary finished position has no seki in it, so nothing is
+    // spotlighted and Seki mode has nothing to say.
+    let plain = parseBoard([
+        "BBBWWW...",
+        "BBBWWW...",
+        "BBBWWW...",
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+        ".........",
+    ])
+    expect(scoreBoard(plain, Captures(black: 0, white: 0), komi: 6.5).sekiPoints.isEmpty,
+           "seki: a position without one names nobody")
+}
+
 for testCase in fixtures.handicap {
     let points = handicapPoints(size: testCase.size, handicap: testCase.handicap)
     let label = "handicap \(testCase.size)x\(testCase.size) h\(testCase.handicap)"
