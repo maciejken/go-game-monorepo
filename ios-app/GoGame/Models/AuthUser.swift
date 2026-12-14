@@ -40,7 +40,10 @@ struct ServerFeatures: Codable {
     // its opponent. Absent from a server that predates it, which would
     // keep both seats as the publisher's and lose who the opponent was.
     var importOpponent: Bool?
-    // Whether the server's quick game preset can name the computer. Absent
-    // from one that predates it, which would keep it as GNU Go.
-    var computerPreset: Bool?
+    // The server also sends `computerPreset`, which said whether its quick
+    // game preset could name the computer. Nothing here asks any more: the
+    // preset for a game this phone plays is kept on the phone, so the
+    // server is never told about that mode in the first place. The server
+    // goes on sending it for app builds that predate this, and an
+    // unclaimed key decodes without complaint.
 }

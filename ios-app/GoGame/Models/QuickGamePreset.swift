@@ -10,6 +10,11 @@ enum KataGo {
     static let beginnerRanks = (1...6).map { "b\($0)" }
     static let ranks = beginnerRanks + (1...20).reversed().map { "\($0)k" } + (1...9).map { "\($0)d" }
     static let defaultRank = "5k"
+    /// The weakest level worth offering: the weakest rank the human
+    /// network itself knows. The beginner levels below it are that player
+    /// made less careful, which at the bottom of the range stops being
+    /// weak play and becomes random play — see KataLevel.
+    static let weakestRank = "20k"
 
     /// What a level is called where a person reads it: "5k", "Beginner 2".
     static func name(_ rank: String) -> String {
@@ -62,7 +67,38 @@ struct QuickGamePreset: Codable, Equatable {
     // The modes that never reach the server: the game is made and kept on
     // this phone, so the preset is too. (The server would not know them.) A
     // game against the computer here keeps its rank in `katagoRank`.
+    //
+    // The computer was an exception for a while — the server kept it as a
+    // preference, since it costs nothing to store a rank it never plays.
+    // But the web client cannot start that game, so a preset it was told
+    // about was a preset it could not use, and the account was holding a
+    // setting for one client only. Now the rule has no exceptions: the
+    // account holds the games the server plays, the phone holds the games
+    // the phone plays. Presets saved before this still say "computer" and
+    // are still read; nothing writes a new one.
     static let deviceModes = ["offline", "nearby", "computer"]
+
+    /// What a phone starts from before anyone has saved a preset: a small
+    /// board against the computer, no clock, and a coin toss for the
+    /// colour. Unlike `fallback` this is a real default and not a
+    /// stand-in — it is the quick game offered to someone who has never
+    /// opened the preset editor, so it has to be a game worth starting.
+    ///
+    /// 9x9 because it finishes; random because the choice is the one part
+    /// of a quick game nobody wants to make twice; no clock because a
+    /// game on the phone has nowhere to keep one.
+    static let deviceFallback = QuickGamePreset(
+        mode: "computer",
+        size: 9,
+        handicap: 0,
+        komi: 6.5,
+        timeControl: nil,
+        katagoRank: KataGo.weakestRank,
+        color: "random",
+        opponentUsername: nil,
+        tags: [],
+        shakeToPlay: false
+    )
     var isOnDevice: Bool { Self.deviceModes.contains(mode) }
 
     // A preset saved before the computer was one opponent says "katago",

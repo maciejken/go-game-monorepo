@@ -14,6 +14,11 @@ import UIKit
 // which needs neither an account nor a connection. They never mix: the
 // server's does not apply to a phone with nobody signed in, nor the phone's
 // to an account.
+//
+// Signed in they do meet, in one direction: the phone's preset wins when
+// there is one, because it is only written for a game the server cannot
+// play. Saving a preset the server can play clears it, so exactly one of
+// the two is the quick game at any time.
 @Observable
 final class QuickGameStore {
     // The server's.
@@ -32,10 +37,17 @@ final class QuickGameStore {
             .flatMap { try? JSONDecoder().decode(QuickGamePreset.self, from: $0) }
     }
 
-    /// The preset that counts right now.
-    func inForce(signedIn: Bool) -> QuickGamePreset? { signedIn ? preset : devicePreset }
-
-    func isShakeEnabled(signedIn: Bool) -> Bool { inForce(signedIn: signedIn)?.shakeToPlay == true }
+    /// The preset that counts right now. The phone's wins when it has
+    /// one, because it is only ever written for a game the server cannot
+    /// play — so a signed-in person whose quick game is the computer, or
+    /// a game passed back and forth on this phone, still finds it. The
+    /// account's is next, and it is what the server hands out even to
+    /// somebody who never saved one. Signed out there is no account to
+    /// ask, so the phone's default stands in.
+    func inForce(signedIn: Bool) -> QuickGamePreset? {
+        if let devicePreset { return devicePreset }
+        return signedIn ? preset : QuickGamePreset.deviceFallback
+    }
 
     /// Keeps the preset for games played on this phone.
     func saveDevice(_ preset: QuickGamePreset) {
@@ -43,6 +55,15 @@ final class QuickGameStore {
         if let data = try? JSONEncoder().encode(preset) {
             UserDefaults.standard.set(data, forKey: Self.deviceKey)
         }
+    }
+
+    /// Forgets it, for when the quick game becomes one the server plays:
+    /// the phone's wins above, so leaving it there would mean saving a
+    /// remote preset and watching the old one go on being the quick game.
+    /// Only ever one of the two is the quick game.
+    func clearDevice() {
+        devicePreset = nil
+        UserDefaults.standard.removeObject(forKey: Self.deviceKey)
     }
 
     func load() async {

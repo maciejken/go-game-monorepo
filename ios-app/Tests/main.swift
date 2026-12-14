@@ -571,6 +571,16 @@ do {
     expect(QuickGamePreset.deviceModes.allSatisfy { mode in var p = preset; p.mode = mode; return p.isOnDevice }, "preset: device modes")
     expect(["local", "remote", "katago"].allSatisfy { mode in var p = preset; p.mode = mode; return !p.isOnDevice }, "preset: server modes")
 
+    // The quick game offered to somebody who never saved one: it has to be
+    // a game this phone can start by itself, and one worth starting.
+    let standing = QuickGamePreset.deviceFallback
+    expect(standing.isOnDevice, "preset: the phone's default is a game it plays itself")
+    expect(standing.size == 9 && standing.timeControl == nil && standing.color == "random",
+           "preset: the phone's default is a small board, no clock, either colour")
+    expect(standing.katagoRank == KataGo.weakestRank && KataGo.ranks.contains(KataGo.weakestRank),
+           "preset: the phone's default plays the weakest rank there is")
+    expect(!standing.shakeToPlay, "preset: a default nobody saved does not turn the gesture on")
+
     preset.mode = "offline"
     let offline = try store.create(from: preset, myName: "Ada")
     expect(offline.size == 13 && offline.komi == 5.5 && offline.computer == nil && offline.hostColor == nil, "preset offline: settings")

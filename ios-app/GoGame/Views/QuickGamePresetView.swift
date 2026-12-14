@@ -6,15 +6,18 @@ import SwiftUI
 // Save button: each control is one field of one row, and a half-saved
 // preset is less useful than an immediately-saved one.
 //
-// Signed in it edits the server's preset, for the games the server plays.
-// Signed out (reached from the Account tab) it edits the phone's own, for
-// the games the phone plays itself, with the modes, and only the fields,
-// those games have.
+// What it edits is decided by the game, not by who is signed in: the modes
+// the server plays are kept on the account, the modes the phone plays
+// itself are kept on the phone. So every field below asks
+// `preset.isOnDevice` rather than `isSignedIn` — a game on the phone has
+// nowhere to keep a clock and its own rules about tags whoever is signed
+// in. Only the two server modes need an account, so only they are hidden
+// without one.
 struct QuickGamePresetView: View {
     @Environment(QuickGameStore.self) private var quickGame
     @Environment(SessionStore.self) private var session
 
-    @State private var preset = QuickGamePreset.fallback
+    @State private var preset = QuickGamePreset.deviceFallback
     @State private var isLoaded = false
     @State private var errorMessage: String?
     @State private var usernameSuggestions: [APIClient.UsernameSearchResult] = []
@@ -47,28 +50,29 @@ struct QuickGamePresetView: View {
                 // The same picker the new-game form and a game's own
                 // Title & tags sheet use. Without Share: these tags are
                 // stamped on games that don't exist yet.
-                TagPicker(selected: preset.tags, isOnDevice: !isSignedIn) { tag, _ in addTag(tag) }
+                TagPicker(selected: preset.tags, isOnDevice: preset.isOnDevice) { tag, _ in addTag(tag) }
                     // Without this the row separator is inset to wherever
                     // SwiftUI thinks the row's content starts, which
                     // leaves a stub of a line rather than a full-width
                     // rule like every other row.
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 Picker("Mode", selection: binding(\.mode)) {
+                    // The games the server plays, which need an account.
                     if isSignedIn {
                         Text("Local").tag("local")
                         Text("Remote").tag("remote")
-                        // Only on a server that can keep it: an older one would
-                        // turn it into another mode.
-                        if (ComputerOpponent.isAvailable && session.features.computerPreset == true) || preset.mode == "computer" {
-                            Text("Vs. Computer (KataGo)").tag("computer")
-                        }
-                    } else {
-                        if ComputerOpponent.isAvailable || preset.mode == "computer" {
-                            Text("Vs. Computer (KataGo)").tag("computer")
-                        }
-                        Text("Offline").tag("offline")
-                        Text("Nearby").tag("nearby")
                     }
+                    // And the games this phone plays itself, which need
+                    // nothing but the app — signed in or not, since these
+                    // are kept here either way. A preset already naming the
+                    // computer keeps the row even in a build without the
+                    // networks, so it can be read and changed rather than
+                    // silently becoming another mode.
+                    if ComputerOpponent.isAvailable || preset.mode == "computer" {
+                        Text("Vs. Computer (KataGo)").tag("computer")
+                    }
+                    Text("Offline").tag("offline")
+                    Text("Nearby").tag("nearby")
                 }
                 if preset.mode == "computer" {
                     Picker("KataGo rank", selection: katagoRankBinding) {
@@ -139,7 +143,7 @@ struct QuickGamePresetView: View {
             // No section header: the picker's own label already says
             // "Time control", and the two read as a stutter. Games on the
             // phone have no clock.
-            if isSignedIn && preset.mode != "computer" {
+            if !preset.isOnDevice {
                 Section {
                     Picker("Time control", selection: timeControlBinding) {
                         Text("10 minutes").tag("standard")
@@ -156,12 +160,12 @@ struct QuickGamePresetView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard !isLoaded else { return }
-            if !isSignedIn {
-                preset = quickGame.devicePreset ?? Self.devicePresetFallback
-            } else if let loaded = try? await APIClient.getQuickGamePreset() {
-                preset = loaded
+            // The account's is fetched first so that `inForce` has it to
+            // consider; the phone's own still wins if there is one.
+            if isSignedIn, let loaded = try? await APIClient.getQuickGamePreset() {
                 quickGame.preset = loaded
             }
+            preset = Self.editable(quickGame.inForce(signedIn: isSignedIn))
             isLoaded = true
         }
     }
@@ -242,10 +246,10 @@ struct QuickGamePresetView: View {
     private func addTag(_ raw: String) -> Bool {
         // On the phone nothing answers for the rules, so they are applied
         // here; the server's own are applied by the server.
-        guard let tag = isSignedIn ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : OfflineGameStore.cleanTag(raw),
+        guard let tag = preset.isOnDevice ? OfflineGameStore.cleanTag(raw) : raw.trimmingCharacters(in: .whitespacesAndNewlines),
               !tag.isEmpty else { return false }
         guard !preset.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) else { return true }
-        guard preset.tags.count < OfflineGameStore.maxTagsPerGame || isSignedIn else { return false }
+        guard preset.tags.count < OfflineGameStore.maxTagsPerGame || !preset.isOnDevice else { return false }
         preset.tags.append(tag)
         save()
         return true
@@ -256,17 +260,19 @@ struct QuickGamePresetView: View {
         save()
     }
 
-    // What a phone with nobody signed in starts from: the computer on it if
-    // this build has one.
-    private static var devicePresetFallback: QuickGamePreset {
-        var preset = QuickGamePreset.fallback
-        preset.mode = ComputerOpponent.isAvailable ? "computer" : "offline"
-        preset.katagoRank = KataGo.defaultRank
+    // The default names the computer, which a build made without the
+    // networks cannot play; there, the other game on the phone stands in.
+    private static func editable(_ preset: QuickGamePreset?) -> QuickGamePreset {
+        var preset = preset ?? .deviceFallback
+        if preset.mode == "computer" && !ComputerOpponent.isAvailable { preset.mode = "offline" }
         return preset
     }
 
+    // Saved where the game it describes is played — see the note at the
+    // top. Saving one of the server's clears the phone's, which otherwise
+    // goes on being the quick game.
     private func save() {
-        guard isSignedIn else {
+        guard !preset.isOnDevice else {
             quickGame.saveDevice(preset)
             return
         }
@@ -278,6 +284,11 @@ struct QuickGamePresetView: View {
                 let saved = try await APIClient.setQuickGamePreset(preset)
                 preset = saved
                 quickGame.preset = saved
+                // Only now: the server refuses some presets outright (a
+                // remote one with no opponent), and clearing first would
+                // throw away the phone's quick game for a save that never
+                // happened.
+                quickGame.clearDevice()
                 errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription

@@ -62,36 +62,26 @@ struct NewGameView: View {
 
     private var isSignedIn: Bool { session.currentUser != nil }
 
-    // A quick game preset the person saved on purpose (shake to play on),
-    // not the default every account has, that can be started now. Signed
-    // in it is the server's, which needs the server to answer and to still
-    // offer the opponent; signed out it is the phone's own, which needs
-    // nothing but the computer's networks if it names the computer.
+    // Whether there is a quick game that can be started right now. Not
+    // whether a shake would start one: that switch is the gesture's, and
+    // turning the gesture off is no reason to stop offering the settings
+    // it was saved with. It used to be read here as "a preset was saved
+    // on purpose", because the server hands a default to every account
+    // and that flag was the only thing telling the two apart — but it
+    // answered the wrong question, and the default is a game worth
+    // starting anyway.
     private var canUsePreset: Bool {
-        guard quickGame.isShakeEnabled(signedIn: isSignedIn),
-              let preset = quickGame.inForce(signedIn: isSignedIn) else { return false }
-        guard isSignedIn else {
-            return preset.isOnDevice && (preset.mode != "computer" || ComputerOpponent.isAvailable)
+        guard let preset = quickGame.inForce(signedIn: isSignedIn) else { return false }
+        // A game this phone plays itself needs nothing but the app, and
+        // the networks when it is the computer it plays against.
+        if preset.isOnDevice {
+            return preset.mode != "computer" || ComputerOpponent.isAvailable
         }
-        // A game kept on this phone is never in a server preset, bar the
-        // computer, which is a preference there and needs no server to play.
-        if preset.mode == "offline" || preset.mode == "nearby" { return false }
-        if preset.mode == "computer" { return ComputerOpponent.isAvailable }
-        if session.isOffline { return false }
-        return true
+        // A game the server plays needs the server, and somebody signed in
+        // to play it as.
+        return isSignedIn && !session.isOffline
     }
     private var fromPreset: Bool { canUsePreset && !customising }
-
-    // Whether a signed-in person's preset can hold this mode: not a game
-    // kept on the phone, bar the computer, and that only on a server that
-    // knows the mode (an older one would keep it as another).
-    private func canKeepOnAccount(_ mode: String) -> Bool {
-        switch mode {
-        case "offline", "nearby": return false
-        case "computer": return session.features.computerPreset == true
-        default: return true
-        }
-    }
 
     private func setCustomising(_ value: Bool) {
         errorMessage = nil
@@ -120,7 +110,7 @@ struct NewGameView: View {
                             Text(errorMessage).foregroundStyle(.red)
                         }
                     } footer: {
-                        Text("Starts a game with the settings you saved for Shake to play. Turn this off to choose the settings yourself.")
+                        Text("Starts a game with your quick game settings. Turn this off to choose the settings yourself.")
                             .background(GeometryReader { proxy in
                                 Color.clear.preference(key: ExplainerHeightKey.self, value: proxy.size.height)
                             })
@@ -318,15 +308,13 @@ struct NewGameView: View {
                         }
                     }
 
-                    // Signed in the preset is the server's, which cannot hold a
-                    // game kept on this phone; signed out it is the phone's,
-                    // which holds nothing else.
-                    if !isSignedIn || canKeepOnAccount(mode) {
-                        Section {
-                            Toggle("Shake to play", isOn: $shakeToPlay)
-                        } footer: {
-                            Text("Saves these settings as your quick game preset when the game starts, and shakes start one like it.")
-                        }
+                    // Every mode can be kept somewhere now — the phone's
+                    // own games on the phone, the server's on the account —
+                    // so there is no mode this switch has to be withheld for.
+                    Section {
+                        Toggle("Shake to play", isOn: $shakeToPlay)
+                    } footer: {
+                        Text("Saves these settings as your quick game preset when the game starts, and shakes start one like it.")
                     }
                 }
             }
@@ -444,8 +432,21 @@ struct NewGameView: View {
     // Saved only once the game itself was created, so a form that the
     // server rejected can't become the preset. A failure here is silent:
     // the game exists either way, and the preset is a convenience.
-    private func saveAsQuickPreset(opponent: String) async {
-        quickGame.preset = try? await APIClient.setQuickGamePreset(formPreset(opponent: opponent))
+    // Where a preset goes is decided by the game, not by who is signed
+    // in: the phone keeps the games it plays itself, the account keeps the
+    // games the server plays. Saving one clears the other, so only ever
+    // one of them is the quick game.
+    private func saveQuickPreset(opponent: String) async {
+        let preset = formPreset(opponent: opponent)
+        guard !preset.isOnDevice else {
+            quickGame.saveDevice(preset)
+            return
+        }
+        guard let saved = try? await APIClient.setQuickGamePreset(preset) else { return }
+        quickGame.preset = saved
+        // After the save, not before: a refused preset should leave the
+        // phone's own quick game where it was.
+        quickGame.clearDevice()
     }
 
     // The form as a preset: what a shake would start, and what the games
@@ -551,14 +552,8 @@ struct NewGameView: View {
                 if mode == "nearby" {
                     NearbyHost().start(record: record, hostName: playerName)
                 }
-                // Signed out the preset is the phone's; signed in the computer
-                // is the one game on the phone a server preset can name.
                 if shakeToPlay {
-                    if !isSignedIn {
-                        quickGame.saveDevice(preset)
-                    } else if canKeepOnAccount(mode) {
-                        await saveAsQuickPreset(opponent: "")
-                    }
+                    await saveQuickPreset(opponent: "")
                 }
                 onCreated(record.id)
                 return
@@ -575,7 +570,7 @@ struct NewGameView: View {
                 tags: tags
             )
             if shakeToPlay {
-                await saveAsQuickPreset(opponent: trimmedOpponent)
+                await saveQuickPreset(opponent: trimmedOpponent)
             }
             onCreated(gameId)
         } catch {
