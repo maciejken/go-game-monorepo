@@ -213,8 +213,8 @@ struct GameBoardView: View {
     /// Where the crosshair is; nil when nobody is aiming.
     @State private var aim: Point?
     /// How far the thumb has shifted from where the hold began, which is
-    /// what the crosshair's speed is read from, and the part of a line it
-    /// has crossed but not yet completed.
+    /// what the crosshair's direction is read from, and the part of a line
+    /// it has crossed but not yet completed.
     @State private var aimOffset: CGSize = .zero
     @State private var aimCarry: CGSize = .zero
     /// The loop that keeps the crosshair moving for as long as the thumb
@@ -224,10 +224,6 @@ struct GameBoardView: View {
     /// the start of a push can be told from its continuation.
     @State private var aimPushX = 0
     @State private var aimPushY = 0
-    /// Lines a second the crosshair is actually travelling, which chases
-    /// the speed the thumb is asking for rather than jumping to it.
-    @State private var aimRateX: Double = 0
-    @State private var aimRateY: Double = 0
     /// How long each axis has been pushed the way it is being pushed,
     /// which is what the pause before it starts repeating is measured
     /// against.
@@ -236,6 +232,9 @@ struct GameBoardView: View {
     /// What the referee said about the point, once the thumb has lifted:
     /// nil while still choosing, which is what the yellow lines mean.
     @State private var aimAccepted: Bool?
+    /// A view has to be focused to be sent key presses, and on iOS this
+    /// only amounts to anything while a keyboard is attached.
+    @FocusState private var boardFocused: Bool
     @State private var coordinateText = ""
     @State private var coordinateEditing = false
     @FocusState private var coordinateFocused: Bool
@@ -917,6 +916,25 @@ struct GameBoardView: View {
                     }
                 }
             }
+        }
+        // Arrow keys aim, for whoever has a keyboard attached. Both the
+        // press and the system's own repeat of it, so holding a key moves
+        // the crosshair the way holding it moves a caret; nothing of ours
+        // repeats here, since the keyboard already does.
+        .focusable()
+        .focused($boardFocused)
+        .onAppear { boardFocused = true }
+        .onKeyPress(
+            keys: [.upArrow, .downArrow, .leftArrow, .rightArrow],
+            phases: [.down, .repeat]
+        ) { press in
+            aimByKey(press.key, in: game)
+        }
+        // On the press only: a held Return would ask the referee the same
+        // question several times over, and a held Escape has nothing left
+        // to put away.
+        .onKeyPress(keys: [.return, .escape]) { press in
+            aimByKey(press.key, in: game)
         }
     }
 
@@ -2329,102 +2347,62 @@ struct GameBoardView: View {
         return aimAccepted ? .green : .red
     }
 
-    /// How fast the crosshair travels, read from how far the thumb has
-    /// shifted from where the hold began rather than from how far it has
-    /// travelled: held still it stays put, shifted a little it steps a
-    /// line at a time about three times a second, and pushed to the edge
-    /// of the thumb's reach it crosses a 19x19 board in half a second.
-    /// So the thumb
-    /// steers instead of dragging, and its reach never has to be as long
-    /// as the board — which is also what makes this right on an iPad,
-    /// where anything measured in travel would have to know how big the
-    /// board had been drawn.
+    /// How the crosshair travels: one line as soon as the thumb pushes,
+    /// and then a steady stream of them if the push is held — a pad, not
+    /// a stick. Which way the thumb has shifted from where the hold began
+    /// is all that is read; how far it shifted says nothing.
     ///
-    /// Speed grows with the cube of the shift, so most of the room the
-    /// thumb has goes to the slow end, where the aiming actually happens,
-    /// and the last few points of reach are what the sweeping is for. A
-    /// spring that stiffens as it compresses is a real spring — it is what
-    /// a car's suspension is made of — and it is the one that suits a
-    /// thumb, which has far better control of a small shift than of a
-    /// large one.
+    /// Everything before this read the shift as a speed, which is what a
+    /// stick does, and a thumb cannot meter a shift it is holding blind
+    /// at the far end of the screen from the thing it is moving. A pad
+    /// has one speed, so there is nothing to meter: the shift is a
+    /// direction, a direction is a key, and a key is pressed or it is
+    /// not.
     ///
-    /// What it costs: the crosshair is a rate, not a position, so letting
-    /// the thumb return to the middle stops it rather than putting it
-    /// back. Stopping where you are is what aiming wants; going back is
-    /// another shift the other way.
+    /// Two rates rather than one. A push that is going a few lines runs
+    /// at four a second, slow enough that the ticks can be counted and a
+    /// push stopped on the right line without watching the board; a push
+    /// still held after a second is going somewhere, so it doubles to
+    /// eight and crosses a 19x19 board in a little over two.
+    ///
+    /// Measured from when the push began, the pause below included: the
+    /// second is the whole of the short move, not a second of repeating
+    /// after it.
     private static let aimDeadZone: Double = 8
-    private static let aimFullShift: Double = 48
-    private static let aimSlowCellsPerSecond: Double = 3
-    private static let aimFastCellsPerSecond: Double = 34
+    private static let aimFirstLinesPerSecond: Double = 4
+    private static let aimLinesPerSecond: Double = 8
+    private static let aimQuickenAfter: Double = 1
 
-    /// What the push and the drag are worth, in lines a second squared:
-    /// the crosshair gains speed at one constant rate and loses it at the
-    /// other, until it is going as fast as the shift above asks for.
+    /// A push moves one line at once and then waits this long before it
+    /// starts repeating, the way a held key does. The pause is what makes
+    /// a single line reachable: without it the only way to move exactly
+    /// one is to let go inside the frames before the next arrives, and a
+    /// point gets picked by nudging back and forth until one happens to
+    /// land.
     ///
-    /// This is the damping rather than the force law, and the damping is
-    /// dry friction rather than the viscous kind. Hooke's law puts
-    /// acceleration in proportion to the push, which read literally means
-    /// a crosshair that keeps its speed when the thumb returns to the
-    /// middle and has to be braked by pushing the other way — the hardest
-    /// of all the mappings to land on a point with. So the shift still
-    /// sets the speed, the way it does for anything that has a terminal
-    /// velocity, and these two are the winding up and the running down on
-    /// either side of it.
+    /// The same for every push. It used to shrink as the thumb reached
+    /// further, so that a shove left at once — which made the pause one
+    /// more thing the shift had to be metered out to control, on the same
+    /// axis as the speed and with no way to see either.
     ///
-    /// Constant rather than proportional to speed, because that is what
-    /// tells the two ends of the range apart: at a creep the crosshair
-    /// stops within a hundredth of a line, so a nudge is exactly a nudge,
-    /// while a sweep still carries about a line past the thumb. Viscous
-    /// damping cannot do that — it scales whatever it is given by the
-    /// same proportion, so the slow end trails off just as far as the
-    /// fast end does for its speed.
-    private static let aimPushForce: Double = 120
-    private static let aimDrag: Double = 600
+    /// Short enough that it isn't felt as a wait, which is what half a
+    /// second was starting to be now that the lines after it come slower.
+    private static let aimRepeatPause: Double = 0.3
 
-    /// A push moves one line at once and then waits before it starts
-    /// repeating, the way a held key does. Without the pause, the only
-    /// way to move exactly one line is to let go inside the third of a
-    /// second before the next one, and a point is picked by nudging back
-    /// and forth until it happens to land.
-    ///
-    /// The pause is the full half second at the gentlest push and nothing
-    /// at all at the hardest, so a sweep still leaves at once: a nudge
-    /// means one line, and a shove means go.
-    private static let aimRepeatPause: Double = 0.5
-
-    private static func aimRepeatDelay(shift: Double) -> Double {
-        aimRepeatPause * (1 - aimShare(shift: shift))
+    /// Lines a second for a push that has been held this long, counting
+    /// from when it began.
+    private static func aimRate(held: Double) -> Double {
+        held < aimQuickenAfter ? aimFirstLinesPerSecond : aimLinesPerSecond
     }
 
-    /// Moves the speed towards the one being asked for at whichever of
-    /// the two constant rates applies, and never past it.
-    private static func settle(_ rate: Double, towards wanted: Double, over seconds: Double) -> Double {
-        // Gaining only while the push and the speed agree about the way
-        // and the push is asking for more. Everything else is the drag,
-        // a reversal included: it brakes before it turns around.
-        let gaining = wanted * rate >= 0 && abs(wanted) > abs(rate)
-        let change = (gaining ? aimPushForce : aimDrag) * seconds
-        if wanted > rate { return min(rate + change, wanted) }
-        if wanted < rate { return max(rate - change, wanted) }
-        return wanted
-    }
-
-    /// How hard the thumb is pushing along one axis: 0 inside the dead
-    /// zone, 1 at the far end of its reach. The speed and the compass are
-    /// both this number, so what is shown is what is happening.
-    private static func aimShare(shift: Double) -> Double {
-        let reach = abs(shift)
-        guard reach > aimDeadZone else { return 0 }
-        return min((reach - aimDeadZone) / (aimFullShift - aimDeadZone), 1)
-    }
-
-    /// Lines a second along one axis, signed the way the thumb went.
-    private static func aimSpeed(shift: Double) -> Double {
-        let share = aimShare(shift: shift)
-        guard share > 0 else { return 0 }
-        let cells = aimSlowCellsPerSecond
-            + (aimFastCellsPerSecond - aimSlowCellsPerSecond) * share * share * share
-        return shift < 0 ? -cells : cells
+    /// Which way the thumb is pushing along one axis: -1, 0 or 1, with 0
+    /// anywhere inside the dead zone. A thumb brought back towards the
+    /// middle reads as 0 on the frame it arrives, which is what stops the
+    /// crosshair dead — with one speed there is nothing left over to run
+    /// down.
+    private static func aimWay(shift: Double) -> Int {
+        guard abs(shift) > aimDeadZone else { return 0 }
+        return shift < 0 ? -1 : 1
     }
 
     /// Where the chevrons sit, measured from the turn button's centre.
@@ -2433,33 +2411,34 @@ struct GameBoardView: View {
     private static let aimCompassRadius: CGFloat = 24
 
     /// A compass inside the turn button while the thumb is steering: all
+    /// A compass inside the turn button while the thumb is steering: all
     /// four ways faintly as soon as the hold takes, and the ways being
-    /// used brightly. The crosshair is at the top of the screen and the
+    /// pushed brightly. The crosshair is at the top of the screen and the
     /// thumb is at the bottom, so this is also what says the hold has
-    /// taken before the crosshair has moved — the gentlest push spends
-    /// most of a second on its first line.
+    /// taken, before the thumb has moved at all.
     ///
     /// Inside the button rather than ringed around it because the footer
     /// is only a few points taller than the button: chevrons outside it
     /// would poke up through the glass and over the board.
     private func aimCompass(ink: Color) -> some View {
-        let across = Self.aimShare(shift: Double(aimOffset.width))
-        let down = Self.aimShare(shift: Double(aimOffset.height))
+        let across = Self.aimWay(shift: Double(aimOffset.width))
+        let down = Self.aimWay(shift: Double(aimOffset.height))
         return ZStack {
-            aimChevron("chevron.up", ink: ink, push: aimOffset.height < 0 ? down : 0, x: 0, y: -1)
-            aimChevron("chevron.down", ink: ink, push: aimOffset.height > 0 ? down : 0, x: 0, y: 1)
-            aimChevron("chevron.left", ink: ink, push: aimOffset.width < 0 ? across : 0, x: -1, y: 0)
-            aimChevron("chevron.right", ink: ink, push: aimOffset.width > 0 ? across : 0, x: 1, y: 0)
+            aimChevron("chevron.up", ink: ink, lit: down < 0, x: 0, y: -1)
+            aimChevron("chevron.down", ink: ink, lit: down > 0, x: 0, y: 1)
+            aimChevron("chevron.left", ink: ink, lit: across < 0, x: -1, y: 0)
+            aimChevron("chevron.right", ink: ink, lit: across > 0, x: 1, y: 0)
         }
         .allowsHitTesting(false)
     }
 
-    /// One chevron on the rim. The push is carried by how bright it is
-    /// rather than by moving it: there is nowhere further out to lean.
-    private func aimChevron(_ name: String, ink: Color, push: Double, x: CGFloat, y: CGFloat) -> some View {
+    /// One chevron on the rim: lit or not, with nothing in between. That
+    /// is all a direction is now, and a chevron that brightened by
+    /// degrees would be promising a finer control than the crosshair has.
+    private func aimChevron(_ name: String, ink: Color, lit: Bool, x: CGFloat, y: CGFloat) -> some View {
         Image(systemName: name)
             .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(ink.opacity(0.3 + 0.7 * push))
+            .foregroundStyle(ink.opacity(lit ? 1 : 0.3))
             .offset(x: x * Self.aimCompassRadius, y: y * Self.aimCompassRadius)
     }
 
@@ -2471,20 +2450,23 @@ struct GameBoardView: View {
         pendingMove ?? game.lastMove ?? Point(x: game.size / 2, y: game.size / 2)
     }
 
-    private func startAiming(_ game: GameState) {
+    /// `drifting` is the thumb's, which holds a direction and expects
+    /// lines to keep coming. A key press is one line and over, so it
+    /// raises the crosshair without the loop.
+    private func startAiming(_ game: GameState, drifting: Bool = true) {
         aim = aimStart(game)
         aimOffset = .zero
         aimCarry = .zero
         aimPushX = 0
         aimPushY = 0
-        aimRateX = 0
-        aimRateY = 0
         aimHeldX = 0
         aimHeldY = 0
         aimAccepted = nil
         if hapticsEnabled { UISelectionFeedbackGenerator().selectionChanged() }
-        let size = game.size
         aimDrift?.cancel()
+        aimDrift = nil
+        guard drifting else { return }
+        let size = game.size
         aimDrift = Task { await driftAim(size: size) }
     }
 
@@ -2502,59 +2484,103 @@ struct GameBoardView: View {
     }
 
     private func advanceAim(by seconds: Double, size: Int) {
-        guard let current = aim else { return }
-        let sideways = Self.aimSpeed(shift: Double(aimOffset.width))
-        let downwards = Self.aimSpeed(shift: Double(aimOffset.height))
+        guard aim != nil else { return }
+        let sideways = Self.aimWay(shift: Double(aimOffset.width))
+        let downwards = Self.aimWay(shift: Double(aimOffset.height))
+        var across = 0
+        var down = 0
         // A push that has just started spends its first line at once: a
-        // small shift means "one line this way", and waiting a third of a
-        // second to see it is what reads as sluggish. Setting the carry
-        // rather than adding to it also drops whatever fraction the
-        // previous direction left owing, so the line after it is a whole
-        // line away.
-        let sidewaysWay = sideways == 0 ? 0 : (sideways < 0 ? -1 : 1)
-        let downwardsWay = downwards == 0 ? 0 : (downwards < 0 ? -1 : 1)
-        if sidewaysWay != aimPushX {
-            aimPushX = sidewaysWay
-            aimCarry.width = CGFloat(sidewaysWay)
+        // small shift means "one line this way", and waiting half a second
+        // to see it is what reads as sluggish. A thumb coming back towards
+        // the middle is a change of direction too — to none — so it lands
+        // here, and the crosshair stops this frame with whatever fraction
+        // of a line it was owed dropped.
+        if sideways != aimPushX {
+            aimPushX = sideways
             aimHeldX = 0
-        } else {
+            aimCarry.width = 0
+            across = sideways
+        } else if sideways != 0 {
             aimHeldX += seconds
+            // Nothing more until the push has been held past the pause,
+            // and each axis waits out its own.
+            if aimHeldX >= Self.aimRepeatPause {
+                aimCarry.width += CGFloat(Self.aimRate(held: aimHeldX) * seconds)
+                // What is left over is kept as a fraction of a line from
+                // one frame to the next, so nothing is rounded away.
+                let whole = aimCarry.width.rounded(.down)
+                aimCarry.width -= whole
+                across = Int(whole) * sideways
+            }
         }
-        if downwardsWay != aimPushY {
-            aimPushY = downwardsWay
-            aimCarry.height = CGFloat(downwardsWay)
+        if downwards != aimPushY {
+            aimPushY = downwards
             aimHeldY = 0
-        } else {
+            aimCarry.height = 0
+            down = downwards
+        } else if downwards != 0 {
             aimHeldY += seconds
+            if aimHeldY >= Self.aimRepeatPause {
+                aimCarry.height += CGFloat(Self.aimRate(held: aimHeldY) * seconds)
+                let whole = aimCarry.height.rounded(.down)
+                aimCarry.height -= whole
+                down = Int(whole) * downwards
+            }
         }
-        // Nothing more until the push has been held past its pause, and
-        // each axis waits out its own.
-        let rollsSideways = aimHeldX >= Self.aimRepeatDelay(shift: Double(aimOffset.width))
-        let rollsDownwards = aimHeldY >= Self.aimRepeatDelay(shift: Double(aimOffset.height))
-        // After that first line the crosshair works its way up to the
-        // speed being asked for instead of arriving at it, and the drag
-        // takes it back down again.
-        aimRateX = Self.settle(aimRateX, towards: rollsSideways ? sideways : 0, over: seconds)
-        aimRateY = Self.settle(aimRateY, towards: rollsDownwards ? downwards : 0, over: seconds)
-        // The rest is kept as a fraction of a line from one frame to the
-        // next, so the slowest speeds add up instead of being rounded away.
-        aimCarry.width += CGFloat(aimRateX * seconds)
-        aimCarry.height += CGFloat(aimRateY * seconds)
-        let across = Int(aimCarry.width)
-        let down = Int(aimCarry.height)
         guard across != 0 || down != 0 else { return }
-        aimCarry.width -= CGFloat(across)
-        aimCarry.height -= CGFloat(down)
+        stepAim(across: across, down: down, size: size)
+    }
+
+    /// Moves the crosshair, kept on the board, with a tick for each line
+    /// crossed: the thumb is over the button and the board is at the
+    /// other end of the screen, so this is meant to be felt rather than
+    /// watched.
+    private func stepAim(across: Int, down: Int, size: Int) {
+        guard let current = aim else { return }
         let next = Point(
             x: min(max(current.x + across, 0), size - 1),
             y: min(max(current.y + down, 0), size - 1)
         )
-        guard next != aim else { return }
+        guard next != current else { return }
         aim = next
-        // A tick for each line crossed: the thumb is over the button and
-        // the board is at the other end of the screen, so this is meant to
-        // be felt rather than watched.
         if hapticsEnabled { UISelectionFeedbackGenerator().selectionChanged() }
+    }
+
+    /// The same step from a hardware keyboard — an iPad with one attached,
+    /// or a phone with one paired. An arrow key is a short push of the
+    /// thumb, Return is the lift, and Escape puts the crosshair away
+    /// without playing anything. The keyboard brings its own repeat: hold
+    /// a key and the system sends the presses after its own pause, so the
+    /// pause and the rate above are the thumb's alone.
+    private func aimByKey(_ key: KeyEquivalent, in game: GameState) -> KeyPress.Result {
+        guard aimWithButton, isInteractive(game) else { return .ignored }
+        switch key.character {
+        case KeyEquivalent.upArrow.character, KeyEquivalent.downArrow.character,
+             KeyEquivalent.leftArrow.character, KeyEquivalent.rightArrow.character:
+            if aim == nil { startAiming(game, drifting: false) }
+            stepAim(
+                across: key.character == KeyEquivalent.leftArrow.character ? -1
+                    : (key.character == KeyEquivalent.rightArrow.character ? 1 : 0),
+                down: key.character == KeyEquivalent.upArrow.character ? -1
+                    : (key.character == KeyEquivalent.downArrow.character ? 1 : 0),
+                size: game.size
+            )
+            return .handled
+        case KeyEquivalent.return.character:
+            guard aim != nil, aimAccepted == nil else { return .ignored }
+            Task { await releaseAim(game) }
+            return .handled
+        case KeyEquivalent.escape.character:
+            guard aim != nil else { return .ignored }
+            aimDrift?.cancel()
+            aimDrift = nil
+            aim = nil
+            aimOffset = .zero
+            aimAccepted = nil
+            return .handled
+        default:
+            return .ignored
+        }
     }
 
     /// The thumb has lifted. The referee answers, the lines say what it
