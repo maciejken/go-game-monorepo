@@ -153,8 +153,14 @@ func play(black: Mover, white: Mover, handicap: Int, komi: Double, seed: UInt64)
         state = GameFlow.replay(events, configuration: configuration)
     }
     let cells: [KataColour] = state.board.flatMap { $0.map { $0 == .black ? kBlack : ($0 == .white ? kWhite : kEmpty) } }
-    let ownership = try DeadStones.ownershipWhite(cells: cells, size: size, komi: Float(komi), using: main)
-    let suggestion = DeadStones.suggestion(from: DeadStones.chains(cells: cells, size: size, ownershipWhite: ownership))
+    // In a pool for the same reason the move above is: Core ML holds on to
+    // what it returns until one drains. This one call is per game rather
+    // than per move, which is why it was missed — and why it took a couple
+    // of hundred games to exhaust the buffers and abort the run.
+    let suggestion = try autoreleasepool {
+        let ownership = try DeadStones.ownershipWhite(cells: cells, size: size, komi: Float(komi), using: main)
+        return DeadStones.suggestion(from: DeadStones.chains(cells: cells, size: size, ownershipWhite: ownership))
+    }
     let (effective, captures) = applyDeadStones(state.board, state.captures, suggestion.dead.map { Point(x: $0 % size, y: $0 / size) })
     let score = scoreBoard(effective, captures, komi: komi)
     return Outcome(blackWins: score.winner == .black, margin: score.margin, moves: events.count, events: events)
