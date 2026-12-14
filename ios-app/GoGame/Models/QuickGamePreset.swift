@@ -7,18 +7,21 @@ enum KataGo {
     /// Below 20k, the weakest first: "b1" plays the least well, "b6" is only a
     /// little looser than 20k. The human network stops at 20k, so these are
     /// that player made less careful (KataLevel), not ranks it knows.
-    static let beginnerRanks = (1...6).map { "b\($0)" }
+    static let beginnerRanks = (1...3).map { "b\($0)" }
     static let ranks = beginnerRanks + (1...20).reversed().map { "\($0)k" } + (1...9).map { "\($0)d" }
     static let defaultRank = "5k"
-    /// The weakest level worth offering: the weakest rank the human
-    /// network itself knows. The beginner levels below it are that player
-    /// made less careful, which at the bottom of the range stops being
-    /// weak play and becomes random play — see KataLevel.
-    static let weakestRank = "20k"
+    /// The weakest level offered, for whoever has not said what they want:
+    /// the 20k player at its loosest that still plays Go rather than
+    /// rolling dice. How much looser than that is worth offering was
+    /// measured, not guessed — see KataLevel.
+    static let weakestRank = beginnerRanks[0]
 
     /// What a level is called where a person reads it: "5k", "Beginner 2".
     static func name(_ rank: String) -> String {
-        guard beginnerRanks.contains(rank), let n = Int(rank.dropFirst()) else { return rank }
+        // Any "b<n>", not only the ones still offered: a game played
+        // against a level since retired still names it, and its header
+        // should say Beginner 5 rather than the label itself.
+        guard rank.hasPrefix("b"), let n = Int(rank.dropFirst()) else { return rank }
         return String(localized: "Beginner \(n)")
     }
 

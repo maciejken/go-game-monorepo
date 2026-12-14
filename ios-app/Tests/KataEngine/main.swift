@@ -293,14 +293,31 @@ do {
     check(KataLevel(label: "9d")?.rank == 1 && KataLevel(label: "1k")?.rank == 10, "ranks map to KataGo's numbering")
     check(KataGo.ranks.allSatisfy { KataLevel(label: $0) != nil }, "every level the pickers offer is one the engine can play")
     check(KataLevel(label: "b7") == nil && KataLevel(label: "21k") == nil && KataLevel(label: "") == nil, "a label that is not a level is nil")
+
+    // The six levels there used to be. A game in progress names its
+    // opponent's rank, and LocalTransport reads a label it cannot resolve
+    // as "no computer in this game" — so a retired one has to go on
+    // meaning something, or the computer stops moving mid-game.
+    check(["b4", "b5", "b6"].allSatisfy { KataLevel(label: $0) != nil }, "a level that was retired is still played")
+    check(KataLevel(label: "b6") == KataLevel(label: "b3"), "the strongest beginner was kept as it was")
+    check(KataLevel(label: "b5") == KataLevel(label: "b1") && KataLevel(label: "b4") == KataLevel(label: "b1"),
+          "the levels below it come up to the weakest still offered")
+    check(!KataGo.ranks.contains("b4"), "a retired level is not offered any more")
+
     let beginners = KataGo.beginnerRanks.map { KataLevel(label: $0)! }
     check(beginners.allSatisfy { $0.rank == KataEncoder.weakestRank }, "the beginner levels are the 20k player, loosened")
+    // What makes them beginner levels at all: looser than the 20k they are
+    // made from, and never so loose that the draw stops following the
+    // network. x1000 was the setting that did that.
+    check(beginners.allSatisfy { $0.temperatureScale > 1 && $0.temperatureScale <= 64 },
+          "the beginner levels are loosened, but still draw on what the network ranks")
     // Weakest first: each is looser than the one after it.
     let looseness = beginners.map { ($0.candidates ?? 0, $0.temperatureScale) }
     check(zip(looseness, looseness.dropFirst()).allSatisfy { a, b in a.0 > b.0 || (a.0 == b.0 && a.1 > b.1) },
-          "the beginner levels do not get looser from b6 to b1")
+          "the beginner levels do not get looser from b3 to b1")
     check(KataGo.name("5k") == "5k" && KataGo.name("b3") == "Beginner 3" && KataGo.label("b1") == "KataGo Beginner 1" && KataGo.label("12k") == "KataGo 12k",
           "level names")
+    check(KataGo.name("b5") == "Beginner 5", "a game against a retired level still reads as one")
 
     // Drawing among the favourites: with three candidates only the three best
     // legal moves are ever played, and all three are.
