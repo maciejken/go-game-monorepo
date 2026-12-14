@@ -174,7 +174,14 @@ struct ProgressChartView: View {
             // flip the slope's sign.
             Section {
                 ForEach(points.reversed()) { point in
-                    row(point.game)
+                    // The game itself, one tap away: the row already names
+                    // it and says what it cost, and the next thing anybody
+                    // wants from a row like that is to look at the game.
+                    NavigationLink {
+                        GameBoardView(gameId: point.game.gameId)
+                    } label: {
+                        row(point.game)
+                    }
                 }
             }
         }
@@ -239,7 +246,7 @@ struct ProgressChartView: View {
     private func row(_ game: ProgressGame) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(dateText(game.finishedAt))
+                Text(dateText(game.playedAt))
                 if let caption = game.title?.isEmpty == false
                     ? game.title
                     : playerLabel(game.opponent, katagoRank: game.katagoRank) {

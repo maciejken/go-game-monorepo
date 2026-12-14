@@ -2654,7 +2654,13 @@ app.get('/api/games', (req, res) => {
   const scope =
     currentUser && (requestedScope === 'mine' || requestedScope === 'starred') ? requestedScope : 'all';
 
-  const ids = db.prepare('SELECT id FROM games ORDER BY updated_at DESC').all() as { id: string }[];
+  // By when the game started, not when it was last touched. A
+  // correspondence game moved in after a week used to jump to the top of
+  // the list, which made the order a record of activity rather than of
+  // games — and the list is read as "my games, newest first". Pagination
+  // slices this order, so the clients cannot reorder it themselves
+  // without the pages disagreeing about what comes next.
+  const ids = db.prepare('SELECT id FROM games ORDER BY created_at DESC').all() as { id: string }[];
   let rows = ids.map((row) => withTimeoutCheck(getGameRow(row.id)!));
 
   if (scope === 'mine' && currentUser) {
@@ -3643,7 +3649,7 @@ app.get('/api/progress', async (req, res) => {
           AND size = ? AND handicap = ?
           AND komi IS ? AND time_control IS ?
           AND continued_from IS NULL
-        ORDER BY updated_at`,
+        ORDER BY created_at`,
     )
     .all(user.id, user.id, preset.size, preset.handicap, preset.komi, preset.time_control) as GameRow[];
 
@@ -3683,6 +3689,9 @@ app.get('/api/progress', async (req, res) => {
       return {
         gameId: game.id,
         title: game.title,
+        // When it was played, for the list's own date. The series is in
+        // this order, so the dates down the list are in it too.
+        startedAt: game.created_at,
         finishedAt: game.updated_at,
         margin: mine ? margin : -margin,
         // A game played alone has no opponent — naming the caller as

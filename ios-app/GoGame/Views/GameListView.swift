@@ -392,7 +392,10 @@ struct GameListView: View {
             .filter { session.isOffline || session.currentUser == nil || $0.publishedGameId == nil }
             .filter { deviceSearch.isEmpty || $0.matches(deviceSearch) }
             .map(\.summary)
-        return (offline + serverGames).sorted { $0.updatedAt > $1.updatedAt }
+        // By when each game started, matching the order the server pages
+        // in — a game last moved in an hour ago is not a newer game, and
+        // sorting by that made the list jump about as games were played.
+        return (offline + serverGames).sorted { $0.createdAt > $1.createdAt }
     }
 
     private func loadMore() async {

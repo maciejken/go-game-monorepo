@@ -21,7 +21,12 @@ struct ProgressPreset: Codable {
 struct ProgressGame: Codable, Identifiable {
     let gameId: String
     let title: String?
+    // When the game was played. The series is in this order. Absent from a
+    // server that predates it, where the end of the game is the only date
+    // there is.
+    let startedAt: Int?
     let finishedAt: Int
+    var playedAt: Int { startedAt ?? finishedAt }
     // Points, from this user's own side: positive is a win by that much,
     // negative a loss, and zero the tie that only a whole-number komi can
     // produce. A game with no number to it at all — a resignation, a loss
