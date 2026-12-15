@@ -117,11 +117,6 @@ expect(forAlice?.games?.[0]?.margin === -6.5, `Alice's margin is ${forAlice?.gam
 expect(forAlice?.games?.[0]?.opponent === nameB, `the opponent reads as ${forAlice?.games?.[0]?.opponent}`);
 expect(typeof forAlice?.games?.[0]?.finishedAt === 'number', 'the entry has no finishedAt');
 expect(forAlice?.games?.[0]?.tags?.includes('opening'), 'the tag did not come back with the game');
-// What it was played under, which the series no longer promises is the
-// same from game to game — so each game has to say it.
-expect(forAlice?.games?.[0]?.size === 9, `the entry's size reads as ${forAlice?.games?.[0]?.size}`);
-expect(forAlice?.games?.[0]?.handicap === 0, `the entry's handicap reads as ${forAlice?.games?.[0]?.handicap}`);
-expect(forAlice?.games?.[0]?.komi === 6.5, `the entry's komi reads as ${forAlice?.games?.[0]?.komi}`);
 
 // The same spelling as the tag, whatever case it is asked in: a tag is
 // matched by its lowercase key everywhere else, and this is no different.
@@ -183,18 +178,15 @@ expect(!ids(await progress(alice, 'opening')).includes(unfinished), 'an unfinish
 
 // --- Settings no longer narrow anything ---------------------------------
 // This is the change: a bigger board is in the series if it is marked.
-// The margins are then not comparable, which the person is trusted to
-// know — the client says what the games share, and says when they share
-// nothing. The server rules nothing out.
+// The margins are then not comparable, which is the person's to judge —
+// the settings belong to the preset and the progress to the tags. The
+// server rules nothing out.
 const bigger = await remoteGame({ size: 13 });
 expect((await scoreOut(bigger)).startsWith('White wins by 6.5'), 'the 13x13 game did not score as expected');
 await tag(alice, bigger, 'opening');
 const mixed = await progress(alice, 'opening');
 expect(ids(mixed).includes(bigger), 'a game on another board size was kept out of its own tag');
-expect(
-  mixed?.games?.some((game) => game.size === 13) && mixed?.games?.some((game) => game.size === 9),
-  'the series does not report the board size each game was played on',
-);
+expect(ids(mixed).includes(marked), 'the 9x9 game left the series when a 13x13 one joined it');
 
 // And the quick game preset has nothing to do with it any more. It was
 // the preset that used to decide the series, which is exactly what a game

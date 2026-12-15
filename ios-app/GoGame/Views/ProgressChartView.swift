@@ -259,14 +259,11 @@ struct ProgressChartView: View {
                     }
                 }
             } footer: {
-                // Both belong to the chart: what the series is of, and
-                // how it went. Under the list they'd be a scroll away
-                // from the thing they describe.
-                VStack(alignment: .leading, spacing: 4) {
-                    if !games.isEmpty {
-                        Text(settingsLine(games))
-                        Text(summary(games))
-                    }
+                // How the games went, next to the chart of them rather
+                // than under the list, which would be a scroll away from
+                // the thing it describes.
+                if !games.isEmpty {
+                    Text(summary(games))
                 }
             }
             // The filter, the chart and the verdict are one thing in three
@@ -411,35 +408,6 @@ struct ProgressChartView: View {
             localized: "%lld of %lld won, average %@",
             defaultValue: "\(won) of \(games.count) won, average \(marginText(average))"
         )
-    }
-
-    // What these games were played under, when they were all played under
-    // the same thing. The server no longer promises they were, so this
-    // says what they share and says when they share nothing — a margin in
-    // points means one thing on 9×9 and another on 19×19.
-    private func settingsLine(_ games: [ProgressGame]) -> String {
-        let sizes = Set(games.compactMap(\.size))
-        let handicaps = Set(games.compactMap(\.handicap))
-        let komis = Set(games.compactMap(\.komi))
-        guard sizes.count == 1, handicaps.count == 1, komis.count == 1,
-              let size = sizes.first, let handicap = handicaps.first, let komi = komis.first
-        else {
-            return String(localized: "Mixed board settings")
-        }
-        var parts = ["\(size)×\(size)"]
-        if handicap > 0 {
-            parts.append(String(localized: "handicap %lld", defaultValue: "handicap \(handicap)"))
-        }
-        parts.append(
-            komi == 0
-                ? String(localized: "no komi")
-                : String(localized: "komi %@", defaultValue: "komi \(komiText(komi))")
-        )
-        return parts.joined(separator: " · ")
-    }
-
-    private func komiText(_ komi: Double) -> String {
-        komi == komi.rounded() ? String(Int(komi)) : String(format: "%.1f", komi)
     }
 
     private func load() async {

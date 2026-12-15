@@ -27,12 +27,6 @@ struct ProgressGame: Codable, Identifiable {
     // as a game with none.
     let tags: [String]?
     let margin: Double
-    // What the game was played under. The series no longer guarantees
-    // these agree from game to game, so each game says them and the chart
-    // names them when they do. Absent from a server that predates this.
-    let size: Int?
-    let handicap: Int?
-    let komi: Double?
     // nil for a game played alone, where there is no other player.
     let opponent: String?
     // The rank KataGo played at, for a game against it; from a server that

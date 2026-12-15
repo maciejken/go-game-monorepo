@@ -3656,8 +3656,8 @@ app.get('/api/progress', async (req, res) => {
   //
   // The cost is that a tag is a promise rather than a fact: tag a 9x9 and
   // a 19x19 alike and both are in the series, where a margin in points
-  // isn't comparable between them. Each game says what it was played
-  // under so the client can say when they disagree.
+  // isn't comparable between them. That is the person's to judge — the
+  // settings belong to the preset, the progress to the tags.
   const tags = parseProgressTags(req.query.tags);
   if (tags.length === 0) {
     res.json({ tags, games: [] });
@@ -3707,11 +3707,6 @@ app.get('/api/progress', async (req, res) => {
         // The game's tags, as the caller can see them: shared ones and
         // their own, oldest first.
         tags: getGameTags(game.id, user.id),
-        // What it was played under. The series no longer guarantees these
-        // are the same from game to game, so it has to say them.
-        size: game.size,
-        handicap: game.handicap,
-        komi: game.komi,
         // When it was played, for the list's own date. The series is in
         // this order, so the dates down the list are in it too.
         startedAt: game.created_at,
