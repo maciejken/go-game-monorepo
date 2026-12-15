@@ -56,6 +56,15 @@ struct QuickGamePresetView: View {
                     // leaves a stub of a line rather than a full-width
                     // rule like every other row.
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            } footer: {
+                // A section of their own so the explanation sits under the
+                // picker rather than under the mode and everything that
+                // follows it. The second half is the part that isn't
+                // guessable: a tag here reaches further than the games.
+                Text("Added to every game you start with these settings, and what your progress chart is of to begin with.")
+            }
+
+            Section {
                 Picker("Mode", selection: binding(\.mode)) {
                     // The games the server plays, which need an account.
                     if isSignedIn {

@@ -222,7 +222,7 @@ expect(features?.importOpponent === true, `features: importOpponent is ${feature
 expect(features?.computerPreset === true, `features: computerPreset is ${features?.computerPreset}, expected true`);
 
 const computerEvents = [move('black', 2, 2), move('white', 6, 6), pass('black'), pass('white')];
-const publishVsComputer = (opponent) =>
+const publishVsComputer = (opponent, tags = []) =>
   call('POST', '/api/games/import', {
     size: 9,
     handicap: 0,
@@ -230,10 +230,13 @@ const publishVsComputer = (opponent) =>
     events: computerEvents,
     deadPoints: [],
     sekiPoints: [],
+    tags,
     opponent,
   });
 
-const asBlack = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' });
+// Published with the tag the preset would have stamped on it: that tag is
+// how it reaches the progress chart, below.
+const asBlack = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k']);
 expect(asBlack.status === 201, `vs computer, person black: got ${asBlack.status} (${asBlack.body?.error})`);
 if (asBlack.body?.id) {
   const state = (await call('GET', `/api/games/${asBlack.body.id}`)).body;
@@ -245,7 +248,7 @@ if (asBlack.body?.id) {
   expect(state.status === 'finished' && state.shortResult === 'W+6.5', `vs computer, person black: ${state.status} ${state.shortResult}`);
 }
 
-const asWhite = await publishVsComputer({ engine: 'katago', rank: '1d', colour: 'black' });
+const asWhite = await publishVsComputer({ engine: 'katago', rank: '1d', colour: 'black' }, ['katago1d']);
 expect(asWhite.status === 201, `vs computer, person white: got ${asWhite.status} (${asWhite.body?.error})`);
 if (asWhite.body?.id) {
   const state = (await call('GET', `/api/games/${asWhite.body.id}`)).body;
@@ -256,38 +259,34 @@ if (asWhite.body?.id) {
 const otherRank = await publishVsComputer({ engine: 'katago', rank: '12k', colour: 'white' });
 expect(otherRank.status === 201, `vs computer, 12k: got ${otherRank.status}`);
 
-// The progress chart counts them for a preset that matches, and by rank.
-const presetSaved = await call('PUT', '/api/quick-game-preset', {
-  mode: 'katago', size: 9, handicap: 0, komi: 6.5, timeControl: 'unlimited', color: 'black', katagoRank: '5k',
-});
-expect(presetSaved.status === 200, `preset: got ${presetSaved.status}`);
-const progress = (await call('GET', '/api/progress')).body;
+// The progress chart counts a published game by the tag it was published
+// with. Nothing about the settings is consulted: the preset that played it
+// lives on the phone and this server never saw it, so the tag is the only
+// thing the two agree on.
+const progress = (await call('GET', '/api/progress?tags=katago5k')).body;
 const counted5k = (progress?.games ?? []).map((entry) => entry.gameId);
 expect(
   asBlack.body?.id && counted5k.includes(asBlack.body.id),
-  'progress: the published 5k game is not in a 5k KataGo series',
+  'progress: the published game is not in the series for its own tag',
 );
 expect(
   !counted5k.includes(asWhite.body?.id) && !counted5k.includes(otherRank.body?.id),
-  'progress: a game against another rank is in the 5k series',
+  'progress: a game published under another tag is in this series',
 );
 const first = (progress?.games ?? []).find((entry) => entry.gameId === asBlack.body?.id);
 expect(first?.margin === -6.5 && first?.opponent === 'katago', `progress: margin ${first?.margin}, opponent ${first?.opponent}`);
 expect(first?.katagoRank === '5k', `progress: the opponent's rank is ${first?.katagoRank}`);
+// A tag published with the game is the publisher's own, and it is the
+// publisher's chart it has to reach.
+expect(first?.tags?.includes('katago5k'), `progress: the published tag reads as ${JSON.stringify(first?.tags)}`);
 
 // The app keeps a "computer" preset (KataGo played on the device): the server
-// stores it as it is and counts the same games for it.
+// stores it as it is, even though nothing about the chart depends on it.
 const computerSaved = await call('PUT', '/api/quick-game-preset', {
   mode: 'computer', size: 9, handicap: 0, komi: 6.5, timeControl: 'unlimited', color: 'black', katagoRank: '5k',
 });
 expect(computerSaved.status === 200 && computerSaved.body?.mode === 'computer', `computer preset: ${JSON.stringify(computerSaved.body)}`);
 expect(computerSaved.body?.katagoRank === '5k', `computer preset rank: ${computerSaved.body?.katagoRank}`);
-const computerProgress = (await call('GET', '/api/progress')).body;
-const countedByComputer = (computerProgress?.games ?? []).map((entry) => entry.gameId);
-expect(
-  countedByComputer.includes(asBlack.body?.id) && !countedByComputer.includes(asWhite.body?.id) && !countedByComputer.includes(otherRank.body?.id),
-  `progress for a computer preset: ${countedByComputer.length} games`,
-);
 
 const opponentRefusals = [
   { what: 'an engine the server does not have', opponent: { engine: 'gnugo', rank: '5k', colour: 'white' } },

@@ -585,10 +585,14 @@ enum APIClient {
         }
     }
 
-    // Scored games under the current quick game preset, oldest first —
-    // the preset filtering happens server-side, where the games are.
-    static func progress() async throws -> ProgressSeries {
-        try await get("api/progress")
+    // Scored games carrying every one of these tags, oldest first. The
+    // filtering happens server-side, where the games are; with no tags
+    // the server has nothing to narrow by and answers with none.
+    static func progress(tags: [String]) async throws -> ProgressSeries {
+        let query = tags
+            .joined(separator: ",")
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return try await get("api/progress?tags=\(query)")
     }
 
     // The shake-to-play configuration, shared across this user's devices.

@@ -1,23 +1,14 @@
 import Foundation
 
 // Mirrors GET /api/progress: the games that count towards the progress
-// chart, already narrowed server-side to the quick game preset.
+// chart, narrowed server-side to the tags asked for.
 //
-// The preset comes back with them because the chart has to say what it is
-// a chart of — a margin only means something alongside the board size,
-// the komi and who (or what) was on the other side.
-struct ProgressPreset: Codable {
-    let mode: String
-    let size: Int
-    let handicap: Int
-    let komi: Double
-    let timeControl: String?
-    let opponentUsername: String?
-    // The rank of a series against KataGo; nil for any rank, and from a
-    // server that predates it.
-    let katagoRank: String?
-}
-
+// Tags rather than the quick game preset's settings, because a game the
+// phone plays itself is configured on the phone and reaches the server
+// already finished — its tags come with it, and they are the only thing
+// both sides agree on. A tag is a promise rather than a fact, which is
+// the point: progress is worth something because the person is honest
+// with themselves, not because a server checked the settings.
 struct ProgressGame: Codable, Identifiable {
     let gameId: String
     let title: String?
@@ -36,6 +27,12 @@ struct ProgressGame: Codable, Identifiable {
     // as a game with none.
     let tags: [String]?
     let margin: Double
+    // What the game was played under. The series no longer guarantees
+    // these agree from game to game, so each game says them and the chart
+    // names them when they do. Absent from a server that predates this.
+    let size: Int?
+    let handicap: Int?
+    let komi: Double?
     // nil for a game played alone, where there is no other player.
     let opponent: String?
     // The rank KataGo played at, for a game against it; from a server that
@@ -46,6 +43,8 @@ struct ProgressGame: Codable, Identifiable {
 }
 
 struct ProgressSeries: Codable {
-    let preset: ProgressPreset
+    // The tags the server narrowed by, as it read them: lowercase, and
+    // capped at the same three the chart offers.
+    let tags: [String]
     let games: [ProgressGame]
 }

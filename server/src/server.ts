@@ -3626,55 +3626,70 @@ app.delete('/api/games/:id/star', (req, res) => {
 // setup matches the preset exactly, because komi, handicap, board size
 // and opponent strength each move the margin on their own — a series that
 // mixes them measures the settings, not the player.
+// At most three, which is what the chart offers: a fourth narrowing is a
+// different question being asked of the same series.
+const MAX_PROGRESS_TAGS = 3;
+
+// The tags a progress request is for, from ?tags=a,b,c — keyed the way
+// game_tags keys them, so the comparison is the same case-insensitive one
+// a tag gets everywhere else.
+function parseProgressTags(raw: unknown): string[] {
+  const text = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.join(',') : '';
+  const keys = text
+    .split(',')
+    .map((tag) => tag.trim().toLowerCase())
+    .filter((tag) => tag.length > 0);
+  return [...new Set(keys)].slice(0, MAX_PROGRESS_TAGS);
+}
+
 app.get('/api/progress', async (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {
     return;
   }
 
-  // Falls back exactly as GET /api/quick-game-preset does, so the series
-  // is filtered by the preset the preset screen actually shows — including
-  // a preset saved for GNU Go, which that screen now shows as the plain one.
-  const saved = db.prepare('SELECT * FROM quick_game_presets WHERE user_id = ?').get(user.id) as
-    | QuickGamePresetRow
-    | undefined;
-  const stored = saved ?? DEFAULT_QUICK_GAME_PRESET;
-  const preset = stored.mode === 'gnugo' ? { ...stored, mode: 'local' } : stored;
+  // The series is what the caller says it is. Tags rather than the quick
+  // game preset's settings, because the preset a game was played under
+  // isn't always one this server holds — a game the phone plays itself is
+  // configured on the phone, and arrives here already finished. Its tags
+  // come with it, so the tag is the only thing both sides agree on.
+  //
+  // The cost is that a tag is a promise rather than a fact: tag a 9x9 and
+  // a 19x19 alike and both are in the series, where a margin in points
+  // isn't comparable between them. Each game says what it was played
+  // under so the client can say when they disagree.
+  const tags = parseProgressTags(req.query.tags);
+  if (tags.length === 0) {
+    res.json({ tags, games: [] });
+    return;
+  }
+
+  // Every tag, not any of them: a second tag narrows the series. A
+  // personal tag counts only for whoever owns it, exactly as it does
+  // when a game lists its own.
+  const owned = tags
+    .map(
+      () => `AND EXISTS (
+            SELECT 1 FROM game_tags
+             WHERE game_tags.game_id = games.id
+               AND game_tags.tag_key = ?
+               AND (game_tags.is_public = 1 OR game_tags.user_id = ?)
+          )`,
+    )
+    .join('\n        ');
 
   const candidates = db
     .prepare(
       `SELECT * FROM games
         WHERE (black_user_id = ? OR white_user_id = ?)
           AND status = 'finished' AND end_reason = 'scoring'
-          AND size = ? AND handicap = ?
-          AND komi IS ? AND time_control IS ?
           AND continued_from IS NULL
+          ${owned}
         ORDER BY created_at`,
     )
-    .all(user.id, user.id, preset.size, preset.handicap, preset.komi, preset.time_control) as GameRow[];
+    .all(user.id, user.id, ...tags.flatMap((tag) => [tag, user.id])) as GameRow[];
 
   const series = candidates
-    .filter((game) => {
-      // Mode isn't a column — it is who the two players are.
-      const againstAi = isAiOpponentGame(game);
-      const alone = game.black_user_id === game.white_user_id;
-      // "computer" is the same opponent played on the device and published.
-      if (preset.mode === 'katago' || preset.mode === 'computer') {
-        return againstAi && game.katago_rank !== null && (preset.katago_rank === null || game.katago_rank === preset.katago_rank);
-      }
-      if (preset.mode === 'local') {
-        return alone;
-      }
-      // Remote: a named opponent in the preset means that person only.
-      if (againstAi || alone) {
-        return false;
-      }
-      if (!preset.opponent_username) {
-        return true;
-      }
-      const opponentId = game.black_user_id === user.id ? game.white_user_id : game.black_user_id;
-      return getUsername(opponentId) === preset.opponent_username;
-    })
     .map((game) => {
       const match = /^(Black|White) wins by ([\d.]+)/.exec(game.result ?? '');
       if (!match) {
@@ -3690,10 +3705,13 @@ app.get('/api/progress', async (req, res) => {
         gameId: game.id,
         title: game.title,
         // The game's tags, as the caller can see them: shared ones and
-        // their own, oldest first. The list under the chart names the
-        // first of them, which for a game started from the quick game
-        // preset is the first tag of that preset.
+        // their own, oldest first.
         tags: getGameTags(game.id, user.id),
+        // What it was played under. The series no longer guarantees these
+        // are the same from game to game, so it has to say them.
+        size: game.size,
+        handicap: game.handicap,
+        komi: game.komi,
         // When it was played, for the list's own date. The series is in
         // this order, so the dates down the list are in it too.
         startedAt: game.created_at,
@@ -3709,18 +3727,7 @@ app.get('/api/progress', async (req, res) => {
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  res.json({
-    preset: {
-      mode: preset.mode,
-      size: preset.size,
-      handicap: preset.handicap,
-      komi: preset.komi,
-      timeControl: preset.time_control,
-      katagoRank: preset.katago_rank,
-      opponentUsername: preset.opponent_username,
-    },
-    games: series,
-  });
+  res.json({ tags, games: series });
 });
 
 app.get('/api/games/:id/history', (req, res) => {

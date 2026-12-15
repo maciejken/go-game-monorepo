@@ -41,9 +41,43 @@ private struct Trend {
 }
 
 struct ProgressChartView: View {
+    @Environment(QuickGameStore.self) private var quickGame
+    @Environment(SessionStore.self) private var session
     @State private var series: ProgressSeries?
     @State private var errorMessage: String?
     @State private var showTrendDetails = false
+    // What has been picked here, if anything. Nil is the untouched state,
+    // and it means the preset's own tags — the lasting choice is made
+    // where the games are made, and picking here overrides it for the
+    // visit. Computed rather than seeded on load, so it is right whenever
+    // the preset arrives and there is no moment where it is neither.
+    @State private var picked: [String]?
+    /// Every tag this person has used, most-used first — the choices the
+    /// row offers. From the account rather than from the series, which is
+    /// now only ever the games one selection of tags matched: choosing
+    /// from it could never reach any other tag.
+    /// Nil until it has been fetched, so that "no tags yet" is only ever
+    /// said once it is known to be true.
+    @State private var vocabulary: [String]?
+
+    /// The tags the chart is of: what was picked here, or failing that the
+    /// preset's own. The preset's are capped like any other selection.
+    private var filterTags: [String] {
+        picked ?? Array(presetTags.prefix(Self.maxFilterTags))
+    }
+
+    /// The preset that counts right now, which is the one the preset page
+    /// edits — not the account's. A quick game the phone plays itself is
+    /// kept on the phone, so reading the account's would show tags the
+    /// person last saved for a different game, or none at all.
+    private var presetTags: [String] {
+        quickGame.inForce(signedIn: session.currentUser != nil)?.tags ?? []
+    }
+
+    /// At most three. The chart is read as one series, and a fourth
+    /// narrowing is really a different question being asked of it — three
+    /// is also what a row under it shows.
+    private static let maxFilterTags = 3
 
     // Enumerating into a type keeps the games identifiable for both the
     // chart and the list while carrying their position in the run.
@@ -52,6 +86,60 @@ struct ProgressChartView: View {
         let game: ProgressGame
 
         var id: String { game.gameId }
+    }
+
+    /// What the row offers: the vocabulary, with any chosen tag that isn't
+    /// in it added — a preset tag no game carries yet is still a filter,
+    /// and a filter you cannot see is one you cannot undo.
+    private var tagChoices: [String] {
+        var choices = vocabulary ?? []
+        for tag in filterTags where !choices.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+            choices.append(tag)
+        }
+        return choices
+    }
+
+    private func isChosen(_ tag: String) -> Bool {
+        filterTags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+    }
+
+    private func toggle(_ tag: String) {
+        var tags = filterTags
+        if let at = tags.firstIndex(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+            tags.remove(at: at)
+        } else if tags.count < Self.maxFilterTags {
+            tags.append(tag)
+        }
+        picked = tags
+    }
+
+    /// Above the chart, where a filter belongs: what the chart is of, and
+    /// the way to change it.
+    private var filterRow: some View {
+        Menu {
+            ForEach(tagChoices, id: \.self) { tag in
+                Button { toggle(tag) } label: {
+                    if isChosen(tag) {
+                        Label(tag, systemImage: "checkmark")
+                    } else {
+                        Text(tag)
+                    }
+                }
+                // Three at a time; a fourth has to replace one, which is
+                // clearer as a disabled row than as a silent no-op.
+                .disabled(!isChosen(tag) && filterTags.count >= Self.maxFilterTags)
+            }
+        } label: {
+            LabeledContent("Tags") {
+                HStack(spacing: 6) {
+                    // Nothing selected is a real state now, not "everything":
+                    // the series is the tags, so with none there is none.
+                    Text(filterTags.isEmpty ? String(localized: "Pick a tag") : filterTags.joined(separator: " · "))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2)
+                }
+            }
+        }
     }
 
     private func trend(_ points: [Point]) -> Trend? {
@@ -105,12 +193,14 @@ struct ProgressChartView: View {
                     description: Text(errorMessage)
                 )
             } else if let series {
-                if series.games.isEmpty {
+                // Nothing to pick from and nothing picked: there is no
+                // chart to be had, and the thing to say is how to get one.
+                if vocabulary != nil, tagChoices.isEmpty {
                     ContentUnavailableView(
-                        "No games counted yet",
-                        systemImage: "chart.bar",
+                        "No tags yet",
+                        systemImage: "tag",
                         description: Text(
-                            "Only games that end in a count are shown, and only those played with your current quick game settings."
+                            "Progress is a chart of the games you tag. Add a tag to your quick game preset and every game you start with it carries that tag, or tag games you have already played."
                         )
                     )
                 } else {
@@ -121,15 +211,31 @@ struct ProgressChartView: View {
             }
         }
         .navigationTitle("Progress")
-        .task { await load() }
+        .task { await loadVocabulary() }
+        // Keyed on the selection: the narrowing is the server's, so every
+        // change to it is a new series rather than a filter applied here.
+        .task(id: filterTags) { await load() }
     }
 
     private func loaded(_ series: ProgressSeries) -> some View {
-        let points = series.games.enumerated().map { Point(position: $0.offset + 1, game: $0.element) }
+        let games = series.games
+        let points = games.enumerated().map { Point(position: $0.offset + 1, game: $0.element) }
         return List {
             Section {
-                chart(points)
-                    .frame(height: 220)
+                filterRow
+
+                if points.isEmpty {
+                    // In place of the chart rather than instead of the
+                    // screen: the row above is what decides the series,
+                    // and it has to stay reachable to be changed.
+                    Text(filterTags.isEmpty
+                        ? String(localized: "Pick a tag to see how those games have gone.")
+                        : String(localized: "No games carry all of these tags."))
+                        .foregroundStyle(.secondary)
+                } else {
+                    chart(points)
+                        .frame(height: 220)
+                }
 
                 // The verdict, and a way to see what it rests on — a row
                 // rather than footer text, because a footer isn't
@@ -157,10 +263,16 @@ struct ProgressChartView: View {
                 // how it went. Under the list they'd be a scroll away
                 // from the thing they describe.
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(presetLine(series.preset))
-                    Text(summary(series.games))
+                    if !games.isEmpty {
+                        Text(settingsLine(games))
+                        Text(summary(games))
+                    }
                 }
             }
+            // The filter, the chart and the verdict are one thing in three
+            // rows, not three things in a list, so the hairlines a List
+            // draws between its rows read as divisions that aren't there.
+            .listRowSeparator(.hidden)
 
             // Also the table view: every margin is a number here, so the
             // series is readable without separating the two hues.
@@ -244,34 +356,36 @@ struct ProgressChartView: View {
     }
 
     private func row(_ game: ProgressGame) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
+        let tags = Array((game.tags ?? []).prefix(Self.maxFilterTags))
+        return VStack(alignment: .leading, spacing: 4) {
+            // The two things that identify the game, on one line and at its
+            // two ends: when it was played and what it came to.
+            HStack {
                 Text(dateText(game.playedAt))
-                if let caption = caption(game) {
-                    Text(caption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                Spacer()
+                Text(marginText(game.margin))
+                    .monospacedDigit()
+                    .foregroundStyle(game.margin > 0 ? wonColor : lostColor)
+            }
+            // The same chips as the home list, so a tag reads the same
+            // wherever it is seen. Three at most — the number the chart can
+            // be narrowed by — across the whole width, since the date and
+            // the margin have their own line above.
+            if !tags.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(tags, id: \.self) { TagChip(tag: $0) }
                 }
             }
-            Spacer()
-            Text(marginText(game.margin))
-                .monospacedDigit()
-                .foregroundStyle(game.margin > 0 ? wonColor : lostColor)
+            // Only a title. Who was on the other side is already the series'
+            // own setting, said once in the footer, and for a KataGo game
+            // the tag says it again — a row that repeats it says nothing.
+            if let title = game.title, !title.isEmpty {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
-    }
-
-    // Under the date: the game's first tag, then its title. The tag comes
-    // first because it is what the series is about to be chosen by, and a
-    // title is one game's own name for itself. With neither, who was on
-    // the other side — which is all a row used to have to say.
-    private func caption(_ game: ProgressGame) -> String? {
-        let title = game.title?.isEmpty == false ? game.title : nil
-        let parts = [game.tags?.first, title].compactMap { $0 }
-        guard !parts.isEmpty else {
-            return playerLabel(game.opponent, katagoRank: game.katagoRank)
-        }
-        return parts.joined(separator: " · ")
     }
 
     private var wonLabel: String { String(localized: "Won") }
@@ -299,31 +413,28 @@ struct ProgressChartView: View {
         )
     }
 
-    // What the series is a series of — a margin means nothing without it.
-    private func presetLine(_ preset: ProgressPreset) -> String {
-        var parts: [String] = []
-        switch preset.mode {
-        case "katago", "computer":
-            // Named as it is everywhere else: "KataGo 5k".
-            parts.append(preset.katagoRank.map { KataGo.label($0) } ?? "KataGo")
-        case "remote":
-            parts.append(preset.opponentUsername ?? String(localized: "Remote"))
-        default:
-            parts.append(String(localized: "Local"))
+    // What these games were played under, when they were all played under
+    // the same thing. The server no longer promises they were, so this
+    // says what they share and says when they share nothing — a margin in
+    // points means one thing on 9×9 and another on 19×19.
+    private func settingsLine(_ games: [ProgressGame]) -> String {
+        let sizes = Set(games.compactMap(\.size))
+        let handicaps = Set(games.compactMap(\.handicap))
+        let komis = Set(games.compactMap(\.komi))
+        guard sizes.count == 1, handicaps.count == 1, komis.count == 1,
+              let size = sizes.first, let handicap = handicaps.first, let komi = komis.first
+        else {
+            return String(localized: "Mixed board settings")
         }
-        parts.append("\(preset.size)×\(preset.size)")
-        if preset.handicap > 0 {
-            parts.append(String(localized: "handicap %lld", defaultValue: "handicap \(preset.handicap)"))
+        var parts = ["\(size)×\(size)"]
+        if handicap > 0 {
+            parts.append(String(localized: "handicap %lld", defaultValue: "handicap \(handicap)"))
         }
         parts.append(
-            preset.komi == 0
+            komi == 0
                 ? String(localized: "no komi")
-                : String(localized: "komi %@", defaultValue: "komi \(komiText(preset.komi))")
+                : String(localized: "komi %@", defaultValue: "komi \(komiText(komi))")
         )
-        // Always said, including when there is no clock: "no limit" is a
-        // condition the games were played under as much as ten minutes is,
-        // and leaving it out would read as the setting being unknown.
-        parts.append(timeDetail(preset.timeControl.flatMap(TimeControl.init(rawValue:))))
         return parts.joined(separator: " · ")
     }
 
@@ -333,11 +444,24 @@ struct ProgressChartView: View {
 
     private func load() async {
         do {
-            series = try await APIClient.withRetry { try await APIClient.progress() }
+            series = try await APIClient.withRetry { try await APIClient.progress(tags: filterTags) }
         } catch {
             guard !APIClient.isCancellation(error) else { return }
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The tags to choose between. A failure here is not worth an error
+    /// screen: the chart still draws, and the row still offers whatever
+    /// the preset put in it.
+    private func loadVocabulary() async {
+        guard let tags = try? await APIClient.tagSuggestions() else {
+            // Known to be nothing rather than unknown: the row still
+            // offers the preset's tags, and the chart still draws.
+            vocabulary = vocabulary ?? []
+            return
+        }
+        vocabulary = tags.map(\.tag)
     }
 }
 

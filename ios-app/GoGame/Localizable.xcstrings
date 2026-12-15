@@ -2500,6 +2500,65 @@
         }
       }
     },
+    "Added to every game you start with these settings, and what your progress chart is of to begin with." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werden jeder Partie hinzugefügt, die du mit diesen Einstellungen startest, und dein Fortschrittsdiagramm beginnt mit ihnen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to every game you start with these settings, and what your progress chart is of to begin with."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutés à chaque partie que vous démarrez avec ces réglages, et c’est par eux que commence votre graphique de progression."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiunti a ogni partita avviata con queste impostazioni; da essi parte anche il tuo grafico dei progressi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この設定で始めた対局すべてに付きます。上達グラフも最初はこのタグで絞り込まれます。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodawane do każdej gry rozpoczętej z tymi ustawieniami; od nich zaczyna się też wykres postępów."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавляются к каждой партии, начатой с этими настройками; с них же начинается график прогресса."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додаються до кожної гри, розпочатої з цими налаштуваннями; з них починається і графік прогресу."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会添加到你用这些设置开始的每一局，进步图表一开始也按这些标签筛选。"
+          }
+        }
+      }
+    },
     "ahead by %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10886,6 +10945,65 @@
         }
       }
     },
+    "Mixed board settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemischte Brett-Einstellungen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mixed board settings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages de plateau variés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impostazioni di gioco diverse"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "盤の設定がばらばら"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Różne ustawienia planszy"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разные настройки доски"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Різні налаштування дошки"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "棋盘设置不一致"
+          }
+        }
+      }
+    },
     "Mode" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12007,61 +12125,61 @@
         }
       }
     },
-    "No games counted yet" : {
+    "No games carry all of these tags." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noch keine ausgezählten Partien"
+            "value" : "Keine Partie trägt alle diese Tags."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No games counted yet"
+            "value" : "No games carry all of these tags."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucune partie comptée pour l’instant"
+            "value" : "Aucune partie ne porte tous ces tags."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessuna partita contata finora"
+            "value" : "Nessuna partita ha tutti questi tag."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "計算で終わった対局はまだありません"
+            "value" : "これらのタグをすべて持つ対局はありません。"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeszcze brak policzonych gier"
+            "value" : "Żadna gra nie ma wszystkich tych tagów."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Пока нет подсчитанных партий"
+            "value" : "Ни в одной партии нет всех этих тегов."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ще немає підрахованих ігор"
+            "value" : "Жодна гра не має всіх цих тегів."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有数子结束的对局"
+            "value" : "没有对局同时带有这些标签。"
           }
         }
       }
@@ -12357,6 +12475,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无结果"
+          }
+        }
+      }
+    },
+    "No tags yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Tags"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tags yet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun tag"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun tag"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タグがまだありません"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak tagów"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тегов пока нет"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тегів ще немає"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有标签"
           }
         }
       }
@@ -13183,65 +13360,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只有本地对局可以这样结束"
-          }
-        }
-      }
-    },
-    "Only games that end in a count are shown, and only those played with your current quick game settings." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gezeigt werden nur Partien, die mit einer Auszählung enden, und nur die mit deinen aktuellen Einstellungen für eine Schnellpartie."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only games that end in a count are shown, and only those played with your current quick game settings."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seules les parties terminées par un comptage apparaissent, et uniquement celles jouées avec vos réglages de partie rapide actuels."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vengono mostrate solo le partite concluse con il conteggio e solo quelle giocate con le impostazioni attuali della partita rapida."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "計算で終わった対局のうち、現在のクイック対局の設定で打ったものだけを表示します。"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pokazujemy tylko gry zakończone liczeniem punktów i tylko te zagrane z aktualnymi ustawieniami szybkiej gry."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показаны только партии, завершившиеся подсчётом, и только сыгранные с текущими настройками быстрой партии."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показано лише ігри, що завершилися підрахунком, і лише ті, що зіграні з поточними налаштуваннями швидкої гри."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只显示以数子结束、且使用当前快速对局预设进行的对局。"
           }
         }
       }
@@ -14367,6 +14485,124 @@
         }
       }
     },
+    "Pick a tag" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag wählen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a tag"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir un tag"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli un tag"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タグを選ぶ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz tag"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите тег"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Виберіть тег"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择标签"
+          }
+        }
+      }
+    },
+    "Pick a tag to see how those games have gone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Tag, um zu sehen, wie diese Partien gelaufen sind."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a tag to see how those games have gone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez un tag pour voir comment ces parties se sont passées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli un tag per vedere come sono andate quelle partite."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タグを選ぶと、その対局の成績が見られます。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz tag, aby zobaczyć, jak poszły te gry."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите тег, чтобы увидеть, как шли эти партии."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Виберіть тег, щоб побачити, як пройшли ці ігри."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择一个标签，看看那些对局下得如何。"
+          }
+        }
+      }
+    },
     "Play" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15133,6 +15369,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "进步"
+          }
+        }
+      }
+    },
+    "Progress is a chart of the games you tag. Add a tag to your quick game preset and every game you start with it carries that tag, or tag games you have already played." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Fortschritt ist ein Diagramm der Partien, die du mit Tags versiehst. Füge deinen Schnellpartie-Einstellungen einen Tag hinzu, dann trägt ihn jede so gestartete Partie — oder versieh bereits gespielte Partien mit Tags."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress is a chart of the games you tag. Add a tag to your quick game preset and every game you start with it carries that tag, or tag games you have already played."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La progression est un graphique des parties que vous taguez. Ajoutez un tag à vos réglages de partie rapide et chaque partie lancée ainsi le portera, ou taguez des parties déjà jouées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I progressi sono un grafico delle partite che contrassegni con un tag. Aggiungi un tag alle impostazioni della partita veloce e ogni partita avviata così lo porterà, oppure aggiungi tag a partite già giocate."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上達グラフはタグを付けた対局のグラフです。クイック対局の設定にタグを追加すると、それで始めた対局すべてにそのタグが付きます。すでに打った対局にタグを付けても構いません。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Postępy to wykres gier, które otagujesz. Dodaj tag do ustawień szybkiej gry, a każda rozpoczęta nią gra dostanie ten tag, albo otaguj gry już rozegrane."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прогресс — это график партий, которые вы пометили тегами. Добавьте тег к настройкам быстрой партии, и каждая начатая ею партия получит этот тег, или пометьте уже сыгранные партии."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прогрес — це графік ігор, які ви позначили тегами. Додайте тег до налаштувань швидкої гри, і кожна розпочата нею гра матиме цей тег, або позначте вже зіграні ігри."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "进步图表只统计你加了标签的对局。给快速对局设置加一个标签，之后用它开始的每一局都会带上该标签；也可以给已经下过的对局加标签。"
           }
         }
       }
@@ -17737,6 +18032,65 @@
         }
       }
     },
+    "Show the whole game" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganze Partie zeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the whole game"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher toute la partie"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra tutta la partita"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対局全体を表示"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż całą grę"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать всю партию"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати всю гру"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示整局"
+          }
+        }
+      }
+    },
     "Sign in to play other people, and to keep your games on the server." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18445,61 +18799,61 @@
         }
       }
     },
-    "Starts a game with the settings you saved for Shake to play. Turn this off to choose the settings yourself." : {
+    "Starts a game with your quick game settings. Turn this off to choose the settings yourself." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Startet eine Partie mit den Einstellungen, die für „Schütteln zum Spielen“ gespeichert sind. Ausschalten, um die Einstellungen selbst zu wählen."
+            "value" : "Startet eine Partie mit den Einstellungen der Schnellpartie. Ausschalten, um die Einstellungen selbst zu wählen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starts a game with the settings you saved for Shake to play. Turn this off to choose the settings yourself."
+            "value" : "Starts a game with your quick game settings. Turn this off to choose the settings yourself."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lance une partie avec les réglages enregistrés pour « Secouer pour jouer ». Désactivez pour choisir vous-même les réglages."
+            "value" : "Lance une partie avec vos réglages de partie rapide. Désactivez pour choisir vous-même les réglages."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Avvia una partita con le impostazioni salvate per “Scuoti per giocare”. Disattiva per scegliere le impostazioni da te."
+            "value" : "Avvia una partita con le impostazioni della partita rapida. Disattiva per scegliere le impostazioni da te."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「シェイクで対局開始」に保存した設定で対局を始めます。オフにすると設定を自分で選べます。"
+            "value" : "クイック対局の設定で対局を始めます。オフにすると設定を自分で選べます。"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zaczyna grę z ustawieniami zapisanymi dla „Potrząśnij, aby zagrać”. Wyłącz, aby wybrać ustawienia samodzielnie."
+            "value" : "Zaczyna grę z ustawieniami szybkiej gry. Wyłącz, aby wybrać ustawienia samodzielnie."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Начинает партию с настройками, сохранёнными для «Встряхните, чтобы сыграть». Выключите, чтобы выбрать настройки самостоятельно."
+            "value" : "Начинает партию с настройками быстрой игры. Выключите, чтобы выбрать настройки самостоятельно."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Починає гру з налаштуваннями, збереженими для «Струсіть, щоб зіграти». Вимкніть, щоб обрати налаштування самостійно."
+            "value" : "Починає гру з налаштуваннями швидкої гри. Вимкніть, щоб обрати налаштування самостійно."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用为“摇一摇开始对局”保存的设置开始对局。关闭后可自行选择设置。"
+            "value" : "使用你的快速对局设置开始对局。关闭后可自行选择设置。"
           }
         }
       }
@@ -18736,6 +19090,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "支持"
+          }
+        }
+      }
+    },
+    "Tags" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タグ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tagi"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Теги"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Теги"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标签"
           }
         }
       }
@@ -22807,6 +23220,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的恢复码"
+          }
+        }
+      }
+    },
+    "Zoom in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergrößern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom in"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoomer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingrandisci"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拡大"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Powiększ"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Увеличить"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Збільшити"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大"
           }
         }
       }
