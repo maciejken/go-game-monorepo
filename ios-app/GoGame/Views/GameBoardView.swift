@@ -1465,6 +1465,14 @@ struct GameBoardView: View {
             // Up while the thumb is still choosing, gone once the referee
             // has answered and the lines have turned green or red.
             let steering = aim != nil && aimAccepted == nil
+            // The button is the aiming surface while the crosshair is up, so
+            // it grows to the box the thumb is measured in. Scaled rather
+            // than reframed: a bigger frame would make the footer taller and
+            // move the board a thumb is in the middle of aiming at. It grows
+            // over the board instead, and the compass inside it grows too,
+            // which keeps the chevrons on the rim.
+            let aiming = aim != nil
+            let spread = aiming ? CGFloat(Self.aimReach) / Igo5.heroCircleDiameter : 1
             let compass = aimCompass(ink: game.currentColor == .black ? Color.white : Color.black)
             // Held rather than tapped: the hold puts the crosshair up and
             // the thumb then steers it. Alongside the button's own gesture
@@ -1484,8 +1492,16 @@ struct GameBoardView: View {
                     // workable at all.
                     guard aimWithButton, isInteractive(game) else { return }
                     if case let .second(_, drag) = value {
-                        if aim == nil { startAiming(game) }
-                        aimOffset = drag?.translation ?? .zero
+                        let shift = drag?.translation ?? .zero
+                        if aim == nil {
+                            startAiming(
+                                game,
+                                at: Self.aimPointed(at: shift, size: game.size),
+                                drifting: false
+                            )
+                        }
+                        aimOffset = shift
+                        pointAim(at: shift, size: game.size)
                     }
                 }
                 .onEnded { _ in
@@ -1534,6 +1550,8 @@ struct GameBoardView: View {
                     .tint(tint)
                     .buttonBorderShape(.circle)
                     .overlay { if steering { compass } }
+                    .scaleEffect(spread)
+                    .animation(.easeOut(duration: 0.12), value: aiming)
                     .simultaneousGesture(aimGesture)
                     .accessibilityLabel(confirming ? Text("Confirm move") : Text("."))
                 } else {
@@ -1549,6 +1567,8 @@ struct GameBoardView: View {
                     }
                     .buttonStyle(.plain)
                     .overlay { if steering { compass } }
+                    .scaleEffect(spread)
+                    .animation(.easeOut(duration: 0.12), value: aiming)
                     .simultaneousGesture(aimGesture)
                     .accessibilityLabel(confirming ? Text("Confirm move") : Text("."))
                 }
@@ -2442,6 +2462,10 @@ struct GameBoardView: View {
     /// Measured from when the push began, the pause below included: the
     /// second is the whole of the short move, not a second of repeating
     /// after it.
+    // What follows, down to the drift loop, is the model for a held
+    // direction: a dead zone, a pause, then lines at a rate. It is a pad's
+    // now — the thumb names a point outright instead, through aimReach
+    // below — so read "push" here as a pad's stick or d-pad.
     private static let aimDeadZone: Double = 8
     private static let aimFirstLinesPerSecond: Double = 4
     private static let aimLinesPerSecond: Double = 8
@@ -2462,6 +2486,35 @@ struct GameBoardView: View {
     /// Short enough that it isn't felt as a wait, which is what half a
     /// second was starting to be now that the lines after it come slower.
     private static let aimRepeatPause: Double = 0.3
+
+    /// How far the thumb travels to cross the board, in both directions.
+    /// The thumb is a small absolute pointer inside that box — resting on
+    /// the button's centre is the board's centre, the box's corner is the
+    /// board's corner — so every point is reachable from wherever the
+    /// crosshair went up, and the same shift always names the same point.
+    /// A line costs 12pt of thumb on 9×9 and 5.3pt on 19×19.
+    ///
+    /// The turn button grows to exactly this while the crosshair is up, so
+    /// the box is not a thing to be judged by feel: it is the button under
+    /// the thumb, and a thumb that stays on it can reach every point.
+    private static let aimReach: Double = 96
+
+    /// The point a thumb at this displacement is naming.
+    private static func aimPointed(at shift: CGSize, size: Int) -> Point {
+        Point(
+            x: aimLine(along: Double(shift.width), size: size),
+            y: aimLine(along: Double(shift.height), size: size)
+        )
+    }
+
+    /// Lines along one axis, from the box's near edge. Outside the box the
+    /// board runs out, which is what holds the crosshair on the edge while
+    /// the thumb reaches further.
+    private static func aimLine(along shift: Double, size: Int) -> Int {
+        let share = shift / aimReach + 0.5
+        let line = Int((share * Double(size - 1)).rounded())
+        return min(max(line, 0), size - 1)
+    }
 
     /// What a pad's held direction writes as a displacement.
     /// Anywhere past the dead zone will do: a direction is all the model
@@ -2486,10 +2539,10 @@ struct GameBoardView: View {
 
     /// Where the chevrons sit, measured from the turn button's centre.
     /// The button is 58pt across, so a 9pt chevron at 24 sits on its rim,
-    /// just inside the edge.
+    /// just inside the edge — and it stays on the rim while the button is
+    /// aiming, because the compass is scaled along with the button.
     private static let aimCompassRadius: CGFloat = 24
 
-    /// A compass inside the turn button while the thumb is steering: all
     /// A compass inside the turn button while the thumb is steering: all
     /// four ways faintly as soon as the hold takes, and the ways being
     /// pushed brightly. The crosshair is at the top of the screen and the
@@ -2532,8 +2585,8 @@ struct GameBoardView: View {
     /// `drifting` is the thumb's, which holds a direction and expects
     /// lines to keep coming. A key press is one line and over, so it
     /// raises the crosshair without the loop.
-    private func startAiming(_ game: GameState, drifting: Bool = true) {
-        aim = aimStart(game)
+    private func startAiming(_ game: GameState, at start: Point? = nil, drifting: Bool = true) {
+        aim = start ?? aimStart(game)
         aimOffset = .zero
         aimCarry = .zero
         aimPushX = 0
@@ -2620,21 +2673,37 @@ struct GameBoardView: View {
     /// watched.
     private func stepAim(across: Int, down: Int, size: Int) {
         guard let current = aim else { return }
-        let next = Point(
-            x: min(max(current.x + across, 0), size - 1),
-            y: min(max(current.y + down, 0), size - 1)
+        placeAim(
+            Point(
+                x: min(max(current.x + across, 0), size - 1),
+                y: min(max(current.y + down, 0), size - 1)
+            )
         )
-        guard next != current else { return }
+    }
+
+    /// Where the thumb is pointing, outright. Anything that was driving the
+    /// crosshair by direction — a pad — gives way: the thumb names a point
+    /// and nothing should be adding lines to it.
+    private func pointAim(at shift: CGSize, size: Int) {
+        aimDrift?.cancel()
+        aimDrift = nil
+        placeAim(Self.aimPointed(at: shift, size: size))
+    }
+
+    /// Moves the crosshair, and ticks if that is somewhere new.
+    private func placeAim(_ next: Point) {
+        guard next != aim else { return }
         aim = next
         if hapticsEnabled { UISelectionFeedbackGenerator().selectionChanged() }
     }
 
     /// The same step from a hardware keyboard — an iPad with one attached,
     /// or a phone with one paired. An arrow key is a short push of the
-    /// thumb, Return is the lift, and Escape puts the crosshair away
-    /// without playing anything. The keyboard brings its own repeat: hold
-    /// a key and the system sends the presses after its own pause, so the
-    /// pause and the rate above are the thumb's alone.
+    /// thumb, Return or space is the lift and then the tick, and Escape
+    /// puts the crosshair away without playing anything. The keyboard
+    /// brings its own repeat: hold a key and the system sends the presses
+    /// after its own pause, so the pause and the rate above are the
+    /// thumb's alone.
     private func aimByKey(_ key: KeyEquivalent, in game: GameState) -> KeyPress.Result {
         guard aimWithButton, isInteractive(game) else { return .ignored }
         switch key.character {
