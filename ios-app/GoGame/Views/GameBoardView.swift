@@ -1,3 +1,4 @@
+import GameController
 import SwiftUI
 
 // Which click-a-group action a tap during scoring performs — mirrors
@@ -220,6 +221,9 @@ struct GameBoardView: View {
     /// The loop that keeps the crosshair moving for as long as the thumb
     /// is held off centre.
     @State private var aimDrift: Task<Void, Never>?
+    // A hardware pad, if one is paired, kept for as long as a board is on
+    // screen.
+    @State private var pad = GamePad()
     /// Which way each axis is currently being pushed (-1, 0, 1), so that
     /// the start of a push can be told from its continuation.
     @State private var aimPushX = 0
@@ -923,7 +927,36 @@ struct GameBoardView: View {
         // repeats here, since the keyboard already does.
         .focusable()
         .focused($boardFocused)
-        .onAppear { boardFocused = true }
+        .onAppear { reclaimBoardFocus() }
+        // A paired pad steers the same crosshair: its direction is a
+        // thumb's, its lower button is Return and its right one Escape.
+        // Only while a board is on screen — elsewhere the pad has nothing
+        // to drive, and whoever is holding one can put the app down
+        // without it reaching in.
+        .onAppear {
+            pad.onDirection = padSteer
+            pad.onCommit = padCommit
+            pad.onCancel = padCancel
+            pad.listen()
+        }
+        .onDisappear { pad.stop() }
+        // Three ways focus goes and comes back: whatever took it (playing a
+        // move is enough), a sheet closing, and the coordinate field giving
+        // up. Each asks the same question — should the board have it now?
+        .onChange(of: boardFocused) { _, focused in
+            if !focused { reclaimBoardFocus() }
+        }
+        .onChange(of: covered) { _, _ in reclaimBoardFocus() }
+        .onChange(of: coordinateFocused) { _, _ in reclaimBoardFocus() }
+        // A keyboard plugged in or paired mid-game takes the board's focus
+        // then and there; unplugged, the board gives it up, so that the
+        // shake gesture can have the first responder back.
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
+            reclaimBoardFocus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
+            boardFocused = false
+        }
         .onKeyPress(
             keys: [.upArrow, .downArrow, .leftArrow, .rightArrow],
             phases: [.down, .repeat]
@@ -933,8 +966,41 @@ struct GameBoardView: View {
         // On the press only: a held Return would ask the referee the same
         // question several times over, and a held Escape has nothing left
         // to put away.
-        .onKeyPress(keys: [.return, .escape]) { press in
+        .onKeyPress(keys: [.return, .space, .escape]) { press in
             aimByKey(press.key, in: game)
+        }
+    }
+
+    // Whatever is up in front of the board and has the keyboard with it.
+    private var covered: Bool {
+        showActionsSheet || showSettingsSheet || showTagsSheet || showResultSheet
+            || showResignConfirmation || showDeleteConfirmation || showReportSheet
+            || gameShare != nil || errorMessage != nil || noticeMessage != nil
+    }
+
+    /// Focus is the keyboard's only way in: `onKeyPress` reaches the focused
+    /// view and nothing else. SwiftUI gives focus away more readily than it
+    /// hands it back — playing a move was enough to lose it, and the arrow
+    /// keys were then dead until the app was restarted — so the board takes
+    /// it back as soon as nothing else wants it. The hop to the next turn of
+    /// the runloop is so that whatever took it has already said so, and the
+    /// board does not pull the keyboard out from under the coordinate field
+    /// or a sheet.
+    ///
+    /// Only while a hardware keyboard is actually attached, because focus
+    /// and the shake gesture are the same thing underneath: UIKit's first
+    /// responder, which exactly one view holds. A focused board is first
+    /// responder, motion events go to the first responder, and
+    /// `ShakeViewController` sits in a sibling subtree rather than above
+    /// the board — so the shake had nowhere to land and Title & tags and
+    /// Cancel move stopped answering. The two can't share it, so whichever
+    /// the person actually has takes it: a keyboard if one is plugged in,
+    /// the shake otherwise.
+    private func reclaimBoardFocus() {
+        guard GCKeyboard.coalesced != nil else { return }
+        Task { @MainActor in
+            guard !boardFocused, !coordinateFocused, !covered else { return }
+            boardFocused = true
         }
     }
 
@@ -2397,6 +2463,11 @@ struct GameBoardView: View {
     /// second was starting to be now that the lines after it come slower.
     private static let aimRepeatPause: Double = 0.3
 
+    /// What a pad's held direction writes as a displacement.
+    /// Anywhere past the dead zone will do: a direction is all the model
+    /// reads, and a pad has nothing to say about how far.
+    private static let aimPadShift: Double = aimDeadZone * 2
+
     /// Lines a second for a push that has been held this long, counting
     /// from when it began.
     private static func aimRate(held: Double) -> Double {
@@ -2474,12 +2545,16 @@ struct GameBoardView: View {
         aimDrift?.cancel()
         aimDrift = nil
         guard drifting else { return }
-        let size = game.size
+        startDrifting(size: game.size)
+    }
+
+    private func startDrifting(size: Int) {
+        aimDrift?.cancel()
         aimDrift = Task { await driftAim(size: size) }
     }
 
-    /// Moves the crosshair about once a frame for as long as the thumb
-    /// holds it off centre.
+    /// Moves the crosshair about once a frame for as long as a direction
+    /// is held off centre.
     private func driftAim(size: Int) async {
         var last = Date()
         while !Task.isCancelled, aim != nil {
@@ -2574,28 +2649,106 @@ struct GameBoardView: View {
                 size: game.size
             )
             return .handled
-        case KeyEquivalent.return.character:
-            guard aim != nil, aimAccepted == nil else { return .ignored }
-            Task { await releaseAim(game) }
-            return .handled
+        case KeyEquivalent.return.character, KeyEquivalent.space.character:
+            return commitAim(in: game) ? .handled : .ignored
         case KeyEquivalent.escape.character:
-            guard aim != nil else { return .ignored }
+            return dropAim(in: game) ? .handled : .ignored
+        default:
+            return .ignored
+        }
+    }
+
+    /// Return, space, or a pad's lower button: as many presses as "Confirm
+    /// moves before playing them" asks for — one to play with it off, one
+    /// to mark and a second to play with it on, which is the same question
+    /// a tap on a point answers. The thumb's two acts are a lift and a tap
+    /// on the turn button; neither a keyboard nor a pad has a second
+    /// button here, so the one does both jobs in turn. Says whether it did
+    /// anything.
+    private func commitAim(in game: GameState) -> Bool {
+        guard aimWithButton, isInteractive(game) else { return false }
+        if aim != nil, aimAccepted == nil {
+            Task { await releaseAim(game, playing: !confirmMovesEnabled) }
+            return true
+        }
+        guard isAwaitingConfirmation(game) else { return false }
+        Task { await confirmPendingMove() }
+        return true
+    }
+
+    /// Escape, or a pad's right button: takes back whichever of the two
+    /// presses has been made — the crosshair first, and then the point it
+    /// left marked, which is what the cancel button beside the turn button
+    /// is for.
+    private func dropAim(in game: GameState) -> Bool {
+        guard aimWithButton, isInteractive(game) else { return false }
+        guard aim == nil else {
             aimDrift?.cancel()
             aimDrift = nil
             aim = nil
             aimOffset = .zero
             aimAccepted = nil
-            return .handled
-        default:
-            return .ignored
+            return true
         }
+        guard isAwaitingConfirmation(game) else { return false }
+        cancelPendingMove()
+        return true
+    }
+
+    // What the pad's handlers call. They are installed once, when the board
+    // appears, and are still the same closures many moves later — so they
+    // take the game from state rather than closing over the one that was in
+    // hand at the time, which would have gone stale on the first move and
+    // then offered the referee the wrong colour.
+    private func padSteer(across: Int, down: Int) {
+        guard let game else { return }
+        aimByPad(across: across, down: down, in: game)
+    }
+
+    private func padCommit() {
+        guard let game else { return }
+        _ = commitAim(in: game)
+    }
+
+    private func padCancel() {
+        guard let game else { return }
+        _ = dropAim(in: game)
+    }
+
+    /// A pad holds a direction, which is what the thumb's model is made of,
+    /// so the pad writes the displacement a thumb would and the crosshair's
+    /// own loop does the rest: the same pause before it runs, the same two
+    /// rates, the same stop the moment the direction goes. Letting go does
+    /// not play anything — the buttons are for that — so the crosshair
+    /// stays where the pad left it.
+    private func aimByPad(across: Int, down: Int, in game: GameState) {
+        guard aimWithButton, isInteractive(game) else { return }
+        guard across != 0 || down != 0 else {
+            aimOffset = .zero
+            return
+        }
+        if aim == nil {
+            startAiming(game)
+        } else if aimDrift == nil {
+            // The crosshair is up but nothing is driving it: a keyboard put
+            // it there.
+            startDrifting(size: game.size)
+        }
+        aimOffset = CGSize(
+            width: CGFloat(across) * Self.aimPadShift,
+            height: CGFloat(down) * Self.aimPadShift
+        )
     }
 
     /// The thumb has lifted. The referee answers, the lines say what it
     /// said, and a point it accepted waits as a pending move — whatever
     /// "Confirm moves before playing them" says, because lifting a thumb is
     /// not a decision. The turn button is already the tick that confirms.
-    private func releaseAim(_ game: GameState) async {
+    ///
+    /// `playing` is the keyboard's, where a press *is* a decision: with
+    /// confirm-moves off it plays the accepted point at once, since the
+    /// stone appearing is a better answer than green lines are.
+    private func releaseAim(_ game: GameState, playing: Bool = false) async {
         guard let point = aim else { return }
         aimDrift?.cancel()
         aimDrift = nil
@@ -2609,6 +2762,13 @@ struct GameBoardView: View {
         if accepted { pendingMove = point }
         if hapticsEnabled {
             UINotificationFeedbackGenerator().notificationOccurred(accepted ? .success : .error)
+        }
+        if playing, accepted {
+            aim = nil
+            aimOffset = .zero
+            aimAccepted = nil
+            await confirmPendingMove()
+            return
         }
         try? await Task.sleep(for: .milliseconds(500))
         aim = nil

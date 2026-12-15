@@ -1,3 +1,4 @@
+import GameController
 import SwiftUI
 import UIKit
 
@@ -47,6 +48,14 @@ final class ShakeViewController: UIViewController {
         )
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main, using: reclaim
+        )
+        // And when a hardware keyboard is unplugged. While one is attached
+        // the board holds the first responder for its arrow keys (see
+        // GameBoardView.reclaimBoardFocus), which is the one other thing
+        // that takes it for as long as it is on screen; this is how the
+        // shake gets it back the moment the keyboard is gone.
+        NotificationCenter.default.addObserver(
+            forName: .GCKeyboardDidDisconnect, object: nil, queue: .main, using: reclaim
         )
     }
 
