@@ -31,6 +31,10 @@ struct ProgressGame: Codable, Identifiable {
     // negative a loss, and zero the tie that only a whole-number komi can
     // produce. A game with no number to it at all — a resignation, a loss
     // on time — isn't in the series.
+    // The game's tags, first one first, as the server's own order has
+    // them. nil from a server that predates them — which is not the same
+    // as a game with none.
+    let tags: [String]?
     let margin: Double
     // nil for a game played alone, where there is no other player.
     let opponent: String?

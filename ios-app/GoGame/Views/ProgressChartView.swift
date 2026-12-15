@@ -247,9 +247,7 @@ struct ProgressChartView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(dateText(game.playedAt))
-                if let caption = game.title?.isEmpty == false
-                    ? game.title
-                    : playerLabel(game.opponent, katagoRank: game.katagoRank) {
+                if let caption = caption(game) {
                     Text(caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -261,6 +259,19 @@ struct ProgressChartView: View {
                 .monospacedDigit()
                 .foregroundStyle(game.margin > 0 ? wonColor : lostColor)
         }
+    }
+
+    // Under the date: the game's first tag, then its title. The tag comes
+    // first because it is what the series is about to be chosen by, and a
+    // title is one game's own name for itself. With neither, who was on
+    // the other side — which is all a row used to have to say.
+    private func caption(_ game: ProgressGame) -> String? {
+        let title = game.title?.isEmpty == false ? game.title : nil
+        let parts = [game.tags?.first, title].compactMap { $0 }
+        guard !parts.isEmpty else {
+            return playerLabel(game.opponent, katagoRank: game.katagoRank)
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var wonLabel: String { String(localized: "Won") }

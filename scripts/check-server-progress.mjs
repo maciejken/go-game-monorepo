@@ -125,6 +125,20 @@ expect(forAlice?.games?.[0]?.opponent === nameB, `the opponent reads as ${forAli
 expect(typeof forAlice?.games?.[0]?.finishedAt === 'number', 'the entry has no finishedAt');
 expect(forAlice?.preset?.size === 9 && forAlice?.preset?.mode === 'remote', 'the series does not echo the preset');
 
+// Tags come down with the series: the list under the chart names the
+// first of them, and a personal tag is no more visible here than anywhere
+// else — Alice's own label must not appear on Bob's copy of the same game.
+await alice('POST', `/api/games/${counted}/tags`, { tag: 'opening' });
+const tagged = await progress(alice);
+expect(
+  tagged?.games?.[0]?.tags?.[0] === 'opening',
+  `the tag didn't reach the series (${JSON.stringify(tagged?.games?.[0]?.tags)})`,
+);
+expect(
+  (await progress(bob))?.games?.[0]?.tags?.length === 0,
+  "another player's personal tag reached the series",
+);
+
 // The same game, from the other side of the board.
 const forBob = await progress(bob);
 expect(forBob?.games?.length === 1, `Bob's series has ${forBob?.games?.length} games, expected 1`);

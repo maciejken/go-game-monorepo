@@ -3689,6 +3689,11 @@ app.get('/api/progress', async (req, res) => {
       return {
         gameId: game.id,
         title: game.title,
+        // The game's tags, as the caller can see them: shared ones and
+        // their own, oldest first. The list under the chart names the
+        // first of them, which for a game started from the quick game
+        // preset is the first tag of that preset.
+        tags: getGameTags(game.id, user.id),
         // When it was played, for the list's own date. The series is in
         // this order, so the dates down the list are in it too.
         startedAt: game.created_at,
