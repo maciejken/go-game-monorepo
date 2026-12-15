@@ -1603,7 +1603,15 @@ struct GameBoardView: View {
                         // Yellow filled, ink on top: the design system's
                         // primary, because on a move that gave points away
                         // this is the thing worth pressing.
-                        footerDisc(tint: Igo5.yellow) { showsBetterMove.toggle() } label: {
+                        //
+                        // Until the hint is up, when Try it appears beside
+                        // it wearing the same yellow. One primary to a
+                        // screen, and between "show me again what I already
+                        // see" and "play it out", the second is the one
+                        // worth inviting — so this one goes quiet, and is
+                        // only the way back.
+                        let hinting = tryableHintMove != nil
+                        footerDisc(tint: hinting ? nil : Igo5.yellow) { showsBetterMove.toggle() } label: {
                             // A minus rather than the note's "~": in a
                             // circle this reads as a score, and a score that
                             // went down says so with a sign. Sign and digits
@@ -1616,7 +1624,11 @@ struct GameBoardView: View {
                                 .font(.title3.weight(.semibold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.4)
-                                .foregroundStyle(Igo5.ink)
+                                // Ink is only legible on the yellow. Off it,
+                                // the label takes outline, which is ink in
+                                // light and the yellow in dark — the same
+                                // swap every ghost button makes.
+                                .foregroundStyle(hinting ? Igo5.outline : Igo5.ink)
                         }
                         .accessibilityLabel(Text(String(
                             localized: "~%lld points lost", defaultValue: "~\(lost) points lost"
@@ -1670,25 +1682,44 @@ struct GameBoardView: View {
     /// something about the move you are on, and pressing it opens that
     /// thing. One shape and one size whichever it shows, so stepping
     /// through a game never shuffles the row.
+    ///
+    /// A nil tint is the ghost of the design system: glass, no colour of
+    /// its own. The circle vocabulary has only the two meanings — filled
+    /// and glass — so this is what the middle wears when it should be
+    /// findable without being the thing you are invited to press.
     @ViewBuilder
     private func footerDisc<Label: View>(
-        tint: Color,
+        tint: Color?,
         action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) -> some View {
         let content = label().frame(width: 52, height: 52)
         if #available(iOS 26.0, *) {
-            Button(action: action) { content }
-                .buttonStyle(.glassProminent)
-                .tint(tint)
-                .buttonBorderShape(.circle)
+            if let tint {
+                Button(action: action) { content }
+                    .buttonStyle(.glassProminent)
+                    .tint(tint)
+                    .buttonBorderShape(.circle)
+            } else {
+                Button(action: action) { content }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
         } else {
             // 52pt of label in glass renders 66; the same padding the glass
             // adds, so this is as big.
             Button(action: action) {
                 content
                     .padding(7)
-                    .background(tint, in: Circle())
+                    .background {
+                        // The same two fills the design system's circles
+                        // use below iOS 26.
+                        if let tint {
+                            Circle().fill(tint)
+                        } else {
+                            Circle().fill(.ultraThinMaterial)
+                        }
+                    }
                     .overlay(Circle().stroke(Color.primary.opacity(0.35), lineWidth: 1))
             }
             .buttonStyle(.plain)
