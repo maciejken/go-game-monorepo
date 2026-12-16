@@ -222,7 +222,7 @@ expect(features?.importOpponent === true, `features: importOpponent is ${feature
 expect(features?.computerPreset === true, `features: computerPreset is ${features?.computerPreset}, expected true`);
 
 const computerEvents = [move('black', 2, 2), move('white', 6, 6), pass('black'), pass('white')];
-const publishVsComputer = (opponent, tags = []) =>
+const publishVsComputer = (opponent, tags = [], startedAt = undefined) =>
   call('POST', '/api/games/import', {
     size: 9,
     handicap: 0,
@@ -232,6 +232,7 @@ const publishVsComputer = (opponent, tags = []) =>
     sekiPoints: [],
     tags,
     opponent,
+    startedAt,
   });
 
 // Published with the tag the preset would have stamped on it: that tag is
@@ -301,6 +302,42 @@ for (const refusal of opponentRefusals) {
 }
 const afterRefusals = (await call('GET', '/api/games?scope=mine')).body;
 expect(afterRefusals.length === 6, `after the opponent refusals: ${afterRefusals.length} games, expected the 6 accepted`);
+
+// A game played on a device is dated when it was played, not when it
+// reached here. The two can be days apart — a game played with no signal
+// is published when there is one — and the progress screen now compares
+// games by the hour of the day they were played at, which would otherwise
+// be the hour they were synced at.
+const playedAt = Date.now() - 3 * 24 * 60 * 60 * 1000;
+const backdated = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k'], playedAt);
+expect(backdated.status === 201, `backdated publish: got ${backdated.status} (${backdated.body?.error})`);
+const dated = (await call('GET', '/api/progress?tags=katago5k')).body?.games ?? [];
+const kept = dated.find((entry) => entry.gameId === backdated.body?.id);
+expect(kept?.startedAt === playedAt, `backdated publish: startedAt ${kept?.startedAt}, expected ${playedAt}`);
+expect(kept?.finishedAt > playedAt, `backdated publish: finishedAt ${kept?.finishedAt} should be when it arrived`);
+// And the series is in the order the games were played, so a game
+// published late sits where it belongs rather than at the end.
+expect(dated[0]?.gameId === backdated.body?.id, 'backdated publish: the series is not in the order the games were played');
+
+// A clock that is wrong the other way is not believed: a game cannot have
+// been played after it was sent.
+const ahead = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k'], Date.now() + 86_400_000);
+expect(ahead.status === 201, `publish dated in the future: got ${ahead.status}`);
+const futureEntry = ((await call('GET', '/api/progress?tags=katago5k')).body?.games ?? [])
+  .find((entry) => entry.gameId === ahead.body?.id);
+expect(
+  futureEntry && futureEntry.startedAt <= Date.now(),
+  `publish dated in the future: kept ${futureEntry?.startedAt}, expected it to fall back to arrival`,
+);
+// Nonsense in the field is nonsense, not a date.
+const nonsense = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k'], 'yesterday');
+expect(nonsense.status === 201, `publish dated with nonsense: got ${nonsense.status}, expected it to be accepted anyway`);
+const nonsenseEntry = ((await call('GET', '/api/progress?tags=katago5k')).body?.games ?? [])
+  .find((entry) => entry.gameId === nonsense.body?.id);
+expect(
+  nonsenseEntry && nonsenseEntry.startedAt > Date.now() - 60_000,
+  `publish dated with nonsense: kept ${nonsenseEntry?.startedAt}, expected arrival`,
+);
 
 if (failures.length === 0) {
   console.log(`Server accepts and refuses published games as it should (${checked} assertions).`);

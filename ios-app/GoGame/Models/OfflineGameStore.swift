@@ -469,6 +469,11 @@ struct PublishedGameBody: Encodable {
     let handicap: Int
     let komi: Double
     let title: String?
+    // When the game began on the device, in epoch milliseconds. A game may
+    // be played with no signal and published days later, so the time it
+    // arrives says nothing about when it was played — and the progress
+    // chart now asks what hour of the day a game was played at.
+    let startedAt: Int
     let events: [Event]
     let deadPoints: [Point]
     let sekiPoints: [Point]
@@ -485,6 +490,7 @@ extension OfflineGameRecord {
             handicap: handicap,
             komi: komi,
             title: title,
+            startedAt: createdAt,
             events: events.map { event in
                 PublishedGameBody.Event(type: event.type, color: event.color?.rawValue, x: event.point?.x, y: event.point?.y)
             },

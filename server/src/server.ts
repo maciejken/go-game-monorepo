@@ -3223,6 +3223,21 @@ const importRateLimiter = rateLimit({
 // tie the server up.
 const MAX_IMPORTED_EVENTS = 1000;
 
+// When the device says the game began. A published game is stored under the
+// time it was played rather than the time it was sent, because the two are
+// not the same thing: a game played on a flight and published on landing
+// would otherwise be dated at the airport, and the hour it was played at —
+// which the progress chart now compares games by — would be nobody's.
+//
+// The device is believed about it, as it is about the moves it logged, but
+// only within reason: a time in the future is a wrong clock, not a game, and
+// so is one that isn't a number. Either falls back to arrival, which is what
+// every game published before this was dated at.
+function importedStartTime(raw: unknown, now: number): number {
+  const started = Math.floor(Number(raw));
+  return Number.isFinite(started) && started > 0 && started <= now ? started : now;
+}
+
 app.post('/api/games/import', importRateLimiter, (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {
@@ -3289,6 +3304,7 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
 
   const id = randomUUID();
   const now = Date.now();
+  const startedAt = importedStartTime(req.body?.startedAt, now);
   const tags = sanitizePresetTags(req.body?.tags);
 
   // Both seats belong to whoever published it, exactly as a local game's do
@@ -3302,7 +3318,11 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
         komi, result, end_reason, katago_rank, continued_from
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, size, handicap, title, now, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank,
+    `).run(
+      // Dated when it was played, and updated when it arrived: the one is
+      // the game's own time, the other this server's record of being told
+      // about it.
+      id, size, handicap, title, startedAt, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank,
       // A variation published from a device says so, so that trying a move
       // again is not counted as a game. The id is the device's own and need
       // not name a game this server holds; what it marks is that this one
