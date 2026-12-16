@@ -180,7 +180,10 @@ struct GameBoardView: View {
                 try? OfflineGameStore.shared.claimSeats(record.id, for: name)
             }
             let publishedId = try await APIClient.publishGame(record, tags: record.tagList)
-            var published = record
+            // Read back rather than reusing the copy loaded above: claiming
+            // the seats saved a newer one, and writing the older copy here
+            // would hand the seats straight back.
+            var published = (try? OfflineGameStore.shared.load(record.id)) ?? record
             published.publishedGameId = publishedId
             try? OfflineGameStore.shared.save(published)
             // The game measured itself as it was played; the copy on the
