@@ -18,6 +18,8 @@ swiftc -O \
   ios-app/GoGame/Models/GameHistory.swift \
   ios-app/GoGame/Models/GameReviewStore.swift \
   ios-app/GoGame/Models/GameSummary.swift \
+  ios-app/GoGame/Models/ProgressSeries.swift \
+  ios-app/GoGame/Models/ProgressTrend.swift \
   ios-app/GoGame/Engine/KataBoard.swift \
   ios-app/GoGame/Engine/KataLadders.swift \
   ios-app/GoGame/Engine/KataEncoder.swift \

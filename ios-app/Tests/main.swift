@@ -1290,6 +1290,99 @@ do {
            "marks: and the clearest of all is the strong player's surest")
 }
 
+// What else a series of games can be divided by, once the chart has drawn
+// it: a tag only some of them carry, or the hour they were played at. The
+// comparison is made on each result's distance from the fitted trend, which
+// is the whole reason it can be trusted — a habit taken up and kept would
+// otherwise be credited with the improvement of the weeks it was kept in.
+do {
+    var utc = Calendar(identifier: .gregorian)
+    utc.timeZone = TimeZone(identifier: "UTC")!
+
+    func game(_ margin: Double, _ tags: [String] = [], hour: Int = 12, day: Int) -> ProgressGame {
+        let played = (day * 24 + hour) * 3_600_000
+        return ProgressGame(
+            gameId: "game-\(day)-\(hour)", title: nil, startedAt: played, finishedAt: played,
+            tags: tags, margin: margin, opponent: nil, katagoRank: nil
+        )
+    }
+
+    func series(_ margins: [Double], tagging inside: Set<Int>, as tag: String) -> [ProgressGame] {
+        margins.indices.map { game(margins[$0], inside.contains($0) ? [tag] : [], day: 20_000 + $0) }
+    }
+
+    func split(_ games: [ProgressGame], _ id: String, selected: [String] = []) -> GameSplit? {
+        ProgressSplits.all(games: games, selected: selected, calendar: utc).first { $0.id == id }
+    }
+
+    // A run improving by two points a game, with a tag taken up halfway
+    // through it. By the margins alone those games are ten points better;
+    // against the trend they are exactly what those weeks would have given
+    // without the tag, and nothing is claimed for it.
+    let improving = series([-10, -8, -6, -4, -2, 0, 2, 4, 6, 8], tagging: [5, 6, 7, 8, 9], as: "new")
+    if let new = split(improving, "tag:new") {
+        expect(abs(new.difference) < 0.001,
+               "splits: weeks of improvement are not credited to a tag taken up during them (\(new.difference))")
+        expect(!new.isClear, "splits: so nothing is claimed for it")
+        expect(new.count == 5 && new.otherCount == 5, "splits: both sides are counted")
+    } else {
+        expect(false, "splits: a tag half the games carry is compared at all")
+    }
+
+    // The same split where the tagged games really are better, interleaved
+    // so the run itself goes nowhere: eight points, give or take the
+    // scatter, and clear of twice its own error.
+    let better = series([0, 8, 2, 10, -2, 6, 1, 9, -1, 7, 0, 8], tagging: [1, 3, 5, 7, 9, 11], as: "counted")
+    if let counted = split(better, "tag:counted") {
+        expect(abs(counted.difference - 7.92) < 0.01,
+               "splits: a tag that really marks the better games shows it (\(counted.difference))")
+        expect(counted.isClear, "splits: and clears twice its own error")
+    } else {
+        expect(false, "splits: the tag is compared")
+    }
+
+    let worse = series([0, -8, 2, -10, -2, -6, 1, -9, -1, -7, 0, -8], tagging: [1, 3, 5, 7, 9, 11], as: "rushed")
+    if let rushed = split(worse, "tag:rushed") {
+        expect(rushed.difference < 0 && rushed.isClear,
+               "splits: a tag on the worse games is negative, not just large (\(rushed.difference))")
+    }
+
+    // What is not compared. A tag every game carries divides nothing, a tag
+    // three of them carry has nothing to measure its scatter from, and the
+    // tags the series was selected by are on all of them by definition.
+    expect(split(series([0, 8, 2, 10, -2, 6, 1, 9, -1, 7, 0, 8], tagging: [1, 3, 5], as: "counted"), "tag:counted") == nil,
+           "splits: three games on one side is too few to compare")
+    expect(split(series([0, 8, 2, 10, -2, 6], tagging: [0, 1, 2, 3, 4, 5], as: "counted"), "tag:counted") == nil,
+           "splits: a tag every game carries divides nothing")
+    expect(split(better, "tag:counted", selected: ["Counted"]) == nil,
+           "splits: a tag the series was selected by is not compared against itself, whatever its casing")
+
+    // One tag however it was written, like everywhere else a tag is matched.
+    let mixedCase = [0, 8, 2, 10, -2, 6, 1, 9, -1, 7, 0, 8].enumerated().map { index, margin in
+        game(margin, index % 2 == 1 ? [index == 1 ? "Counted" : "counted"] : [], day: 20_000 + index)
+    }
+    expect(ProgressSplits.all(games: mixedCase, selected: [], calendar: utc).filter { $0.id == "tag:counted" }.count == 1,
+           "splits: \"Counted\" and \"counted\" are one comparison")
+
+    // The clock, through the same arithmetic: the same better games, played
+    // late instead of tagged.
+    let nightly = [0, 8, 2, 10, -2, 6, 1, 9, -1, 7, 0, 8].enumerated().map { index, margin in
+        game(margin, hour: index % 2 == 1 ? 23 : 12, day: 20_000 + index)
+    }
+    let hours = ProgressSplits.all(games: nightly, selected: [], calendar: utc)
+    expect(hours.count == 2, "splits: only the bands with games on both sides (\(hours.map(\.id)))")
+    if let night = hours.first(where: { $0.id == "hours:night" }) {
+        expect(abs(night.difference - 7.92) < 0.01,
+               "splits: the hour a game was played at divides it like a tag (\(night.difference))")
+    } else {
+        expect(false, "splits: the hours are compared")
+    }
+    expect(hours.first?.id == "hours:afternoon",
+           "splits: equal differences are ordered by name, so the list does not shuffle")
+    expect(DayBand.night.contains(hour: 23) && DayBand.night.contains(hour: 3) && !DayBand.night.contains(hour: 21),
+           "splits: the night band wraps past midnight, which is the reason anybody asks")
+}
+
 if failures.isEmpty {
     print("""
     Swift engine agrees with the TypeScript one: \(fixtures.moveSequences.count) sequences, \

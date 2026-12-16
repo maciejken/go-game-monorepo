@@ -1070,6 +1070,65 @@
         }
       }
     },
+    "%lld of %lld games · needs ±%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld von %lld Partien · nötig ±%@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld games · needs ±%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld parties sur %lld · il faut ±%@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld partite su %lld · servono ±%@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld 局 · ±%@ 必要"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld z %lld gier · potrzeba ±%@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld из %lld игр · нужно ±%@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld з %lld ігор · потрібно ±%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 局，共 %lld 局 · 需达到 ±%@"
+          }
+        }
+      }
+    },
     "%lld of %lld won, average %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2555,6 +2614,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "会添加到你用这些设置开始的每一局，进步图表一开始也按这些标签筛选。"
+          }
+        }
+      }
+    },
+    "afternoons" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachmittage"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "afternoons"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "après-midis"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ore del pomeriggio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昼"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "popołudnia"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "дневные часы"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "денні години"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下午"
           }
         }
       }
@@ -5981,6 +6099,65 @@
         }
       }
     },
+    "Differences" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterschiede"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Differences"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Différences"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Differenze"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "差"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Różnice"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Различия"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відмінності"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "差异"
+          }
+        }
+      }
+    },
     "Dismiss" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6567,6 +6744,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "预估：%@胜 %@"
+          }
+        }
+      }
+    },
+    "evenings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abende"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "evenings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "soirées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "serate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "夕方"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wieczory"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "вечерние часы"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "вечірні години"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傍晚"
           }
         }
       }
@@ -7692,6 +7928,124 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "对局数"
+          }
+        }
+      }
+    },
+    "Games tagged %@ go %@ points better" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partien mit %@ laufen um %@ Punkte besser"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Games tagged %@ go %@ points better"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les parties taguées %@ rapportent %@ points de plus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partite con %@ rendono %@ punti in più"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ のついた対局は %@ 目よい"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gry z tagiem %@ wypadają o %@ pkt lepiej"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Игры с тегом %@ идут на %@ очков лучше"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ігри з теґом %@ йдуть на %@ очок краще"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "带 %@ 标签的对局好 %@ 目"
+          }
+        }
+      }
+    },
+    "Games tagged %@ go %@ points worse" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partien mit %@ laufen um %@ Punkte schlechter"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Games tagged %@ go %@ points worse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les parties taguées %@ rapportent %@ points de moins"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le partite con %@ rendono %@ punti in meno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ のついた対局は %@ 目わるい"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gry z tagiem %@ wypadają o %@ pkt gorzej"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Игры с тегом %@ идут на %@ очков хуже"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ігри з теґом %@ йдуть на %@ очок гірше"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "带 %@ 标签的对局差 %@ 目"
           }
         }
       }
@@ -9824,6 +10178,65 @@
         }
       }
     },
+    "late nights" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "späten Nächte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "late nights"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nuits tardives"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nottate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深夜"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "późne noce"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ночные часы"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "нічні години"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深夜"
+          }
+        }
+      }
+    },
     "Loading game..." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11059,6 +11472,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模式"
+          }
+        }
+      }
+    },
+    "mornings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vormittage"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mornings"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "matinées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mattine"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朝"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poranki"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "утренние часы"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ранкові години"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "早晨"
           }
         }
       }
@@ -12479,6 +12951,65 @@
         }
       }
     },
+    "No tag or hour stands out yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch sticht kein Tag und keine Tageszeit heraus"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tag or hour stands out yet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun tag ni aucune heure ne ressort encore"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun tag né orario spicca ancora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目立つタグや時間帯はまだありません"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Żaden tag ani pora dnia jeszcze się nie wyróżnia"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ни один тег и ни одно время дня пока не выделяются"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Жоден теґ чи пора дня поки не вирізняється"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有哪个标签或时段特别突出"
+          }
+        }
+      }
+    },
     "No tags yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12711,6 +13242,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无"
+          }
+        }
+      }
+    },
+    "None of this is a cause. A tag is chosen, not dealt: if you only play an opening when you feel sharp, what it measures is the mood." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts davon ist eine Ursache. Ein Tag wird gewählt, nicht ausgeteilt: Wenn du eine Eröffnung nur spielst, wenn du frisch bist, misst er die Stimmung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None of this is a cause. A tag is chosen, not dealt: if you only play an opening when you feel sharp, what it measures is the mood."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien de tout cela n'est une cause. Un tag se choisit, il ne se tire pas au sort : si vous ne jouez une ouverture que lorsque vous êtes frais, c'est l'humeur qu'il mesure."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niente di tutto questo è una causa. Un tag si sceglie, non capita: se giochi un'apertura solo quando sei lucido, quello che misura è l'umore."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "どれも原因ではありません。タグは選ぶもので、配られるものではありません。調子のよいときだけある布石を打つなら、測っているのは気分です。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic z tego nie jest przyczyną. Tag się wybiera, nie losuje: jeśli grasz dane otwarcie tylko wtedy, gdy masz jasny umysł, mierzysz nastrój."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничто из этого не является причиной. Тег выбирают, а не вытягивают: если вы играете дебют только тогда, когда свежи, вы измеряете настроение."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ніщо з цього не є причиною. Теґ обирають, а не випадає: якщо ви граєте певний дебют лише тоді, коли свіжі, ви вимірюєте настрій."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些都不是原因。标签是你选的，不是抽到的：如果你只在状态好时下某个布局，它量的是状态。"
           }
         }
       }
@@ -15136,6 +15726,65 @@
     },
     "Points" : {
 
+    },
+    "Points are how much better or worse those games went than your own trend at the time, so weeks of improvement don't read as a tag that works. A difference counts only once it reaches twice its own margin of error." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Punkte sagen, um wie viel besser oder schlechter diese Partien gegenüber deinem damaligen Trend liefen, damit Wochen der Verbesserung nicht als funktionierender Tag erscheinen. Ein Unterschied zählt erst, wenn er das Doppelte seines eigenen Fehlers erreicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Points are how much better or worse those games went than your own trend at the time, so weeks of improvement don't read as a tag that works. A difference counts only once it reaches twice its own margin of error."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les points indiquent de combien ces parties ont été meilleures ou moins bonnes que votre tendance du moment, pour que des semaines de progrès ne passent pas pour un tag qui marche. Une différence ne compte qu'une fois atteint le double de sa propre marge d'erreur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I punti dicono quanto meglio o peggio siano andate quelle partite rispetto al tuo andamento di allora, così settimane di miglioramento non passano per un tag che funziona. Una differenza conta solo quando raggiunge il doppio del proprio margine di errore."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この目数は、その対局が当時の自分の傾向よりどれだけよかったか、わるかったかです。数週間の上達がタグの効果に見えないようにするためです。差は自分の誤差の2倍に達して初めて意味を持ちます。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Punkty pokazują, o ile lepiej lub gorzej te gry wypadły względem twojego ówczesnego trendu, żeby tygodnie postępów nie udawały tagu, który działa. Różnica liczy się dopiero wtedy, gdy sięga dwukrotności własnego błędu."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очки показывают, насколько лучше или хуже прошли эти игры по сравнению с вашим тогдашним трендом, чтобы недели прогресса не выглядели как работающий тег. Разница учитывается, только когда достигает удвоенной собственной погрешности."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очки показують, наскільки краще чи гірше пройшли ці ігри порівняно з вашим тодішнім трендом, щоб тижні поступу не виглядали як теґ, що працює. Різниця враховується лише тоді, коли сягає подвоєної власної похибки."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些目数是这些对局相对你当时的趋势好或差多少，这样几周的进步就不会被当成某个标签有效。只有达到自身误差的两倍，差异才算数。"
+          }
+        }
+      }
     },
     "Previous move — hold for the first" : {
       "extractionState" : "manual",
@@ -19684,6 +20333,65 @@
         }
       }
     },
+    "The more tags you compare, the likelier one of them stands out by luck. Four or five tags you keep using say more than twenty you each used twice." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je mehr Tags du vergleichst, desto wahrscheinlicher sticht einer durch Zufall heraus. Vier oder fünf Tags, die du ständig benutzt, sagen mehr als zwanzig, die du je zweimal benutzt hast."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The more tags you compare, the likelier one of them stands out by luck. Four or five tags you keep using say more than twenty you each used twice."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus vous comparez de tags, plus il est probable que l'un ressorte par chance. Quatre ou cinq tags utilisés régulièrement en disent plus que vingt utilisés deux fois chacun."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più tag confronti, più è probabile che uno spicchi per caso. Quattro o cinque tag che usi sempre dicono più di venti usati due volte ciascuno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比べるタグが多いほど、どれかが偶然目立ちやすくなります。ずっと使っている4つか5つのタグのほうが、2回ずつ使った20個より多くを語ります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im więcej tagów porównujesz, tym większa szansa, że któryś wyróżni się przypadkiem. Cztery czy pięć tagów używanych stale mówi więcej niż dwadzieścia użytych po dwa razy."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чем больше тегов вы сравниваете, тем вероятнее, что какой-то выделится случайно. Четыре-пять тегов, которыми вы пользуетесь постоянно, скажут больше, чем двадцать, использованных по два раза."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Що більше теґів ви порівнюєте, то ймовірніше, що якийсь вирізниться випадково. Чотири-п'ять теґів, якими ви користуєтеся постійно, скажуть більше, ніж двадцять, ужитих по двічі."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "比较的标签越多，就越可能有一个纯属碰巧突出。四五个一直在用的标签，比二十个各用两次的标签说明得更多。"
+          }
+        }
+      }
+    },
     "The other device answered with something unexpected." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22984,6 +23692,124 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你正在观战 —— 请以本局棋手身份登录后落子。"
+          }
+        }
+      }
+    },
+    "Your %@ go %@ points better" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine %@ laufen um %@ Punkte besser"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your %@ go %@ points better"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos %@ rapportent %@ points de plus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tue %@ rendono %@ punti in più"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@は %@ 目よい"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje %@ wypadają o %@ pkt lepiej"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши %@ идут на %@ очков лучше"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваші %@ йдуть на %@ очок краще"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的%@好 %@ 目"
+          }
+        }
+      }
+    },
+    "Your %@ go %@ points worse" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine %@ laufen um %@ Punkte schlechter"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your %@ go %@ points worse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos %@ rapportent %@ points de moins"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le tue %@ rendono %@ punti in meno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@は %@ 目わるい"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje %@ wypadają o %@ pkt gorzej"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваши %@ идут на %@ очков хуже"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ваші %@ йдуть на %@ очок гірше"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的%@差 %@ 目"
           }
         }
       }

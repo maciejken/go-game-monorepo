@@ -19,33 +19,13 @@ private let lostColor = Igo5.seriesBehind
 // preset for the same reason: board size, handicap, komi and the strength
 // of the opponent each move the margin on their own, so a series mixing
 // them would measure the settings rather than the player.
-// A straight line through the margins by least squares — the only thing
-// on this screen that answers "am I getting better" rather than "how did
-// that game go".
-private struct Trend {
-    let slope: Double
-    let intercept: Double
-    // The slope's own standard error, and the scatter it comes from.
-    let standardError: Double
-    let scatter: Double
-    let count: Int
-
-    func value(at position: Int) -> Double { intercept + slope * Double(position) }
-
-    // Go margins are noisy enough that a run of luck tilts the line, so a
-    // slope only counts when it is at least twice the error on it — the
-    // usual "about 95%" line.
-    var threshold: Double { 2 * standardError }
-    var isClear: Bool { standardError > 0 ? abs(slope) >= threshold : slope != 0 }
-    var t: Double { standardError > 0 ? slope / standardError : 0 }
-}
-
 struct ProgressChartView: View {
     @Environment(QuickGameStore.self) private var quickGame
     @Environment(SessionStore.self) private var session
     @State private var series: ProgressSeries?
     @State private var errorMessage: String?
     @State private var showTrendDetails = false
+    @State private var showSplits = false
     // What has been picked here, if anything. Nil is the untouched state,
     // and it means the preset's own tags — the lasting choice is made
     // where the games are made, and picking here overrides it for the
@@ -142,36 +122,11 @@ struct ProgressChartView: View {
         }
     }
 
+    // Fitted in Trend itself, where the comparisons under the chart are
+    // measured against it. The positions here run 1...n in the order the
+    // games were played, which is the order the fit assumes.
     private func trend(_ points: [Point]) -> Trend? {
-        // Under a handful of games a fitted line says more about the last
-        // result than about the player.
-        guard points.count >= 5 else { return nil }
-        let n = Double(points.count)
-        let xs = points.map { Double($0.position) }
-        let ys = points.map(\.game.margin)
-        let meanX = xs.reduce(0, +) / n
-        let meanY = ys.reduce(0, +) / n
-        let sxx = xs.reduce(0.0) { $0 + ($1 - meanX) * ($1 - meanX) }
-        guard sxx > 0 else { return nil }
-        let sxy = zip(xs, ys).reduce(0.0) { $0 + ($1.0 - meanX) * ($1.1 - meanY) }
-        let slope = sxy / sxx
-        let intercept = meanY - slope * meanX
-        // The residual scatter gives the slope its own standard error, and
-        // a t of 2 is the usual "about 95%" line. Rough at this sample
-        // size, which is why the wording it drives hedges rather than
-        // declares.
-        let residuals = zip(xs, ys).reduce(0.0) { sum, pair in
-            let fitted = intercept + slope * pair.0
-            return sum + (pair.1 - fitted) * (pair.1 - fitted)
-        }
-        let scatter = (residuals / (n - 2)).squareRoot()
-        return Trend(
-            slope: slope,
-            intercept: intercept,
-            standardError: scatter / sxx.squareRoot(),
-            scatter: scatter,
-            count: points.count
-        )
+        Trend.fit(points.map(\.game.margin))
     }
 
     private func trendText(_ trend: Trend) -> String {
@@ -220,6 +175,11 @@ struct ProgressChartView: View {
     private func loaded(_ series: ProgressSeries) -> some View {
         let games = series.games
         let points = games.enumerated().map { Point(position: $0.offset + 1, game: $0.element) }
+        // What else the same games can be divided by: a tag that only some
+        // of them carry, or the hour they were played at. Read off the
+        // series already in hand — the tags came down with it and the
+        // clock needs nobody's permission — so asking costs no request.
+        let splits = ProgressSplits.all(games: games, selected: series.tags)
         return List {
             Section {
                 filterRow
@@ -256,6 +216,34 @@ struct ProgressChartView: View {
                     .accessibilityHint(Text("Trend"))
                     .sheet(isPresented: $showTrendDetails) {
                         TrendDetailsView(trend: trend)
+                    }
+                }
+
+                // The same shape as the verdict above it: what stands out,
+                // and a way to see everything it was picked from. Absent
+                // when there is nothing to divide the series by, which is
+                // most of the time at first — a comparison needs games on
+                // both sides of it.
+                if !splits.isEmpty {
+                    Button {
+                        showSplits = true
+                    } label: {
+                        HStack {
+                            // The biggest difference that counts, or the
+                            // honest nothing. The list is ordered by size,
+                            // so the first clear one is the biggest.
+                            Text(splits.first(where: \.isClear).map(splitText)
+                                ?? String(localized: "No tag or hour stands out yet"))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "info.circle")
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text("Differences"))
+                    .sheet(isPresented: $showSplits) {
+                        SplitsDetailsView(splits: splits)
                     }
                 }
             } footer: {
@@ -475,5 +463,110 @@ private struct TrendDetailsView: View {
 
     private func signed(_ value: Double) -> String {
         value.formatted(.number.sign(strategy: .always()).precision(.fractionLength(2)))
+    }
+}
+
+// What to call a comparison on screen. A tag is called what it was written
+// as; a stretch of the day is a plural noun, so that one sentence can be
+// said about either without the grammar coming apart.
+private func splitName(_ subject: SplitSubject) -> String {
+    switch subject {
+    case .tag(let tag):
+        return tag
+    case .hours(let band):
+        switch band {
+        case .morning: return String(localized: "mornings")
+        case .afternoon: return String(localized: "afternoons")
+        case .evening: return String(localized: "evenings")
+        case .night: return String(localized: "late nights")
+        }
+    }
+}
+
+private func splitText(_ split: GameSplit) -> String {
+    let name = splitName(split.subject)
+    let points = abs(split.difference).formatted(.number.precision(.fractionLength(1)))
+    switch split.subject {
+    case .tag:
+        return split.difference > 0
+            ? String(localized: "Games tagged %@ go %@ points better", defaultValue: "Games tagged \(name) go \(points) points better")
+            : String(localized: "Games tagged %@ go %@ points worse", defaultValue: "Games tagged \(name) go \(points) points worse")
+    case .hours:
+        return split.difference > 0
+            ? String(localized: "Your %@ go %@ points better", defaultValue: "Your \(name) go \(points) points better")
+            : String(localized: "Your %@ go %@ points worse", defaultValue: "Your \(name) go \(points) points worse")
+    }
+}
+
+// Everything the series could be divided by, not only what stood out.
+// Picking a winner out of a dozen comparisons and announcing only that one
+// would be a discovery nobody made: with enough tags, one of them clears
+// the line by luck. Listed with their numbers, they read as what they are.
+private struct SplitsDetailsView: View {
+    let splits: [GameSplit]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(splits) { split in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(splitName(split.subject))
+                                    .fontWeight(split.isClear ? .semibold : .regular)
+                                Spacer()
+                                Text(signed(split.difference))
+                                    .monospacedDigit()
+                                    // In the series' own hues once it
+                                    // counts, and in plain grey until then:
+                                    // a number that doesn't yet mean
+                                    // anything shouldn't be coloured as if
+                                    // it did.
+                                    .foregroundStyle(colour(split))
+                            }
+                            Text(detail(split))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("Points are how much better or worse those games went than your own trend at the time, so weeks of improvement don't read as a tag that works. A difference counts only once it reaches twice its own margin of error.")
+                }
+
+                Section {
+                    Text("The more tags you compare, the likelier one of them stands out by luck. Four or five tags you keep using say more than twenty you each used twice.")
+                    Text("None of this is a cause. A tag is chosen, not dealt: if you only play an opening when you feel sharp, what it measures is the mood.")
+                }
+            }
+            .navigationTitle("Differences")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func colour(_ split: GameSplit) -> Color {
+        guard split.isClear else { return .secondary }
+        return split.difference > 0 ? wonColor : lostColor
+    }
+
+    private func detail(_ split: GameSplit) -> String {
+        String(
+            localized: "%lld of %lld games · needs ±%@",
+            defaultValue: "\(split.count) of \(split.count + split.otherCount) games · needs ±\(number(split.threshold))"
+        )
+    }
+
+    private func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    private func signed(_ value: Double) -> String {
+        value.formatted(.number.sign(strategy: .always()).precision(.fractionLength(1)))
     }
 }

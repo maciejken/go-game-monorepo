@@ -1,0 +1,229 @@
+import Foundation
+
+// A straight line through the margins by least squares — the only thing on
+// the progress screen that answers "am I getting better" rather than "how
+// did that game go".
+//
+// Here rather than in the view that draws it because the comparisons below
+// are measured against it, and because arithmetic that a conclusion rests
+// on should be checkable without a screen.
+struct Trend {
+    let slope: Double
+    let intercept: Double
+    // The slope's own standard error, and the scatter it comes from.
+    let standardError: Double
+    let scatter: Double
+    let count: Int
+
+    func value(at position: Int) -> Double { intercept + slope * Double(position) }
+
+    // Go margins are noisy enough that a run of luck tilts the line, so a
+    // slope only counts when it is at least twice the error on it — the
+    // usual "about 95%" line.
+    var threshold: Double { 2 * standardError }
+    var isClear: Bool { standardError > 0 ? abs(slope) >= threshold : slope != 0 }
+    var t: Double { standardError > 0 ? slope / standardError : 0 }
+
+    /// Fitted to the margins in the order they were played, the first game
+    /// at position 1.
+    ///
+    /// Nil under a handful of games, where a fitted line says more about
+    /// the last result than about the player.
+    static func fit(_ margins: [Double]) -> Trend? {
+        guard margins.count >= 5 else { return nil }
+        let n = Double(margins.count)
+        let xs = margins.indices.map { Double($0 + 1) }
+        let meanX = xs.reduce(0, +) / n
+        let meanY = margins.reduce(0, +) / n
+        let sxx = xs.reduce(0.0) { $0 + ($1 - meanX) * ($1 - meanX) }
+        guard sxx > 0 else { return nil }
+        let sxy = zip(xs, margins).reduce(0.0) { $0 + ($1.0 - meanX) * ($1.1 - meanY) }
+        let slope = sxy / sxx
+        let intercept = meanY - slope * meanX
+        // The residual scatter gives the slope its own standard error, and
+        // a t of 2 is the usual "about 95%" line. Rough at this sample
+        // size, which is why the wording it drives hedges rather than
+        // declares.
+        let residuals = zip(xs, margins).reduce(0.0) { sum, pair in
+            let fitted = intercept + slope * pair.0
+            return sum + (pair.1 - fitted) * (pair.1 - fitted)
+        }
+        let scatter = (residuals / (n - 2)).squareRoot()
+        return Trend(
+            slope: slope,
+            intercept: intercept,
+            standardError: scatter / sxx.squareRoot(),
+            scatter: scatter,
+            count: margins.count
+        )
+    }
+
+    /// What is left of each result once the run it sits in is accounted
+    /// for: its distance from the fitted line. With too few games to fit
+    /// one, the average stands in for it.
+    ///
+    /// This is what the comparisons below are made on rather than the
+    /// margins themselves. Someone who takes up a habit and keeps it would
+    /// otherwise see their improvement over those weeks attributed to the
+    /// habit, when the same weeks would have improved without it.
+    static func residuals(_ margins: [Double]) -> [Double] {
+        guard !margins.isEmpty else { return [] }
+        if let trend = fit(margins) {
+            return margins.indices.map { margins[$0] - trend.value(at: $0 + 1) }
+        }
+        let mean = margins.reduce(0, +) / Double(margins.count)
+        return margins.map { $0 - mean }
+    }
+}
+
+/// A stretch of the day, for asking whether the hour a game was played at
+/// made any difference to it.
+///
+/// Four wide bands and not twenty-four hours: a few dozen games spread over
+/// twenty-four buckets is noise, and nobody plays differently at 14:00 than
+/// at 15:00. The boundaries are the ordinary ones — the night band wraps
+/// past midnight, which is the whole reason anybody asks the question.
+enum DayBand: String, CaseIterable, Hashable {
+    case morning, afternoon, evening, night
+
+    func contains(hour: Int) -> Bool {
+        switch self {
+        case .morning: return (5...11).contains(hour)
+        case .afternoon: return (12...16).contains(hour)
+        case .evening: return (17...21).contains(hour)
+        case .night: return hour >= 22 || hour <= 4
+        }
+    }
+}
+
+/// What a comparison is of: a tag some of the games in a series carry, or
+/// the part of the day they were played in.
+///
+/// A tag asked about here is a secondary one — not among the tags the
+/// series was selected by, which every game in it carries and which
+/// therefore divide nothing.
+enum SplitSubject: Hashable {
+    case tag(String)
+    case hours(DayBand)
+}
+
+/// One comparison: the games that carry something, against the games that
+/// don't, in points.
+struct GameSplit: Identifiable {
+    let subject: SplitSubject
+    /// How many games are on each side of it.
+    let count: Int
+    let otherCount: Int
+    /// How much better the games that carry it went than the games that
+    /// don't, in points, measured against the trend rather than zero.
+    /// Negative means worse.
+    let difference: Double
+    /// The error on that difference, from how widely the games scatter
+    /// about their own averages.
+    let standardError: Double
+
+    /// The same "twice its own error" line the trend is held to, so that a
+    /// difference found here means what a trend means.
+    var threshold: Double { 2 * standardError }
+    var isClear: Bool { standardError > 0 && abs(difference) >= threshold }
+
+    var id: String {
+        switch subject {
+        case .tag(let tag): return "tag:" + tag.lowercased()
+        case .hours(let band): return "hours:" + band.rawValue
+        }
+    }
+}
+
+/// Everything in a series worth comparing it by.
+///
+/// Nothing here is evidence of a cause. A tag is chosen, not dealt: someone
+/// who plays an opening only when they feel sharp will find that the
+/// opening works, when what they measured was the mood. The screen says so;
+/// this type only does the arithmetic.
+enum ProgressSplits {
+    /// Both sides need games before the difference between them means
+    /// anything. Four is the fewest that leaves any scatter to measure at
+    /// all — below it a comparison is two anecdotes.
+    static let minimumEachSide = 4
+
+    /// Ordered by how big the difference is, largest first, so that what
+    /// stands out is at the top whether or not it counts yet. Ties fall
+    /// back to the subject's own name, so the list doesn't shuffle between
+    /// one reading and the next.
+    static func all(games: [ProgressGame], selected: [String], calendar: Calendar = .current) -> [GameSplit] {
+        let residuals = Trend.residuals(games.map(\.margin))
+        let subjects = candidateTags(games, selected: selected).map(SplitSubject.tag)
+            + DayBand.allCases.map(SplitSubject.hours)
+        return subjects
+            .compactMap { subject in
+                compare(
+                    subject,
+                    inside: games.indices.filter { carries(games[$0], subject, calendar) },
+                    residuals: residuals
+                )
+            }
+            .sorted {
+                abs($0.difference) == abs($1.difference)
+                    ? $0.id < $1.id
+                    : abs($0.difference) > abs($1.difference)
+            }
+    }
+
+    /// Every tag the series' games carry except the ones it was selected
+    /// by, in the order they are first met, keeping the casing they were
+    /// written with.
+    private static func candidateTags(_ games: [ProgressGame], selected: [String]) -> [String] {
+        let selecting = Set(selected.map { $0.lowercased() })
+        var seen = Set<String>()
+        var tags: [String] = []
+        for game in games {
+            for tag in game.tags ?? [] {
+                let key = tag.lowercased()
+                guard !selecting.contains(key), seen.insert(key).inserted else { continue }
+                tags.append(tag)
+            }
+        }
+        return tags
+    }
+
+    private static func carries(_ game: ProgressGame, _ subject: SplitSubject, _ calendar: Calendar) -> Bool {
+        switch subject {
+        case .tag(let tag):
+            return (game.tags ?? []).contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+        case .hours(let band):
+            let played = Date(timeIntervalSince1970: Double(game.playedAt) / 1000)
+            return band.contains(hour: calendar.component(.hour, from: played))
+        }
+    }
+
+    /// The difference between the two sides and the error on it. Nil when
+    /// either side is too small to say anything, which is also how a tag
+    /// every game carries, or none does, drops out: one of its sides is
+    /// empty.
+    ///
+    /// The pooled scatter is taken from the residuals as they are, without
+    /// deducting a second time the two degrees of freedom the fitted line
+    /// spent. At a few dozen games the threshold is a rule of thumb either
+    /// way, which is why the wording it drives hedges.
+    private static func compare(_ subject: SplitSubject, inside: [Int], residuals: [Double]) -> GameSplit? {
+        let carrying = Set(inside)
+        let others = residuals.indices.filter { !carrying.contains($0) }
+        guard inside.count >= minimumEachSide, others.count >= minimumEachSide else { return nil }
+        let ours = inside.map { residuals[$0] }
+        let theirs = others.map { residuals[$0] }
+        let meanOurs = ours.reduce(0, +) / Double(ours.count)
+        let meanTheirs = theirs.reduce(0, +) / Double(theirs.count)
+        let spread = ours.reduce(0.0) { $0 + ($1 - meanOurs) * ($1 - meanOurs) }
+            + theirs.reduce(0.0) { $0 + ($1 - meanTheirs) * ($1 - meanTheirs) }
+        let variance = spread / Double(ours.count + theirs.count - 2)
+        let error = (variance * (1 / Double(ours.count) + 1 / Double(theirs.count))).squareRoot()
+        return GameSplit(
+            subject: subject,
+            count: ours.count,
+            otherCount: theirs.count,
+            difference: meanOurs - meanTheirs,
+            standardError: error
+        )
+    }
+}
