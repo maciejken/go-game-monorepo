@@ -529,7 +529,8 @@ extension OfflineGameRecord {
             katagoRank: computer?.rank,
             timeControl: nil,
             starred: false,
-            tags: tagList
+            tags: tagList,
+            isUnpublished: publishedGameId == nil
         )
     }
 }

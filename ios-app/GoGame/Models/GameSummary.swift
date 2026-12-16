@@ -65,6 +65,10 @@ struct GameSummary: Codable, Identifiable {
     // Optional so the app still decodes against a server that predates
     // tags; tagList is what the views read.
     let tags: [String]?
+    // True for a game kept on this phone that the server has never been
+    // told about. Not part of what the server sends, and nil from it: a
+    // game it knows about has been published by definition.
+    let isUnpublished: Bool?
 
     var tagList: [String] { tags ?? [] }
 }

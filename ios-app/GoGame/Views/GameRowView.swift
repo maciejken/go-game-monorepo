@@ -4,6 +4,14 @@ import SwiftUI
 // GameListItem (metaParts/metaRows) for parity with the web client's list.
 struct GameRowView: View {
     let game: GameSummary
+    @Environment(SessionStore.self) private var session
+
+    /// A game kept here that the server has never been told about. Only
+    /// marked while signed in: signed out there is nowhere to publish to,
+    /// and the line above the list already says where these games live.
+    private var isOnlyHere: Bool {
+        session.currentUser != nil && game.isUnpublished == true
+    }
 
     private var metaParts: [String] {
         var parts = ["\(game.size)x\(game.size)"]
@@ -41,8 +49,21 @@ struct GameRowView: View {
                 .foregroundStyle(.secondary)
             // Read-only here (the game's own Tags sheet is where they're
             // edited) so a row that turned up via a tag search shows why.
-            if !game.tagList.isEmpty {
+            // A game this phone has never told the server about is marked
+            // first in the same line, wearing the same capsule the tags do
+            // (TagChip): it reads as one more thing that is true of the
+            // game, which is what it is.
+            if isOnlyHere || !game.tagList.isEmpty {
                 FlowLayout(spacing: 6) {
+                    if isOnlyHere {
+                        Image(systemName: "iphone")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.primary.opacity(0.08), in: Capsule())
+                            .accessibilityLabel(Text("Only on this phone"))
+                    }
                     ForEach(game.tagList, id: \.self) { tag in
                         TagChip(tag: tag)
                     }

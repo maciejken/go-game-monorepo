@@ -684,6 +684,13 @@ do {
 
     let game = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil, blackName: "Ada")
     expect(game.tagList.isEmpty && game.summary.tagList.isEmpty, "tags: a new game has none")
+
+    // A row can say that a game is on this phone and nowhere else, which is
+    // true of every game kept here until it is published.
+    expect(game.summary.isUnpublished == true, "publish: a game the server has not been told about")
+    var sent = game
+    sent.publishedGameId = "server-side-id"
+    expect(sent.summary.isUnpublished == false, "publish: and not once it has been")
     expect(try store.addTag(game.id, " Club  night ") == ["Club night"], "tags: add")
     expect(try store.addTag(game.id, "club NIGHT") == ["Club night"], "tags: same tag in another case")
     expect(try store.addTag(game.id, "blitz") == ["Club night", "blitz"], "tags: order kept")
