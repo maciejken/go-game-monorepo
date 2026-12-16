@@ -257,6 +257,7 @@
   "Pick a tag to see how those games have gone.": "タグを選ぶと、その対局の成績が見られます。",
   "No tags yet": "タグがまだありません",
   "Progress is a chart of the games you tag. Add a tag to your quick game preset and every game you start with it carries that tag, or tag games you have already played.": "上達グラフはタグを付けた対局のグラフです。クイック対局の設定にタグを追加すると、それで始めた対局すべてにそのタグが付きます。すでに打った対局にタグを付けても構いません。",
+  "Measure the game again": "対局を測り直す",
   "Progress": "上達",
   "Publish to server": "サーバーに公開",
   "Published": "公開しました",

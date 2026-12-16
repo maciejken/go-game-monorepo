@@ -49,6 +49,10 @@ struct GameGraphView: View {
         static let defaultValue: CGFloat = 0
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
+    /// Measures the game again from nothing. nil while a measurement is
+    /// running, which takes the button away rather than offering to start
+    /// what is already going.
+    let onRecompute: (() -> Void)?
     let onSelect: (Int) -> Void
 
     /// Whole game, or a window of about as many moves as the list used to
@@ -129,8 +133,9 @@ struct GameGraphView: View {
             }
 
             // Drawn after the line so they sit on top of it. Each kind has
-            // its own shape as well as its own hue, so neither is carried by
-            // colour alone.
+            // its own shape as well as its own hue — a red dot for what a
+            // move cost, a yellow star for a move worth finding — so
+            // neither is carried by colour alone.
             ForEach(readings.filter { mistakes.contains($0.moveNumber) }) { reading in
                 PointMark(x: .value("Move", reading.moveNumber), y: .value("Points", reading.lead))
                     .foregroundStyle(Igo5.seriesBehind)
@@ -140,9 +145,16 @@ struct GameGraphView: View {
             }
             ForEach(readings.filter { goodMoves.contains($0.moveNumber) }) { reading in
                 PointMark(x: .value("Move", reading.moveNumber), y: .value("Points", reading.lead))
-                    .foregroundStyle(Igo5.seriesAhead)
-                    .symbol(.diamond)
-                    .symbolSize(70)
+                    // The same star the note under the graph puts on a
+                    // praised move, so the mark and the word for it are one
+                    // symbol. In the yellow, which is a fill: a solid glyph,
+                    // not a line of text, which is the form the yellow is
+                    // readable in.
+                    .symbol {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Igo5.yellow)
+                    }
                     .accessibilityLabel(Text("Move \(reading.moveNumber)"))
             }
         }
@@ -270,6 +282,29 @@ struct GameGraphView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("How the game went"))
         .accessibilityValue(Text(summary))
+        // The opposite corner from the zoom, and the same kind of glyph: a
+        // chart's own controls sit on it, where a row of buttons would cost
+        // the height the graph is here to save. After the accessibility
+        // modifiers above, so that it stays a thing VoiceOver can reach
+        // rather than being folded into the one shape the chart reads as.
+        .overlay(alignment: .topLeading) {
+            if let onRecompute {
+                Button(action: onRecompute) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        // The glyph in the corner of its own frame rather
+                        // than the middle of it, so it sits near the
+                        // chart's corner while the tap target stays the
+                        // 44pt one a finger needs.
+                        .padding(3)
+                        .frame(width: 44, height: 44, alignment: .topLeading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Measure the game again"))
+            }
+        }
     }
 
     private func select(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {

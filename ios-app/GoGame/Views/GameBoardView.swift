@@ -781,15 +781,20 @@ struct GameBoardView: View {
                 if isReviewing(game), let history {
                     // The graph says what the list says, in less room: both
                     // are the game in order, and the curve adds how it was
-                    // going. So the list stands down once the curve is
-                    // drawn, and stepping is the footer's chevrons and a
-                    // tap on the curve. Until then it is the only way
-                    // through the game, so it stays.
+                    // going. So the list stands down as soon as the curve
+                    // starts being drawn, and stepping is the footer's
+                    // chevrons and a tap on the curve. Until then it is the
+                    // only way through the game, so it stays.
+                    //
+                    // From the start of the measurement rather than the end
+                    // of it: the line drawing itself is the thing to watch,
+                    // and the two of them one above the other say the same
+                    // thing twice while it goes.
                     //
                     // Extra breathing room beyond the VStack's own 12pt
                     // spacing, so the move list doesn't crowd right up
                     // against the description line above it.
-                    if !graphIsDrawn {
+                    if !graphIsDrawn, measuring == nil {
                         ScrollViewReader { proxy in
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
@@ -2410,6 +2415,18 @@ struct GameBoardView: View {
         if gameReview.leads.count < review.leads.count { gameReview = review }
     }
 
+    /// Measures the game again from nothing. The kept numbers go first, so
+    /// this replaces a review rather than resuming one — which is the whole
+    /// point of asking for it: a measurement that was cut short, or one from
+    /// before the engine or the rules that read it changed, is exactly what
+    /// `measureGame` would otherwise carry on from.
+    private func remeasureGame(_ game: GameState) async {
+        guard measuring == nil else { return }
+        GameReviewStore.shared.delete(game.id)
+        gameReview = GameReview()
+        await measureGame(game)
+    }
+
     private func measureGame(_ game: GameState) async {
         guard let history, measuring == nil, !history.moves.isEmpty else { return }
         let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
@@ -2996,6 +3013,7 @@ struct GameBoardView: View {
                         goodMoves: gameReview.goodMoves(size: game.size, reference: referenceRank),
                         selected: reviewMoveNumber,
                         selectedNote: graphNote(game),
+                        onRecompute: measuring == nil ? { Task { await remeasureGame(game) } } : nil,
                         onSelect: { goToMove($0) }
                     )
                 }

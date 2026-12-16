@@ -96,8 +96,8 @@ struct GameReview: Codable, Equatable {
         moves[String(moveNumber)] = assessed
     }
 
-    /// The moves worth marking on the graph: the costliest mistakes, but at
-    /// most one for any one suggestion.
+    /// The moves worth marking on the graph: the three costliest mistakes,
+    /// and at most one for any one suggestion.
     ///
     /// A fight often goes wrong the same way for several turns running — the
     /// same better move answers move 126, 128, 130, 132 and 134 — and marking
@@ -106,7 +106,7 @@ struct GameReview: Codable, Equatable {
     /// five separate things to learn: over 30 games it leaves no repeated
     /// suggestion at all, where marking every one repeated 33 of them, and it
     /// spreads the marks from two moves apart to twelve.
-    func biggestMistakes(size: Int, reference: Int, limit: Int = 5) -> Set<Int> {
+    func biggestMistakes(size: Int, reference: Int, limit: Int = 3) -> Set<Int> {
         var candidates: [(number: Int, lost: Float, better: KataChoice)] = []
         for (key, assessed) in moves {
             guard let number = Int(key),
@@ -126,12 +126,40 @@ struct GameReview: Codable, Equatable {
         return marked
     }
 
-    /// Every good move, which needs no thinning: one turns up about once a
-    /// game, where a long game can hold thirty-five mistakes.
-    func goodMoves(size: Int, reference: Int) -> Set<Int> {
-        Set(moves.compactMap { key, assessed in
-            assessed.verdict(size: size, reference: reference) == .good ? Int(key) : nil
-        })
+    /// The moves worth praising, at most as many as there are mistakes
+    /// marked, the clearest of them.
+    ///
+    /// A good move is one a strong player finds and the person's own level
+    /// usually doesn't, so the clearest is the one where those two disagree
+    /// most: the strong network's confidence in it less the person's own.
+    /// Ranking them by how much they lost would sort by nothing — a good
+    /// move has given away half a point at most, and the differences down
+    /// there are noise.
+    ///
+    /// One turns up about once a game, where a long game can hold
+    /// thirty-five mistakes, so the cap rarely binds; it is there for the
+    /// game that went unusually well, where a dozen green marks would say
+    /// "look everywhere" and so point at nothing.
+    func goodMoves(size: Int, reference: Int, limit: Int = 3) -> Set<Int> {
+        let strongest = KataReview.ranks(for: reference).last
+        var candidates: [(number: Int, separation: Float)] = []
+        for (key, assessed) in moves {
+            guard let number = Int(key),
+                  assessed.verdict(size: size, reference: reference) == .good
+            else { continue }
+            let mine = assessed.humanChoice[String(reference)] ?? 0
+            let strong = strongest.flatMap { assessed.humanChoice[String($0)] } ?? 0
+            candidates.append((number, strong - mine))
+        }
+        // Ties broken by move number, as the mistakes are, so the same game
+        // always marks the same moves rather than shuffling them between one
+        // visit and the next.
+        return Set(
+            candidates
+                .sorted { ($0.separation, $1.number) > ($1.separation, $0.number) }
+                .prefix(limit)
+                .map(\.number)
+        )
     }
 
     /// A stand-in for the moves played, so a game whose moves have changed

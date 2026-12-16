@@ -257,6 +257,7 @@
   "Pick a tag to see how those games have gone.": "选择一个标签，看看那些对局下得如何。",
   "No tags yet": "还没有标签",
   "Progress is a chart of the games you tag. Add a tag to your quick game preset and every game you start with it carries that tag, or tag games you have already played.": "进步图表只统计你加了标签的对局。给快速对局设置加一个标签，之后用它开始的每一局都会带上该标签；也可以给已经下过的对局加标签。",
+  "Measure the game again": "重新分析这局棋",
   "Progress": "进步",
   "Publish to server": "发布到服务器",
   "Published": "已发布",

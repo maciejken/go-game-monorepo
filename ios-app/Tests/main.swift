@@ -1258,7 +1258,7 @@ do {
         marked.setMove(AssessedMove(pointsLost: 10, better: .move(Point(x: x, y: 3)), humanChoice: [:]), at: number)
     }
     let marks = marked.biggestMistakes(size: 19, reference: 14)
-    expect(marks.count == 5, "marks: at most five of them (\(marks.sorted()))")
+    expect(marks.count == 3, "marks: at most three of them (\(marks.sorted()))")
     expect(marks.contains(126), "marks: the biggest is always among them")
     expect(marked.biggestMistakes(size: 19, reference: 14) == marks,
            "marks: the same moves every time, so they do not shuffle between visits")
@@ -1269,6 +1269,25 @@ do {
     praised.setMove(AssessedMove(pointsLost: 0.2, better: tesuji, humanChoice: [14: 0.03, 3: 0.30]), at: 7)
     expect(praised.goodMoves(size: 19, reference: 14) == [7], "marks: a good move is marked")
     expect(praised.biggestMistakes(size: 19, reference: 14).isEmpty, "marks: and is not a mistake")
+
+    // Good moves are capped like the mistakes, and the ones kept are the
+    // ones a strong player is surest of that the person's own level would
+    // have missed — not the ones that happened to give away least.
+    for (number, mine, strong) in [(11, 0.02, 0.10), (21, 0.02, 0.80), (31, 0.19, 0.40), (41, 0.01, 0.50)] {
+        praised.setMove(
+            AssessedMove(pointsLost: 0.1, better: tesuji, humanChoice: [14: Float(mine), 3: Float(strong)]),
+            at: number
+        )
+    }
+    let praises = praised.goodMoves(size: 19, reference: 14)
+    expect(praises.count == 3, "marks: at most three good moves (\(praises.sorted()))")
+    // 21 separates by .78, 41 by .49 and move 7 above by .27 — move 31 by
+    // .21, though a strong player likes it more than move 7, because this
+    // player would have found it anyway.
+    expect(praises == [21, 41, 7],
+           "marks: the clearest good moves are kept (\(praises.sorted()))")
+    expect(praised.goodMoves(size: 19, reference: 14, limit: 1) == [21],
+           "marks: and the clearest of all is the strong player's surest")
 }
 
 if failures.isEmpty {
