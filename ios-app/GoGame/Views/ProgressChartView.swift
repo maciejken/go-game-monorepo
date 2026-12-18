@@ -202,6 +202,10 @@ struct ProgressChartView: View {
             }
         }
         .navigationTitle("Progress")
+        // A pushed page of the Account tab takes the whole screen, the way
+        // the board does when it is pushed from the list: the bar is for
+        // moving between the two tabs, not for leaving a page you opened.
+        .toolbar(.hidden, for: .tabBar)
         .task { await loadVocabulary() }
         // Keyed on the selection: the narrowing is the server's, so every
         // change to it is a new series rather than a filter applied here.

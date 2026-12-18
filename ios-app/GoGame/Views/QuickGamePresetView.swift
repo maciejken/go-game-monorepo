@@ -166,6 +166,10 @@ struct QuickGamePresetView: View {
         .scrollDismissesKeyboard(.interactively)
         .keyboardDoneButton()
         .navigationTitle("Quick game preset")
+        // A pushed page of the Account tab takes the whole screen, the way
+        // the board does when it is pushed from the list: the bar is for
+        // moving between the two tabs, not for leaving a page you opened.
+        .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard !isLoaded else { return }

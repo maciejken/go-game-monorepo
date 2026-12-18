@@ -47,9 +47,11 @@ struct NewGameView: View {
     // field like typing does, and searching for it would put the list back
     // under a field that has just been answered — see the onChange below.
     @State private var pickedUsername: String?
-    // Saves this form as the shake-to-play preset when the game is
-    // created — "these settings, again, by shaking".
-    @State private var shakeToPlay = false
+    // Saves this form as the quick game preset when the game is created.
+    // Whether a shake then starts one is the preset's own switch, in the
+    // profile: saving settings and binding a gesture to them are two
+    // decisions, and this sheet only makes the first.
+    @State private var saveAsPreset = false
     @State private var tags: [String] = []
     // Turned on to leave the one-switch form for the full one.
     @State private var customising = false
@@ -312,9 +314,9 @@ struct NewGameView: View {
                     // own games on the phone, the server's on the account —
                     // so there is no mode this switch has to be withheld for.
                     Section {
-                        Toggle("Shake to play", isOn: $shakeToPlay)
+                        Toggle("Save as preset", isOn: $saveAsPreset)
                     } footer: {
-                        Text("Saves these settings as your quick game preset when the game starts, and shakes start one like it.")
+                        Text("Saves these settings as your quick game preset when the game starts. Whether a shake starts one is the preset's own switch.")
                     }
                 }
             }
@@ -449,7 +451,7 @@ struct NewGameView: View {
         quickGame.clearDevice()
     }
 
-    // The form as a preset: what a shake would start, and what the games
+    // The form as a preset: what the quick game is, and what the games
     // kept on this phone are made from.
     private func formPreset(opponent: String) -> QuickGamePreset {
         QuickGamePreset(
@@ -462,7 +464,9 @@ struct NewGameView: View {
             color: color,
             opponentUsername: mode == "remote" ? opponent : nil,
             tags: tags,
-            shakeToPlay: true
+            // Carried over rather than set: this sheet changes what the
+            // quick game is, not whether a shake starts it.
+            shakeToPlay: quickGame.inForce(signedIn: isSignedIn)?.shakeToPlay ?? false
         )
     }
 
@@ -552,7 +556,7 @@ struct NewGameView: View {
                 if mode == "nearby" {
                     NearbyHost().start(record: record, hostName: playerName)
                 }
-                if shakeToPlay {
+                if saveAsPreset {
                     await saveQuickPreset(opponent: "")
                 }
                 onCreated(record.id)
@@ -569,7 +573,7 @@ struct NewGameView: View {
                 opponentUsername: mode == "remote" ? trimmedOpponent : nil,
                 tags: tags
             )
-            if shakeToPlay {
+            if saveAsPreset {
                 await saveQuickPreset(opponent: trimmedOpponent)
             }
             onCreated(gameId)

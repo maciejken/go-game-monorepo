@@ -181,6 +181,124 @@
         }
       }
     },
+    "%@ · %@ · costly moves: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · teure Züge: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · costly moves: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · coups coûteux : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · mosse costose: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · 大きく損をした手：%@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · kosztowne ruchy: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · дорогие ходы: %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · дорогі ходи: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · 失分大的着手：%@"
+          }
+        }
+      }
+    },
+    "%@ · %@ · not measured here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · hier nicht gemessen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · not measured here"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · non mesurée ici"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · non misurata qui"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · 未計測"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · nie zmierzono"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · не измерено"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · не виміряно"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ · 未测量"
+          }
+        }
+      }
+    },
     "%@ already has a short game in progress" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -236,6 +354,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@已有一盘快棋在进行中"
+          }
+        }
+      }
+    },
+    "%@ fewer costly moves a game than at the start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ teure Züge pro Partie weniger als am Anfang"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ fewer costly moves a game than at the start"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ coups coûteux de moins par partie qu’au début"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ mosse costose in meno a partita rispetto all’inizio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1局あたり、最初より大きく損をした手が %@ 少ない"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kosztownych ruchów na grę mniej niż na początku: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дорогих ходов за партию меньше, чем в начале: %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дорогих ходів за гру менше, ніж на початку: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每局失分大的着手比最初少 %@"
           }
         }
       }
@@ -590,6 +767,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 不是本棋盘上的点位"
+          }
+        }
+      }
+    },
+    "%@ more costly moves a game than at the start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ teure Züge pro Partie mehr als am Anfang"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more costly moves a game than at the start"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ coups coûteux de plus par partie qu’au début"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ mosse costose in più a partita rispetto all’inizio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1局あたり、最初より大きく損をした手が %@ 多い"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kosztownych ruchów na grę więcej niż na początku: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дорогих ходов за партию больше, чем в начале: %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дорогих ходів за гру більше, ніж на початку: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每局失分大的着手比最初多 %@"
           }
         }
       }
@@ -1125,6 +1361,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 局，共 %lld 局 · 需达到 ±%@"
+          }
+        }
+      }
+    },
+    "%lld of %lld games measured. Moves giving away 10 points or more, in a typical game: %@. Fewer is better." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld von %lld Partien gemessen. Züge, die 10 Punkte oder mehr hergeben, in einer typischen Partie: %@. Weniger ist besser."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld games measured. Moves giving away 10 points or more, in a typical game: %@. Fewer is better."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld parties mesurées sur %lld. Coups qui cèdent 10 points ou plus, dans une partie typique : %@. Moins il y en a, mieux c’est."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld partite misurate su %lld. Mosse che regalano 10 punti o più, in una partita tipica: %@. Meno sono, meglio è."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld / %lld 局を計測。典型的な対局で10目以上を手放した手：%@。少ないほど良いです。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmierzono %lld z %lld gier. Ruchy oddające 10 lub więcej punktów w typowej grze: %@. Im mniej, tym lepiej."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измерено %lld из %lld партий. Ходы, отдающие 10 или более очков, в типичной партии: %@. Чем меньше, тем лучше."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Виміряно %lld з %lld ігор. Ходи, що віддають 10 або більше очок, у типовій грі: %@. Що менше, то краще."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已测量 %lld 局，共 %lld 局。典型一局中失 10 目及以上的着手：%@。越少越好。"
           }
         }
       }
@@ -1792,6 +2087,65 @@
         }
       }
     },
+    "A costly move gave away 10 points or more, counted over your first sixty moves of a game. A fight that goes wrong the same way for several turns counts each of those turns, on purpose: how long it takes you to see it is part of how the game went, and over your own games that part has been improving too. Slope and the threshold are costly moves, for each further game. Scatter is how far a game sits from the line, on average. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein teurer Zug hat 10 Punkte oder mehr hergegeben, gezählt über deine ersten sechzig Züge einer Partie. Ein Kampf, der mehrere Züge lang auf dieselbe Weise schiefgeht, zählt jeden dieser Züge — mit Absicht: wie lange du brauchst, um es zu sehen, gehört zum Verlauf der Partie, und auch dieser Teil ist in deinen Partien besser geworden. Steigung und Schwelle sind teure Züge je weiterer Partie. Streuung ist, wie weit eine Partie im Mittel von der Linie liegt. Die letzte Zahl ist dieselbe Schwelle über alle Partien zusammen — die kleinste Änderung zwischen der ersten und der letzten Partie, die zählen könnte."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A costly move gave away 10 points or more, counted over your first sixty moves of a game. A fight that goes wrong the same way for several turns counts each of those turns, on purpose: how long it takes you to see it is part of how the game went, and over your own games that part has been improving too. Slope and the threshold are costly moves, for each further game. Scatter is how far a game sits from the line, on average. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un coup coûteux a cédé 10 points ou plus, compté sur vos soixante premiers coups d’une partie. Un combat qui tourne mal de la même façon pendant plusieurs coups compte chacun de ces coups, à dessein : le temps que vous mettez à le voir fait partie du déroulement de la partie, et cette part-là aussi s’est améliorée au fil de vos parties. La pente et le seuil sont des coups coûteux par partie supplémentaire. La dispersion est la distance moyenne d’une partie à la ligne. Le dernier chiffre est ce même seuil sur toutes les parties à la fois : le plus petit écart entre la première et la dernière partie qui pourrait compter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una mossa costosa ha regalato 10 punti o più, contata sulle tue prime sessanta mosse di una partita. Un combattimento che va male allo stesso modo per diverse mosse conta ognuna di quelle mosse, di proposito: quanto ci metti ad accorgertene fa parte di come è andata la partita, e anche quella parte è migliorata nelle tue partite. Pendenza e soglia sono mosse costose per ogni partita in più. La dispersione è quanto in media una partita dista dalla linea. L’ultimo numero è quella stessa soglia su tutte le partite insieme: la più piccola differenza fra la prima e l’ultima partita che potrebbe contare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大きく損をした手とは、10目以上を手放した手のことで、1局のうち自分の最初の60手を対象に数えます。同じ崩れ方が数手続いた戦いは、その一手ずつを数えます——意図してそうしています。気づくまでにかかる手数も対局の中身のうちであり、あなたの対局ではその部分も良くなってきているからです。傾きと基準は、1局増えるごとの大きく損をした手の数です。ばらつきは、1局が平均してどれだけ線から離れているか。最後の数字は、その同じ基準を全対局まとめて見たもの——最初の対局と最後の対局の差として認められる最小の変化です。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kosztowny ruch oddał 10 lub więcej punktów; liczone na pierwszych sześćdziesięciu Twoich ruchach w grze. Walka, która przez kilka ruchów z rzędu psuje się tak samo, liczy każdy z tych ruchów — celowo: to, jak długo tego nie widzisz, też należy do przebiegu gry, a w Twoich grach i ta część się poprawia. Nachylenie i próg to kosztowne ruchy na każdą kolejną grę. Rozrzut to średnia odległość gry od linii. Ostatnia liczba to ten sam próg naraz dla wszystkich gier — najmniejsza zmiana między pierwszą a ostatnią grą, która mogłaby się liczyć."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дорогой ход отдал 10 или более очков; считается по первым шестидесяти вашим ходам в партии. Схватка, которая несколько ходов подряд портится одинаково, засчитывает каждый из этих ходов — намеренно: то, как долго вы этого не видите, тоже часть того, как прошла партия, и в ваших партиях эта часть тоже улучшается. Наклон и порог — это дорогие ходы на каждую следующую партию. Разброс — это среднее расстояние партии от линии. Последнее число — тот же порог сразу для всех партий: наименьшее изменение между первой и последней партией, которое могло бы засчитаться."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дорогий хід віддав 10 або більше очок; рахується на перших шістдесяти ваших ходах у грі. Бійка, що кілька ходів поспіль псується однаково, зараховує кожен із цих ходів — навмисно: те, як довго ви цього не бачите, теж частина того, як пішла гра, і у ваших іграх ця частина теж покращується. Нахил і поріг — це дорогі ходи на кожну наступну гру. Розкид — це середня відстань гри від лінії. Останнє число — той самий поріг одразу для всіх ігор: найменша зміна між першою та останньою грою, яку можна було б зарахувати."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失分大的着手是指失去 10 目及以上的一手，统计范围是你在一局中的前六十手。一场连续几手都以同样方式走坏的战斗，会把这几手都算进去——这是有意为之：你要花多久才看出来，本身就是对局的一部分，而在你自己的对局里，这一部分也在变好。斜率与阈值的单位是每多下一局的失分大的着手数。离散度是一局平均偏离拟合线多少。最后一项是同一阈值在全部对局上的合计——首局与末局之间可以算作趋势的最小变化。"
+          }
+        }
+      }
+    },
     "A game can have at most %@ tags" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2260,6 +2614,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "账号"
+          }
+        }
+      }
+    },
+    "Across the series" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über die ganze Reihe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Across the series"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur toute la série"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su tutta la serie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系列全体"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W całej serii"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За всю серию"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За всю серію"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整个系列"
           }
         }
       }
@@ -2791,6 +3204,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还有什么需要我们知道的吗？"
+          }
+        }
+      }
+    },
+    "At a slope this flat no number of games reaches the threshold: what would have to change is the results, not how many of them there are." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei einer so flachen Steigung erreicht keine Anzahl von Partien die Schwelle: ändern müssten sich die Ergebnisse, nicht ihre Zahl."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At a slope this flat no number of games reaches the threshold: what would have to change is the results, not how many of them there are."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec une pente aussi plate, aucun nombre de parties n’atteint le seuil : ce sont les résultats qui devraient changer, pas leur nombre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con una pendenza così piatta nessun numero di partite raggiunge la soglia: a dover cambiare sono i risultati, non quante siano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これほど傾きが平らだと、何局あっても基準には届きません。変わるべきは結果であって、その数ではありません。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przy tak płaskim nachyleniu żadna liczba gier nie sięgnie progu: zmienić musiałyby się wyniki, a nie to, ile ich jest."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При таком плоском наклоне никакое число партий не достигнет порога: измениться должны результаты, а не их количество."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За такого плаского нахилу жодна кількість ігор не досягне порога: змінитися мали б результати, а не те, скільки їх."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "斜率如此平缓时，再多的对局也达不到阈值：需要改变的是结果，而不是对局的数量。"
           }
         }
       }
@@ -8522,6 +8994,65 @@
         }
       }
     },
+    "Held to this slope and this scatter, the trend would count at about %lld games, %lld more than are here. The threshold falls with the square root of the games, so halving it takes four times as many." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei dieser Steigung und dieser Streuung würde der Trend bei etwa %lld Partien zählen, %lld mehr als hier. Die Schwelle fällt mit der Wurzel aus der Partienzahl, sie zu halbieren braucht also viermal so viele."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Held to this slope and this scatter, the trend would count at about %lld games, %lld more than are here. The threshold falls with the square root of the games, so halving it takes four times as many."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec cette pente et cette dispersion, la tendance compterait vers %lld parties, soit %lld de plus qu’ici. Le seuil décroît comme la racine du nombre de parties : le diviser par deux en demande quatre fois plus."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con questa pendenza e questa dispersione la tendenza conterebbe intorno alle %lld partite, %lld in più di quelle qui. La soglia cala come la radice del numero di partite, quindi dimezzarla ne richiede quattro volte tante."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この傾きとばらつきのままなら、傾向が成り立つのはおよそ %lld 局、いまより %lld 局多く必要です。基準は対局数の平方根で下がるので、半分にするには四倍の対局が要ります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przy takim nachyleniu i rozrzucie trend zacznie się liczyć przy około %lld grach, czyli o %lld więcej niż tutaj. Próg maleje jak pierwiastek z liczby gier, więc zmniejszenie go o połowę wymaga czterokrotnie większej liczby."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При таком наклоне и разбросе тенденция засчитается примерно при %lld партиях, то есть на %lld больше, чем здесь. Порог убывает как корень из числа партий, поэтому вдвое меньший порог требует вчетверо больше."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За такого нахилу й розкиду тенденція зарахується приблизно за %lld ігор, тобто на %lld більше, ніж тут. Поріг спадає як корінь із кількості ігор, тож щоб зменшити його вдвічі, потрібно вчетверо більше."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按此斜率与离散度，约需 %lld 局趋势才算成立，比现在多 %lld 局。阈值随对局数的平方根下降，想减半就需要四倍的对局。"
+          }
+        }
+      }
+    },
     "Hide" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8872,6 +9403,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "对局走势"
+          }
+        }
+      }
+    },
+    "How well you played" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie gut du gespielt hast"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How well you played"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La qualité de votre jeu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come hai giocato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対局内容"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jakość Twojej gry"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Качество вашей игры"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Якість вашої гри"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你下得如何"
           }
         }
       }
@@ -11354,6 +11944,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新分析这局棋"
+          }
+        }
+      }
+    },
+    "Measured" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemessen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measured"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misurata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "計測済み"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmierzona"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измерена"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Виміряна"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已测量"
           }
         }
       }
@@ -17619,61 +18268,120 @@
         }
       }
     },
-    "Saves these settings as your quick game preset when the game starts, and shakes start one like it." : {
+    "Save as preset" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sichert diese Einstellungen beim Start als Schnellpartie-Vorlage; Schütteln startet dann eine gleiche Partie."
+            "value" : "Als Schnellpartie-Vorlage sichern"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saves these settings as your quick game preset when the game starts, and shakes start one like it."
+            "value" : "Save as preset"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistre ces réglages comme partie rapide au démarrage ; secouer en lancera une identique."
+            "value" : "Enregistrer comme partie rapide"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All’avvio salva queste impostazioni come partita rapida; scuotendo ne inizi una uguale."
+            "value" : "Salva come partita rapida"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "対局開始時にこの設定をクイック対局として保存し、シェイクで同じ設定の対局を始めます。"
+            "value" : "クイック対局として保存"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Po rozpoczęciu gry zapisze te ustawienia jako szybką grę, a potrząśnięcie zacznie taką samą."
+            "value" : "Zapisz jako szybką grę"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "После начала партии сохранит эти настройки как быструю партию, и встряхивание начнёт такую же."
+            "value" : "Сохранить как быструю партию"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Після початку гри збереже ці налаштування як швидку гру, і струшування починатиме таку саму."
+            "value" : "Зберегти як швидку гру"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对局开始时将这些设置保存为快速对局预设，摇一摇即可开始同样的对局。"
+            "value" : "保存为快速对局预设"
+          }
+        }
+      }
+    },
+    "Saves these settings as your quick game preset when the game starts. Whether a shake starts one is the preset's own switch." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichert diese Einstellungen beim Start als Schnellpartie-Vorlage. Ob Schütteln eine startet, entscheidet der Schalter in der Vorlage selbst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saves these settings as your quick game preset when the game starts. Whether a shake starts one is the preset's own switch."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistre ces réglages comme partie rapide au démarrage. C’est le réglage de la partie rapide qui décide si secouer en lance une."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All’avvio salva queste impostazioni come partita rapida. Se scuotendo se ne inizia una lo decide l’interruttore della partita rapida."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対局開始時にこの設定をクイック対局として保存します。シェイクで始めるかどうかはクイック対局側の設定です。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po rozpoczęciu gry zapisze te ustawienia jako szybką grę. O tym, czy potrząśnięcie ją zaczyna, decyduje przełącznik przy samej szybkiej grze."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После начала партии сохранит эти настройки как быструю партию. Начинает ли её встряхивание, решает переключатель в самой быстрой партии."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Після початку гри збереже ці налаштування як швидку гру. Чи починає її струшування, вирішує перемикач у самій швидкій грі."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对局开始时将这些设置保存为快速对局预设。摇一摇是否开始对局，由预设中的开关决定。"
           }
         }
       }
@@ -19153,6 +19861,65 @@
         }
       }
     },
+    "Slope and the threshold are points a game. Scatter is how far a game sits from the line, on average, in points. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steigung und Schwelle sind Punkte je Partie. Streuung ist, wie weit eine Partie im Mittel von der Linie liegt, in Punkten. Die letzte Zahl ist dieselbe Schwelle über alle Partien zusammen — die kleinste Änderung zwischen der ersten und der letzten Partie, die zählen könnte."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slope and the threshold are points a game. Scatter is how far a game sits from the line, on average, in points. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La pente et le seuil sont des points par partie. La dispersion est la distance moyenne d’une partie à la ligne, en points. Le dernier chiffre est ce même seuil sur toutes les parties à la fois : le plus petit écart entre la première et la dernière partie qui pourrait compter."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pendenza e soglia sono punti per partita. La dispersione è quanto in media una partita dista dalla linea, in punti. L’ultimo numero è quella stessa soglia su tutte le partite insieme: la più piccola differenza fra la prima e l’ultima partita che potrebbe contare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傾きと基準は1局あたりの目数です。ばらつきは、1局が平均してどれだけ線から離れているか（目）。最後の数字は、その同じ基準を全対局まとめて見たもの——最初の対局と最後の対局の差として認められる最小の変化です。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachylenie i próg to punkty na grę. Rozrzut to średnia odległość gry od linii, w punktach. Ostatnia liczba to ten sam próg naraz dla wszystkich gier — najmniejsza zmiana między pierwszą a ostatnią grą, która mogłaby się liczyć."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Наклон и порог — это очки за партию. Разброс — это среднее расстояние партии от линии, в очках. Последнее число — тот же порог сразу для всех партий: наименьшее изменение между первой и последней партией, которое могло бы засчитаться."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нахил і поріг — це очки за гру. Розкид — це середня відстань гри від лінії, в очках. Останнє число — той самий поріг одразу для всіх ігор: найменша зміна між першою та останньою грою, яку можна було б зарахувати."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "斜率与阈值的单位是每局目数。离散度是一局平均偏离拟合线多少目。最后一项是同一阈值在全部对局上的合计——首局与末局之间可以算作趋势的最小变化。"
+          }
+        }
+      }
+    },
     "Source on GitHub" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -19621,6 +20388,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从所选着手开始一盘新棋，对局者和设置不变。这盘棋保持原样。"
+          }
+        }
+      }
+    },
+    "Steadier results lower the threshold too: one heavy defeat among close games raises the scatter, and the threshold rises with it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch gleichmäßigere Ergebnisse senken die Schwelle: eine schwere Niederlage zwischen knappen Partien hebt die Streuung, und mit ihr die Schwelle."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steadier results lower the threshold too: one heavy defeat among close games raises the scatter, and the threshold rises with it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des résultats plus réguliers abaissent aussi le seuil : une lourde défaite parmi des parties serrées augmente la dispersion, et le seuil monte avec elle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anche risultati più costanti abbassano la soglia: una pesante sconfitta tra partite combattute alza la dispersione, e con essa la soglia."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果が安定するほど基準も下がります。接戦のなかに大敗が一局あるだけでばらつきは上がり、基準もそれにつれて上がります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Próg obniżają też równiejsze wyniki: jedna ciężka porażka wśród wyrównanych gier podnosi rozrzut, a wraz z nim próg."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Порог снижают и более ровные результаты: одно тяжёлое поражение среди близких партий повышает разброс, а вместе с ним и порог."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поріг знижують і рівніші результати: одна важка поразка серед близьких ігор підвищує розкид, а разом із ним і поріг."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结果越稳定，阈值也越低：几局接近的对局中出现一次惨败，会抬高离散度，阈值也随之上升。"
           }
         }
       }
@@ -21096,6 +21922,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这局对局在 iOS 应用中进行，请在那里打开并继续。"
+          }
+        }
+      }
+    },
+    "This series already holds games enough for the slope to count." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Reihe enthält bereits genug Partien, damit die Steigung zählt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This series already holds games enough for the slope to count."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette série compte déjà assez de parties pour que la pente compte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa serie contiene già abbastanza partite perché la pendenza conti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この系列には、傾きが成り立つだけの対局数がすでにあります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta seria ma już dość gier, aby nachylenie się liczyło."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этой серии уже достаточно партий, чтобы наклон засчитывался."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ця серія вже має достатньо ігор, щоб нахил зараховувався."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该系列的对局数量已足以让斜率成立。"
           }
         }
       }
