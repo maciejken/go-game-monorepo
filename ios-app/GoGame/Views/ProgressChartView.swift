@@ -563,9 +563,23 @@ struct ProgressChartView: View {
     private var wonLabel: String { String(localized: "Won") }
     private var lostLabel: String { String(localized: "Lost") }
 
+    /// When the game was played, in as little width as says it.
+    ///
+    /// No "at" between the day and the hour, and no year unless it is not
+    /// this one. The line also carries a tick and a margin, and at three
+    /// figures of margin the date was wrapping onto a second line; the
+    /// year was most of what it was spending. Dropping "at" on its own
+    /// saved a single character, which was not the problem.
+    ///
+    /// A game from an earlier year keeps its year, so nothing is ambiguous
+    /// — the same way the rest of the system writes a date.
     private func dateText(_ epochMs: Int) -> String {
-        Date(timeIntervalSince1970: Double(epochMs) / 1000)
-            .formatted(date: .abbreviated, time: .shortened)
+        let played = Date(timeIntervalSince1970: Double(epochMs) / 1000)
+        let calendar = Calendar.current
+        let day = calendar.component(.year, from: played) == calendar.component(.year, from: .now)
+            ? played.formatted(Date.FormatStyle().day().month(.abbreviated))
+            : played.formatted(Date.FormatStyle().day().month(.abbreviated).year())
+        return "\(day), \(played.formatted(date: .omitted, time: .shortened))"
     }
 
     // Always signed: the sign is the result, and "2.5" alone doesn't say
