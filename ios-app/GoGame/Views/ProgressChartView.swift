@@ -521,6 +521,19 @@ struct ProgressChartView: View {
             // two ends: when it was played and what it came to.
             HStack {
                 Text(dateText(game.playedAt))
+                // Whether this game is one of those in the chart above.
+                // Costs nothing to ask: the scores were read when the
+                // series was, and this is the same lookup the chart makes.
+                //
+                // A shape rather than a colour alone, so it still says
+                // something in monochrome; the green only ties it to the
+                // line it belongs to.
+                if rates[game.gameId] != nil {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Igo5.seriesThird)
+                        .accessibilityLabel(Text("Measured"))
+                }
                 Spacer()
                 Text(marginText(game.margin))
                     .monospacedDigit()
