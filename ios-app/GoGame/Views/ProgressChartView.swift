@@ -27,6 +27,10 @@ struct ProgressChartView: View {
     @State private var showTrendDetails = false
     @State private var showSplits = false
     @State private var showQualityDetails = false
+    /// The game being looked at, by its place in the series — the one
+    /// thing both charts hold in common, now that they share an axis.
+    /// Touching either of them moves it on both.
+    @State private var selected: Int?
     /// How many moves of each game gave a lot away, by game id. Only the
     /// games this phone measured are in here, which is not every game of a
     /// series: a game played on the server has no leads until somebody
@@ -300,7 +304,8 @@ struct ProgressChartView: View {
                 // than under the list, which would be a scroll away from
                 // the thing it describes.
                 if !games.isEmpty {
-                    Text(summary(games))
+                    Text(selectedText(points, rated) ?? summary(games))
+                        .animation(nil, value: selected)
                 }
             }
             // The filter, the chart and the verdict are one thing in three
@@ -396,6 +401,8 @@ struct ProgressChartView: View {
                 .accessibilityValue(marginText(point.game.margin))
             }
 
+            marker
+
             // Drawn whenever there are enough games to fit it, in ink
             // rather than either series colour so it reads as a summary
             // of the bars and not as another one of them. Whether it
@@ -445,6 +452,7 @@ struct ProgressChartView: View {
         // and "game 7" of a filtered series means nothing on its own; the
         // list below names each one by date instead.
         .chartXAxis(.hidden)
+        .chartOverlay { picking($0) }
     }
 
     /// Moves that gave a lot away, one point a game, as a line.
@@ -462,6 +470,8 @@ struct ProgressChartView: View {
     /// instead.
     private func qualityChart(_ points: [QualityPoint], domain: [String]) -> some View {
         Chart {
+            marker
+
             ForEach(points) { point in
                 LineMark(
                     // A band, as the chart above uses, and not a number:
@@ -469,7 +479,7 @@ struct ProgressChartView: View {
                     // game to land in the same place, and bars can only be
                     // drawn on bands.
                     x: .value("Game", String(point.position)),
-                    y: .value("Big mistakes", point.count),
+                    y: .value("Costly moves", point.count),
                     series: .value("Series", "games")
                 )
                 .foregroundStyle(Igo5.seriesThird)
@@ -497,7 +507,7 @@ struct ProgressChartView: View {
                         // game is. A gap bends the line very slightly;
                         // putting the game in the wrong band would be the
                         // worse of the two.
-                        y: .value("Big mistakes", trend.value(at: point.index)),
+                        y: .value("Costly moves", trend.value(at: point.index)),
                         series: .value("Series", "fit")
                     )
                     .foregroundStyle(Color.primary.opacity(0.7))
@@ -530,6 +540,7 @@ struct ProgressChartView: View {
         // As above: the run of games is what the order already says, and
         // the list below names them by date.
         .chartXAxis(.hidden)
+        .chartOverlay { picking($0) }
     }
 
     /// The verdict for the second chart, where the line means the opposite
@@ -552,12 +563,12 @@ struct ProgressChartView: View {
             .formatted(.number.precision(.fractionLength(1)))
         return trend.slope < 0
             ? String(
-                localized: "%@ fewer big mistakes a game than at the start",
-                defaultValue: "\(change) fewer big mistakes a game than at the start"
+                localized: "%@ fewer costly moves a game than at the start",
+                defaultValue: "\(change) fewer costly moves a game than at the start"
             )
             : String(
-                localized: "%@ more big mistakes a game than at the start",
-                defaultValue: "\(change) more big mistakes a game than at the start"
+                localized: "%@ more costly moves a game than at the start",
+                defaultValue: "\(change) more costly moves a game than at the start"
             )
     }
 
@@ -573,9 +584,11 @@ struct ProgressChartView: View {
         let median = sorted.count.isMultiple(of: 2)
             ? (sorted[middle - 1] + sorted[middle]) / 2
             : sorted[middle]
+        // Phrased the same way and for the same reason as the readout: no
+        // number stands in front of a noun it would have to agree with.
         return String(
-            localized: "%lld of %lld games measured, typically %@ moves a game giving away 10 points or more. Fewer is better.",
-            defaultValue: "\(points.count) of \(total) games measured, typically \(countText(median)) moves a game giving away 10 points or more. Fewer is better."
+            localized: "%lld of %lld games measured. Moves giving away 10 points or more, in a typical game: %@. Fewer is better.",
+            defaultValue: "\(points.count) of \(total) games measured. Moves giving away 10 points or more, in a typical game: \(countText(median)). Fewer is better."
         )
     }
 
@@ -590,8 +603,79 @@ struct ProgressChartView: View {
         localized: "Slope and the threshold are points a game. Scatter is how far a game sits from the line, on average, in points. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count."
     )
     private static let qualityUnits = String(
-        localized: "A big mistake is a move that gave away 10 points or more, counted over your first sixty moves of a game. Slope and the threshold are mistakes, for each further game. Scatter is how far a game sits from the line, on average. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count."
+        localized: "A costly move gave away 10 points or more, counted over your first sixty moves of a game. A fight that goes wrong the same way for several turns counts each of those turns, on purpose: how long it takes you to see it is part of how the game went, and over your own games that part has been improving too. Slope and the threshold are costly moves, for each further game. Scatter is how far a game sits from the line, on average. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count."
     )
+
+    /// The line down both charts at the game being looked at.
+    ///
+    /// A ChartContent rather than a function, so the same mark can be put
+    /// in both charts and there is no second copy to keep in step.
+    @ChartContentBuilder
+    private var marker: some ChartContent {
+        if let selected {
+            RuleMark(x: .value("Game", String(selected)))
+                .foregroundStyle(Color.secondary.opacity(0.5))
+                .lineStyle(StrokeStyle(lineWidth: 1))
+        }
+    }
+
+    /// Touching a chart picks the game under the finger, on both of them.
+    ///
+    /// A tap and not a drag. A zero-distance drag laid over a chart inside
+    /// a List wins the gesture from the scroll, and a screen you cannot
+    /// scroll past the charts would be a poor trade for being able to
+    /// scrub along them.
+    ///
+    /// The band is asked of the chart rather than worked out from the
+    /// width: a categorical scale decides its own bands, and arithmetic
+    /// here would be a second opinion about where they are.
+    ///
+    /// Tapping the same game again lets it go, so the line is not left
+    /// standing over a chart nobody is reading any more.
+    private func picking(_ proxy: ChartProxy) -> some View {
+        GeometryReader { geometry in
+            Rectangle()
+                .fill(.clear)
+                .contentShape(Rectangle())
+                .onTapGesture { location in
+                    guard let plot = proxy.plotFrame else { return }
+                    let x = location.x - geometry[plot].origin.x
+                    guard let band: String = proxy.value(atX: x),
+                          let position = Int(band) else { return }
+                    selected = selected == position ? nil : position
+                }
+        }
+    }
+
+    /// The picked game in a line: when it was, what it came to, and how
+    /// many of its moves gave a lot away.
+    ///
+    /// Nil when nothing is picked, where the series' own summary stands
+    /// instead — one row doing both jobs, so picking a game does not push
+    /// the charts up the screen.
+    private func selectedText(_ points: [Point], _ rated: [QualityPoint]) -> String? {
+        guard let selected,
+              let point = points.first(where: { $0.position == selected })
+        else { return nil }
+        let when = dateText(point.game.playedAt)
+        let margin = marginText(point.game.margin)
+        guard let measured = rated.first(where: { $0.position == selected }) else {
+            return String(
+                localized: "%@ · %@ · not measured here",
+                defaultValue: "\(when) · \(margin) · not measured here"
+            )
+        }
+        // The number after the words, not before them. "1 costly moves"
+        // is wrong in English and "2 costly moves" is wrong in Polish,
+        // Russian and Ukrainian, which want a third form again at five;
+        // a label and a colon needs no agreement in any of the nine
+        // languages here, and this catalogue has no plural variation in
+        // it yet to borrow from.
+        return String(
+            localized: "%@ · %@ · costly moves: %@",
+            defaultValue: "\(when) · \(margin) · costly moves: \(countText(measured.count))"
+        )
+    }
 
     private func row(_ game: ProgressGame) -> some View {
         let tags = Array((game.tags ?? []).prefix(Self.maxFilterTags))
