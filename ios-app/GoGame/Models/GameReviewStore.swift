@@ -82,9 +82,43 @@ struct GameReview: Codable, Equatable {
     /// opens with a placement that is nobody's move, so comparing one
     /// against the other threw every handicap game's measurements away.
     var eventsCovered: Int = 0
+    /// How the game was played, in points given away a move — against the
+    /// margin, which is how it came out. Nil until the leads reach far
+    /// enough into it to say.
+    ///
+    /// Written down rather than worked out on demand because the progress
+    /// chart wants it for every game of a series at once, and what it is
+    /// read from is not kept here: the leads are, but which of them fall
+    /// across the person's own moves is a fact about the game's history.
+    /// Absent from every review written before it existed, which is what
+    /// the optional is for.
+    var mistakeRate: Float?
 
     /// Where the lead is known up to: the number of moves covered.
     var movesCovered: Int { max(leads.count - 1, 0) }
+
+    /// One number for a game, from what each of the person's own moves gave
+    /// away: the middle one of the first `window` of them.
+    ///
+    /// The median, because the tail and the middle of that distribution
+    /// move independently — over the back catalogue the share of moves
+    /// losing ten points or more ran 14.5%, 5.4% and 4.4% between three
+    /// settings whose medians were 2.35, 1.93 and 2.05. A mean carries that
+    /// difference into the score and a median does not, and what is wanted
+    /// here is the player rather than the opponent.
+    ///
+    /// The first sixty, because a whole-game average partly measures how
+    /// long the game ran. Sixty keeps 93-98% of games whole.
+    ///
+    /// Nil under thirty moves, where one bad fight is the whole number.
+    static func mistakeRate(from losses: [Float], window: Int = 60) -> Float? {
+        let taken = losses.prefix(window).sorted()
+        guard taken.count >= 30 else { return nil }
+        let middle = taken.count / 2
+        return taken.count.isMultiple(of: 2)
+            ? (taken[middle - 1] + taken[middle]) / 2
+            : taken[middle]
+    }
 
     func lead(after moveNumber: Int) -> Float? {
         leads.indices.contains(moveNumber) ? leads[moveNumber] : nil
@@ -241,6 +275,20 @@ final class GameReviewStore {
               let stored = try? decoder.decode(GameReview.self, from: data)
         else { return GameReview() }
         return stored.carriedForward(to: events)
+    }
+
+    /// Just the game's own score, for a caller holding a list of games and
+    /// not their moves.
+    ///
+    /// The moves are not checked against the fingerprint here, as `review`
+    /// checks them: the progress chart knows which games are in the series
+    /// and nothing about what was played in them. The games it asks about
+    /// are finished ones, whose moves are not going to change under it.
+    func mistakeRate(for gameId: String) -> Float? {
+        guard let data = try? Data(contentsOf: url(for: gameId)),
+              let stored = try? decoder.decode(GameReview.self, from: data)
+        else { return nil }
+        return stored.mistakeRate
     }
 
     func save(_ review: GameReview, for gameId: String) {

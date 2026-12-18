@@ -2412,10 +2412,38 @@ struct GameBoardView: View {
             review.fingerprint = GameReview.fingerprint(Array(events.prefix(position)))
             review.eventsCovered = position
         }
+        // The game's own number, from the leads just brought up to date. The
+        // same two leads a move apart that the graph is drawn from, so a
+        // game played here arrives already carrying it.
+        review.mistakeRate = GameReview.mistakeRate(
+            from: myLosses(game, history: played, positions: positions, review: review).map(\.lost)
+        )
         GameReviewStore.shared.save(review, for: gameId)
         // Only when it is further on than what the screen has: a pass of the
         // review's own may be ahead of this one.
         if gameReview.leads.count < review.leads.count { gameReview = review }
+    }
+
+    /// Each of the person's own moves: its number, where the position
+    /// before it sits in the events, and what it gave away.
+    ///
+    /// The loss is the fall in their own lead across the move — for White a
+    /// rise in Black's lead. Two leads subtracted, so it comes free with the
+    /// graph, where asking the network what the best move would have been
+    /// costs about ten questions a move.
+    ///
+    /// Short of the whole game whenever the leads are: a move whose two
+    /// leads are not both measured yet simply isn't in the list.
+    private func myLosses(
+        _ game: GameState, history: GameHistoryResponse, positions: [Int], review: GameReview
+    ) -> [(number: Int, before: Int, lost: Float)] {
+        let sign: Float = game.myColor == .white ? -1 : 1
+        return history.moves.enumerated().filter { isMine($0.element, in: game) }
+            .compactMap { position, entry -> (number: Int, before: Int, lost: Float)? in
+                guard let after = review.lead(after: position), let start = review.lead(after: position - 1)
+                else { return nil }
+                return (entry.moveNumber, positions[position] - 1, sign * (start - after))
+            }
     }
 
     /// Measures the game again from nothing. The kept numbers go first, so
@@ -2460,15 +2488,12 @@ struct GameBoardView: View {
             measuring = Double(leads.count) / Double(positions.count) * 0.6
         }
 
-        // The moves of the person's own that the line fell furthest on, read
-        // from their own side: for White a rise in Black's lead is the loss.
-        let sign: Float = game.myColor == .white ? -1 : 1
-        let mine = history.moves.enumerated().filter { isMine($0.element, in: game) }
-            .compactMap { position, entry -> (number: Int, before: Int, lost: Float)? in
-                guard let after = review.lead(after: position), let start = review.lead(after: position - 1)
-                else { return nil }
-                return (entry.moveNumber, positions[position] - 1, sign * (start - after))
-            }
+        // What each of the person's own moves gave away. The game's own
+        // number comes straight off it, and the handful worth a closer look
+        // are the largest of them.
+        let mine = myLosses(game, history: history, positions: positions, review: review)
+        review.mistakeRate = GameReview.mistakeRate(from: mine.map(\.lost))
+        gameReview = review
         let shortlist = mine.sorted { $0.lost > $1.lost }.prefix(15)
         for move in shortlist {
             guard !Task.isCancelled else { return }

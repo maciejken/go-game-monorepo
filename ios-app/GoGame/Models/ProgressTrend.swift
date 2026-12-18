@@ -24,6 +24,49 @@ struct Trend {
     var isClear: Bool { standardError > 0 ? abs(slope) >= threshold : slope != 0 }
     var t: Double { standardError > 0 ? slope / standardError : 0 }
 
+    /// The same bar expressed over the whole series rather than per game:
+    /// the smallest change from first game to last that could count.
+    ///
+    /// Points a game is the honest form and an unreadable one — a tenth of
+    /// a point a game means nothing to anybody. Over the span of the
+    /// series it becomes a number a person can hold against what they
+    /// believe they have improved by, and often a startling one.
+    var leastVisibleChange: Double { threshold * Double(count - 1) }
+
+    /// How many games the series would have to hold for the slope now
+    /// fitted to reach twice its own error, supposing the games went on as
+    /// they have.
+    ///
+    /// Nil when the slope is too flat to arrive however many are added.
+    /// That is not the arithmetic giving up but the answer: what would have
+    /// to change is the results, not how many of them there are.
+    func gamesNeeded(cap: Int = 2000) -> Int? {
+        guard scatter > 0, slope != 0 else { return nil }
+        // Counting means |slope| >= 2 * scatter / sqrt(sxx), and sxx for n
+        // games played in order is n(n^2 - 1)/12 — so what is wanted is
+        // the smallest n whose sxx carries the slope already fitted. The
+        // cube root lands within a game or two of it; the loop walks the
+        // rest, and stops rather than hunting a slope that never arrives.
+        let wanted = (2 * scatter / abs(slope)) * (2 * scatter / abs(slope))
+        // Asked first, because past the cap there is no answer worth
+        // giving anyway, and because it keeps the estimate below inside
+        // what an Int can hold: a slope near enough to zero sends the
+        // cube root to infinity, and converting that would not return.
+        guard sxx(cap) >= wanted else { return nil }
+        var n = max(count, Int(pow(12 * wanted, 1.0 / 3.0)))
+        while n <= cap {
+            if sxx(n) >= wanted { return n }
+            n += 1
+        }
+        return nil
+    }
+
+    /// The spread of n game positions about their own middle, which is
+    /// what a slope's error is divided by: n(n^2 - 1)/12 for 1...n.
+    private func sxx(_ n: Int) -> Double {
+        Double(n) * (Double(n) * Double(n) - 1) / 12
+    }
+
     /// Fitted to the margins in the order they were played, the first game
     /// at position 1.
     ///

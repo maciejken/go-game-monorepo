@@ -26,6 +26,12 @@ struct ProgressChartView: View {
     @State private var errorMessage: String?
     @State private var showTrendDetails = false
     @State private var showSplits = false
+    @State private var showQualityDetails = false
+    /// What this phone worked out about how well each game was played,
+    /// by game id. Only the games it measured are in here, which is not
+    /// every game of a series: a game played on the server has no leads
+    /// until somebody opens its review.
+    @State private var rates: [String: Float] = [:]
     // What has been picked here, if anything. Nil is the untouched state,
     // and it means the preset's own tags — the lasting choice is made
     // where the games are made, and picking here overrides it for the
@@ -64,6 +70,17 @@ struct ProgressChartView: View {
     private struct Point: Identifiable {
         let position: Int
         let game: ProgressGame
+
+        var id: String { game.gameId }
+    }
+
+    /// A game that has a score of its own, numbered among the games that
+    /// do. The gaps where a game was never measured are not games, and
+    /// counting them would stretch the trend over a run that isn't there.
+    private struct QualityPoint: Identifiable {
+        let position: Int
+        let game: ProgressGame
+        let rate: Double
 
         var id: String { game.gameId }
     }
@@ -180,6 +197,13 @@ struct ProgressChartView: View {
         // series already in hand — the tags came down with it and the
         // clock needs nobody's permission — so asking costs no request.
         let splits = ProgressSplits.all(games: games, selected: series.tags)
+        // The same games, in the same order, narrowed to those this phone
+        // has a score for and renumbered among themselves.
+        let rated = games.compactMap { game -> (ProgressGame, Double)? in
+            rates[game.gameId].map { (game, Double($0)) }
+        }
+        .enumerated()
+        .map { QualityPoint(position: $0.offset + 1, game: $0.element.0, rate: $0.element.1) }
         return List {
             Section {
                 filterRow
@@ -215,7 +239,7 @@ struct ProgressChartView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(Text("Trend"))
                     .sheet(isPresented: $showTrendDetails) {
-                        TrendDetailsView(trend: trend)
+                        TrendDetailsView(trend: trend, units: Self.marginUnits)
                     }
                 }
 
@@ -258,6 +282,42 @@ struct ProgressChartView: View {
             // rows, not three things in a list, so the hairlines a List
             // draws between its rows read as divisions that aren't there.
             .listRowSeparator(.hidden)
+
+            // A section of its own, and not a second line on the chart
+            // above. Points given away a move and points won by are
+            // different quantities on different scales, and a chart with
+            // two y-axes can be made to say anything by choosing where to
+            // put the two zeros. Kept apart, the two can disagree — a
+            // clean game lost by a dead group, a scrappy one won — and the
+            // disagreement is the part worth seeing.
+            if !rated.isEmpty {
+                Section("How well you played") {
+                    qualityChart(rated)
+                        .frame(height: 180)
+
+                    if let trend = Trend.fit(rated.map(\.rate)) {
+                        Button {
+                            showQualityDetails = true
+                        } label: {
+                            HStack {
+                                Text(qualityTrendText(trend))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "info.circle")
+                                    .foregroundStyle(.tint)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(Text("Trend"))
+                        .sheet(isPresented: $showQualityDetails) {
+                            TrendDetailsView(trend: trend, units: Self.qualityUnits)
+                        }
+                    }
+
+                    Text(qualitySummary(rated, of: games.count))
+                }
+                .listRowSeparator(.hidden)
+            }
 
             // Also the table view: every margin is a number here, so the
             // series is readable without separating the two hues.
@@ -340,6 +400,120 @@ struct ProgressChartView: View {
         .chartXAxis(.hidden)
     }
 
+    /// Points given away a move, one point a game, as a line.
+    ///
+    /// A line where the chart above draws bars, because this is not the
+    /// same kind of number. A margin is one result, whole and discrete; a
+    /// mistake rate is the middle of sixty moves, so consecutive games
+    /// really are samples of something that moves continuously, and a line
+    /// is what says so.
+    ///
+    /// One series, so no legend: the section's own title names it. The
+    /// line is the palette's third step rather than either of the two the
+    /// chart above uses, which mean won and lost — and **down is better
+    /// here**, which no colour is asked to carry. The caption says it
+    /// instead.
+    private func qualityChart(_ points: [QualityPoint]) -> some View {
+        Chart {
+            ForEach(points) { point in
+                LineMark(
+                    x: .value("Game", point.position),
+                    y: .value("Points a move", point.rate),
+                    series: .value("Series", "games")
+                )
+                .foregroundStyle(Igo5.seriesThird)
+                .lineStyle(StrokeStyle(lineWidth: 2))
+                // A dot a game while they can still be told apart, and
+                // none once they would touch: eight points across wants
+                // about twelve of width, so past two dozen games the line
+                // carries the series on its own. The same instinct as the
+                // bar widths above, which thin once there are twelve.
+                .symbol(.circle)
+                .symbolSize(points.count <= 24 ? 64 : 0)
+                .accessibilityLabel(dateText(point.game.playedAt))
+                .accessibilityValue(rateText(point.rate))
+            }
+
+            // The same dashed ink line as the chart above, so a fitted
+            // trend looks like a fitted trend on both of them.
+            if let trend = Trend.fit(points.map(\.rate)) {
+                ForEach(points) { point in
+                    LineMark(
+                        x: .value("Game", point.position),
+                        y: .value("Points a move", trend.value(at: point.position)),
+                        series: .value("Series", "fit")
+                    )
+                    .foregroundStyle(Color.primary.opacity(0.7))
+                    .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                }
+            }
+        }
+        // As above: the run of games is what the order already says, and
+        // the list below names them by date.
+        .chartXAxis(.hidden)
+    }
+
+    /// The verdict for the second chart, where the line means the opposite
+    /// of the one above it: these are points **given away**, so a falling
+    /// line is the improvement.
+    ///
+    /// Written out rather than folded into `trendText` behind a flag. The
+    /// unit differs as well as the direction, and a sentence assembled from
+    /// two switches is one nobody can check by reading it — while getting
+    /// the direction wrong would congratulate somebody for playing worse.
+    ///
+    /// Stated over the whole series rather than per game, because per game
+    /// it is unreadable: a hundredth of a point a move means nothing, where
+    /// the same slope across forty games is most of a point.
+    private func qualityTrendText(_ trend: Trend) -> String {
+        guard trend.isClear else {
+            return String(localized: "No clear trend yet")
+        }
+        let change = (abs(trend.slope) * Double(trend.count - 1))
+            .formatted(.number.precision(.fractionLength(2)))
+        return trend.slope < 0
+            ? String(
+                localized: "Giving away %@ points a move less than at the start",
+                defaultValue: "Giving away \(change) points a move less than at the start"
+            )
+            : String(
+                localized: "Giving away %@ points a move more than at the start",
+                defaultValue: "Giving away \(change) points a move more than at the start"
+            )
+    }
+
+    /// How much of the series the second chart covers, and what it sits at.
+    ///
+    /// The count is not decoration: a score exists only for a game this
+    /// phone measured, so the two charts need not hold the same games, and
+    /// a line drawn from nine of thirty should say so rather than look like
+    /// the whole series.
+    private func qualitySummary(_ points: [QualityPoint], of total: Int) -> String {
+        let sorted = points.map(\.rate).sorted()
+        let middle = sorted.count / 2
+        let median = sorted.count.isMultiple(of: 2)
+            ? (sorted[middle - 1] + sorted[middle]) / 2
+            : sorted[middle]
+        return String(
+            localized: "%lld of %lld games measured, typically %@ points given away a move. Lower is better.",
+            defaultValue: "\(points.count) of \(total) games measured, typically \(rateText(median)) points given away a move. Lower is better."
+        )
+    }
+
+    private func rateText(_ rate: Double) -> String {
+        rate.formatted(.number.precision(.fractionLength(2)))
+    }
+
+    /// What each chart's numbers are measured in, for the details sheet the
+    /// two of them share. Here rather than inside the sheet, which draws
+    /// whichever of the two it was handed.
+    private static let marginUnits = String(
+        localized: "Slope and the threshold are points a game. Scatter is how far a game sits from the line, on average, in points. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count."
+    )
+    private static let qualityUnits = String(
+        localized: "Slope and the threshold are points a move, for each further game. Scatter is how far a game sits from the line, on average, in points a move. The last is that same threshold over all the games at once — the smallest change between the first game and the last that could count."
+    )
+
     private func row(_ game: ProgressGame) -> some View {
         let tags = Array((game.tags ?? []).prefix(Self.maxFilterTags))
         return VStack(alignment: .leading, spacing: 4) {
@@ -400,7 +574,19 @@ struct ProgressChartView: View {
 
     private func load() async {
         do {
-            series = try await APIClient.withRetry { try await APIClient.progress(tags: filterTags) }
+            let fetched = try await APIClient.withRetry { try await APIClient.progress(tags: filterTags) }
+            // The scores this phone kept for whichever of these games it
+            // measured. One small file a game, read here rather than in
+            // `body`, which runs again on every redraw — and read in the
+            // shadow of the request above, which is far the slower of the
+            // two. Assigning nil leaves a game out, which is what is
+            // wanted: absent and zero are not the same thing here.
+            var found: [String: Float] = [:]
+            for game in fetched.games {
+                found[game.gameId] = GameReviewStore.shared.mistakeRate(for: game.gameId)
+            }
+            series = fetched
+            rates = found
         } catch {
             guard !APIClient.isCancellation(error) else { return }
             errorMessage = error.localizedDescription
@@ -427,6 +613,10 @@ struct ProgressChartView: View {
 // counting can be watched approaching instead of waited on.
 private struct TrendDetailsView: View {
     let trend: Trend
+    /// What the numbers are measured in. Two charts open this sheet now,
+    /// and a sentence true of points won by is false of points given away
+    /// a move, so the chart says which rather than the sheet guessing.
+    let units: String
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -437,13 +627,15 @@ private struct TrendDetailsView: View {
                     LabeledContent("Slope", value: signed(trend.slope))
                     LabeledContent("Needed", value: "±\(number(trend.threshold))")
                     LabeledContent("Scatter", value: number(trend.scatter))
+                    LabeledContent("Across the series", value: "±\(number(trend.leastVisibleChange))")
                 } footer: {
-                    Text("Slope and the threshold are points a game. Scatter is how far a game sits from the line, on average, in points.")
+                    Text(units)
                 }
 
                 Section {
                     Text("The line is fitted to your results by least squares. It only counts as a trend once the slope reaches twice its own margin of error, so that a run of luck doesn't read as improvement.")
-                    Text("Playing more games lowers the threshold quickly. Steadier results lower it too: one heavy defeat among close games raises the scatter, and the threshold rises with it.")
+                    Text(reachText)
+                    Text("Steadier results lower the threshold too: one heavy defeat among close games raises the scatter, and the threshold rises with it.")
                 }
             }
             .navigationTitle("Trend")
@@ -455,6 +647,26 @@ private struct TrendDetailsView: View {
             }
         }
         .presentationDetents([.medium])
+    }
+
+    /// How far off the verdict is, counted in games.
+    ///
+    /// The sentence this sheet is opened for. "No clear trend yet" invites
+    /// the reading that a few more games will settle it, and the threshold
+    /// falls only with the square root of the games, so sometimes a few
+    /// more games is off by a factor of ten. Saying the number is the only
+    /// way the verdict stops being a promise.
+    private var reachText: String {
+        if trend.isClear {
+            return String(localized: "This series already holds games enough for the slope to count.")
+        }
+        guard let games = trend.gamesNeeded() else {
+            return String(localized: "At a slope this flat no number of games reaches the threshold: what would have to change is the results, not how many of them there are.")
+        }
+        return String(
+            localized: "Held to this slope and this scatter, the trend would count at about %lld games, %lld more than are here. The threshold falls with the square root of the games, so halving it takes four times as many.",
+            defaultValue: "Held to this slope and this scatter, the trend would count at about \(games) games, \(games - trend.count) more than are here. The threshold falls with the square root of the games, so halving it takes four times as many."
+        )
     }
 
     private func number(_ value: Double) -> String {

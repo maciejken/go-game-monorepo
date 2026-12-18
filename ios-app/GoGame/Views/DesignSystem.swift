@@ -56,6 +56,16 @@ enum Igo5 {
             : UIColor(red: 0.922, green: 0.408, blue: 0.204, alpha: 1) // #eb6834
     })
 
+    /// The palette's third step (`--series-3`), for a chart that is one
+    /// series rather than one pole of a pair: points given away a move has
+    /// no opposite to be drawn against, and borrowing either colour above
+    /// would say it was winning or losing, which it is not.
+    static let seriesThird = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.098, green: 0.620, blue: 0.439, alpha: 1) // #199e70
+            : UIColor(red: 0.106, green: 0.686, blue: 0.478, alpha: 1) // #1baf7a
+    })
+
     /// Circular icon buttons, which keep their circle rather than the
     /// radius below. The system's glass styles pad their label by about
     /// 7pt a side; these styles do not, so the frame a call site gives is
