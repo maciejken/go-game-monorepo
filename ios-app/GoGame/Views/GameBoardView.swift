@@ -2412,12 +2412,12 @@ struct GameBoardView: View {
             review.fingerprint = GameReview.fingerprint(Array(events.prefix(position)))
             review.eventsCovered = position
         }
-        // The game's own number, from the leads just brought up to date. The
-        // same two leads a move apart that the graph is drawn from, so a
-        // game played here arrives already carrying it.
-        review.mistakeRate = GameReview.mistakeRate(
-            from: myLosses(game, history: played, positions: positions, review: review).map(\.lost)
-        )
+        // What the game's own moves cost, from the leads just brought up to
+        // date: the same two leads a move apart the graph is drawn from, so
+        // a game played here arrives already carrying them.
+        review.losses = myLosses(
+            game, history: played, positions: positions, review: review
+        ).map(\.lost)
         GameReviewStore.shared.save(review, for: gameId)
         // Only when it is further on than what the screen has: a pass of the
         // review's own may be ahead of this one.
@@ -2492,7 +2492,7 @@ struct GameBoardView: View {
         // number comes straight off it, and the handful worth a closer look
         // are the largest of them.
         let mine = myLosses(game, history: history, positions: positions, review: review)
-        review.mistakeRate = GameReview.mistakeRate(from: mine.map(\.lost))
+        review.losses = mine.map(\.lost)
         gameReview = review
         let shortlist = mine.sorted { $0.lost > $1.lost }.prefix(15)
         for move in shortlist {

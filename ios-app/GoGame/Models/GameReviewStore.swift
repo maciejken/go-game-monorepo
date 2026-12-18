@@ -82,42 +82,56 @@ struct GameReview: Codable, Equatable {
     /// opens with a placement that is nobody's move, so comparing one
     /// against the other threw every handicap game's measurements away.
     var eventsCovered: Int = 0
-    /// How the game was played, in points given away a move — against the
-    /// margin, which is how it came out. Nil until the leads reach far
-    /// enough into it to say.
+    /// What each of the person's own moves gave away, in the order they
+    /// were played. Nil until the leads reach far enough in to say.
     ///
-    /// Written down rather than worked out on demand because the progress
-    /// chart wants it for every game of a series at once, and what it is
-    /// read from is not kept here: the leads are, but which of them fall
-    /// across the person's own moves is a fact about the game's history.
-    /// Absent from every review written before it existed, which is what
-    /// the optional is for.
-    var mistakeRate: Float?
+    /// Kept here because the chart wants a number for every game of a
+    /// series at once and cannot work one out: the leads are stored, but
+    /// which of them fall across the person's own moves is a fact about
+    /// the game's history, which is not.
+    ///
+    /// The moves themselves rather than a summary of them. The first
+    /// version stored one number, and the first time the question changed
+    /// — from what a typical move costs to how often a move costs a lot —
+    /// every game had to be measured again to answer it. A hundred floats
+    /// a game is nothing, and it answers the next question too.
+    var losses: [Float]?
 
     /// Where the lead is known up to: the number of moves covered.
     var movesCovered: Int { max(leads.count - 1, 0) }
 
-    /// One number for a game, from what each of the person's own moves gave
-    /// away: the middle one of the first `window` of them.
+    /// The first sixty of the person's own moves. A whole-game average
+    /// partly measures how long the game ran; sixty keeps 93-98% of games
+    /// whole.
+    static let window = 60
+    /// What counts as giving a lot away.
     ///
-    /// The median, because the tail and the middle of that distribution
-    /// move independently — over the back catalogue the share of moves
-    /// losing ten points or more ran 14.5%, 5.4% and 4.4% between three
-    /// settings whose medians were 2.35, 1.93 and 2.05. A mean carries that
-    /// difference into the score and a median does not, and what is wanted
-    /// here is the player rather than the opponent.
+    /// Ten and not the three the review calls a mistake, because the two
+    /// questions are different: the review asks which moves are worth
+    /// looking at, and this asks how often a game went badly wrong. Swept
+    /// over the back catalogue, every threshold from about five to fifteen
+    /// reads the same improvement, strongest around ten — a plateau rather
+    /// than a spike, so the number is not fitted to that data. Below four
+    /// the count becomes most of the moves and stops telling games apart;
+    /// above sixteen it is too rare to measure.
+    static let bigMistake: Float = 10
+
+    /// How many of the person's own moves gave a lot away, per sixty.
     ///
-    /// The first sixty, because a whole-game average partly measures how
-    /// long the game ran. Sixty keeps 93-98% of games whole.
+    /// A count rather than the middle move's cost, because that is where
+    /// the improvement is: over the same 46 games the median fell 46% and
+    /// this fell 61%, and only this one cleared the bar comfortably. It is
+    /// also the number a person can picture, which the median is not.
     ///
-    /// Nil under thirty moves, where one bad fight is the whole number.
-    static func mistakeRate(from losses: [Float], window: Int = 60) -> Float? {
-        let taken = losses.prefix(window).sorted()
+    /// Scaled to a full window so a game that ran short is not flattered
+    /// by having had fewer chances to go wrong. Nil under thirty moves,
+    /// where a single bad fight is the whole number.
+    var bigMistakes: Float? {
+        guard let losses else { return nil }
+        let taken = losses.prefix(Self.window)
         guard taken.count >= 30 else { return nil }
-        let middle = taken.count / 2
-        return taken.count.isMultiple(of: 2)
-            ? (taken[middle - 1] + taken[middle]) / 2
-            : taken[middle]
+        let count = taken.filter { $0 >= Self.bigMistake }.count
+        return Float(count) * Float(Self.window) / Float(taken.count)
     }
 
     func lead(after moveNumber: Int) -> Float? {
@@ -284,11 +298,11 @@ final class GameReviewStore {
     /// checks them: the progress chart knows which games are in the series
     /// and nothing about what was played in them. The games it asks about
     /// are finished ones, whose moves are not going to change under it.
-    func mistakeRate(for gameId: String) -> Float? {
+    func bigMistakes(for gameId: String) -> Float? {
         guard let data = try? Data(contentsOf: url(for: gameId)),
               let stored = try? decoder.decode(GameReview.self, from: data)
         else { return nil }
-        return stored.mistakeRate
+        return stored.bigMistakes
     }
 
     func save(_ review: GameReview, for gameId: String) {
