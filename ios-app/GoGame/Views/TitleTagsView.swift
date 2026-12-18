@@ -25,7 +25,30 @@ struct FlowLayout: Layout {
             rowHeight = max(rowHeight, size.height)
         }
         widestRow = max(widestRow, rowWidth)
-        return CGSize(width: min(maxWidth, widestRow), height: totalHeight + rowHeight)
+        // The width offered, not the width used — whenever one was offered.
+        //
+        // Reporting the tighter figure shrink-wrapped the layout to exactly
+        // its own content, and SwiftUI then placed it in bounds of that
+        // width. That put the last chip of a row exactly on the boundary
+        // `placeSubviews` tests with `>`, so a sub-point difference either
+        // way — rounding the bounds to the display's pixel grid, or the
+        // order the widths were added up in — wrapped a chip that had just
+        // been counted as fitting. The height was measured before that
+        // wrap and so did not include the row it created, and the stray
+        // chip drew over whatever came next: in the progress list, the
+        // game's title.
+        //
+        // It is only ever wrong in one direction, which is why it took a
+        // particular row on a particular phone to show it: a layout whose
+        // chips overflow the line already reports `maxWidth` and has
+        // always been safe.
+        //
+        // Filling the offered width changes nothing to look at. Every one
+        // of these is a row of chips at the leading edge of a column.
+        return CGSize(
+            width: maxWidth.isFinite ? maxWidth : widestRow,
+            height: totalHeight + rowHeight
+        )
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
