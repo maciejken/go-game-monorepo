@@ -14,7 +14,9 @@ Steps, each writing into DATA (a folder outside the repository, since it holds a
 person's games, and not under /tmp, which a restart empties):
 
   review-experiment.py fetch DATA https://test.igo5.online maciek --rank 5k
-      finished games of that player from a server's public API
+      finished games of that player from a server's public API, a curated
+      handful of each opponent; --all takes every one of them instead, for
+      asking what varies between days rather than between networks
   review-experiment.py generate DATA --size 9 --games 5 --profile rank_20k
       games of the human network playing itself at that level ("mine" is Black)
   review-experiment.py search DATA [--visits 400]
@@ -96,9 +98,12 @@ def fetch(args):
     def opponent(g):
         return g['whiteUsername'] if g['blackUsername'] == args.user else g['blackUsername']
 
-    chosen = [g for g in mine if g['size'] == 19 and opponent(g) == 'katago'][:args.katago]
-    chosen += [g for g in mine if g['size'] == 19 and opponent(g) == 'gnugo'][:args.gnugo]
-    chosen += [g for g in mine if g['size'] != 19]
+    if args.all:
+        chosen = mine
+    else:
+        chosen = [g for g in mine if g['size'] == 19 and opponent(g) == 'katago'][:args.katago]
+        chosen += [g for g in mine if g['size'] == 19 and opponent(g) == 'gnugo'][:args.gnugo]
+        chosen += [g for g in mine if g['size'] != 19]
     records = []
     for g in chosen:
         history = get_json(f"{args.base}/api/games/{g['id']}/history")
@@ -113,6 +118,12 @@ def fetch(args):
             'id': g['id'], 'size': g['size'], 'komi': g['komi'], 'handicap': g['handicap'], 'moves': moves,
             'mine': 'both' if both else ('black' if g['blackUsername'] == args.user else 'white'),
             'reference': rank_number(args.rank),
+            # The label carries the date for a person to read; these carry it,
+            # and the two things most likely to move a mistake rate on their
+            # own, for a program to join on.
+            'createdAt': g['createdAt'],
+            'opponent': opponent(g),
+            'timeControl': g.get('timeControl'),
             'label': f"{time.strftime('%Y-%m-%d', time.localtime(g['createdAt'] / 1000))} vs {opponent(g)} {g['size']}x{g['size']}",
         })
         print(records[-1]['label'], len(moves), 'moves', flush=True)
@@ -418,7 +429,7 @@ def main():
     p = sub.add_parser('fetch')
     p.add_argument('data'), p.add_argument('base'), p.add_argument('user')
     p.add_argument('--rank', default='5k'), p.add_argument('--katago', type=int, default=10)
-    p.add_argument('--gnugo', type=int, default=8)
+    p.add_argument('--gnugo', type=int, default=8), p.add_argument('--all', action='store_true')
     p = sub.add_parser('generate')
     p.add_argument('data'), p.add_argument('--size', type=int, default=9), p.add_argument('--games', type=int, default=5)
     p.add_argument('--profile', default='rank_20k'), p.add_argument('--komi', type=float, default=6.5)
