@@ -59,6 +59,7 @@
   "Continued: %@": "续局：%@",
   "Couldn't suggest dead stones.": "无法建议死子。",
   "Dead stones suggested by KataGo. Stones it isn't sure about have a ring.": "KataGo 已建议死子。它不确定的棋子带有圆环。",
+  "Good move": "好手",
   "Good move: stronger players choose it": "好棋：更强的棋手会这样下",
   "Hide": "隐藏",
   "Hint": "提示",

@@ -59,6 +59,7 @@
   "Continued: %@": "Suite : %@",
   "Couldn't suggest dead stones.": "Impossible de suggérer les pierres mortes.",
   "Dead stones suggested by KataGo. Stones it isn't sure about have a ring.": "KataGo propose les pierres mortes. Un anneau marque celles dont il n’est pas sûr.",
+  "Good move": "Bon coup",
   "Good move: stronger players choose it": "Bon coup : les joueurs plus forts le choisissent",
   "Hide": "Masquer",
   "Hint": "Indice",

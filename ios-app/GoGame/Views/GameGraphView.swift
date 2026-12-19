@@ -33,12 +33,17 @@ struct GameGraphView: View {
     /// change the height of anything.
     struct Note {
         let text: String
-        /// A star for a move worth praising, in the yellow, which is a
-        /// fill: it is a shape here, not a word, and reads at this size.
-        let praised: Bool
     }
 
     let selectedNote: Note?
+
+    /// A sentence about the move being looked at, shown on demand and always
+    /// in the same place. Praise is the one that needs this: a number fits
+    /// beside the move it belongs to, a sentence does not, and pinned to a
+    /// move near either end it ran off the chart. Asked for with the star in
+    /// the footer and put away with the same button, so it is never in the
+    /// way of the curve it covers.
+    let praise: String?
 
     /// How wide the note turned out, measured rather than assumed: it is a
     /// sentence in nine languages, and it has to be kept inside the chart
@@ -64,6 +69,24 @@ struct GameGraphView: View {
     /// list fitted on screen, which is the granularity this is standing in
     /// for.
     private static let windowWidth = 24
+
+    /// What the y-axis labels are given, so that the plot's own right-hand
+    /// edge is a number this view knows. The labels sit on that side, so
+    /// without this the trailing corner of the view is somewhere past the
+    /// chart and a button put there lands on "29" rather than on the graph.
+    private static let axisLabelWidth: CGFloat = 30
+
+    /// The plot's own height, and the strip above it holding the two
+    /// buttons.
+    private static let height: CGFloat = 140
+    private static let controlsHeight: CGFloat = 26
+
+    /// How far the strip is lifted into the space that was above the chart
+    /// anyway — the column's own spacing between the move's description and
+    /// this. Without it the two blanks stack and the graph is pushed down
+    /// by the whole strip; with it the strip stands in that gap and the
+    /// block grows by the remainder.
+    private static let controlsLift: CGFloat = 16
 
     /// The window follows the move being looked at, the way the list used
     /// to scroll it to the middle. So there is nothing else to steer: the
@@ -109,6 +132,52 @@ struct GameGraphView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            controls
+            chart
+        }
+    }
+
+    /// The two of them above the plot rather than on it: on it they sat over
+    /// the curve and over the topmost label, and the eye read them as part
+    /// of the data. The strip is taken out of the chart's own height, not
+    /// added to it, so the graph occupies exactly what it did before.
+    ///
+    /// The tap targets are the 44pt a finger needs and so overhang the strip
+    /// a little at top and bottom; the glyphs themselves are what the 26pt
+    /// holds.
+    private var controls: some View {
+        HStack(spacing: 0) {
+            if let onRecompute {
+                Button(action: onRecompute) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Measure the game again"))
+            }
+            Spacer(minLength: 0)
+            Button { zoomedIn.toggle() } label: {
+                Image(systemName: zoomedIn ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(zoomedIn ? Text("Show the whole game") : Text("Zoom in"))
+        }
+        // Over the plot, not over the labels beside it: the right-hand
+        // button lines up with the plot's own edge.
+        .padding(.trailing, Self.axisLabelWidth)
+        .frame(height: Self.controlsHeight)
+        .padding(.top, -Self.controlsLift)
+    }
+
+    private var chart: some View {
         Chart {
             // A level game, and the line the eye measures everything else
             // against.
@@ -169,6 +238,7 @@ struct GameGraphView: View {
                 AxisValueLabel {
                     if let points = value.as(Double.self) {
                         Text(points == 0 ? "0" : "\(Int(points.rounded()))")
+                            .frame(width: Self.axisLabelWidth, alignment: .trailing)
                     }
                 }
             }
@@ -210,12 +280,7 @@ struct GameGraphView: View {
                     // chart, so a note too long for the width sits in the
                     // middle instead of being pushed off the other side.
                     let half = min(noteWidth / 2 + 4, frame.width / 2)
-                    HStack(spacing: 4) {
-                        if selectedNote.praised {
-                            Image(systemName: "star.fill").foregroundStyle(Igo5.yellow)
-                        }
-                        Text(selectedNote.text)
-                    }
+                    Text(selectedNote.text)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -239,9 +304,32 @@ struct GameGraphView: View {
                         )
                         .allowsHitTesting(false)
                 }
+
+                // Across the middle of the plot, the same place every time.
+                // Over the curve on purpose: it is asked for, it answers
+                // about the move the dashed line is already on, and the
+                // same press puts it away again.
+                if let praise, let plot = proxy.plotFrame {
+                    let frame = geometry[plot]
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "star.fill").foregroundStyle(Igo5.yellow)
+                        Text(praise)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(width: frame.width - 24)
+                    .background(.background.opacity(0.92), in: RoundedRectangle(cornerRadius: 10))
+                    .position(x: frame.midX, y: frame.midY)
+                    .allowsHitTesting(false)
+                }
             }
         }
-        .frame(height: 140)
+        .frame(height: Self.height)
         // Pinch as well as the button, since a chart is a thing people
         // pinch. Simultaneous rather than ahead of the tap underneath:
         // a pinch needs two fingers, so the first one still lands as a
@@ -261,50 +349,11 @@ struct GameGraphView: View {
                     }
                 }
         )
-        // In the corner of the chart rather than in a row of its own: a row
-        // would cost the height this is meant to save. Not one of the
-        // design system's circular icon buttons either — at 46pt one would
-        // cover a third of the chart. A glyph with a tap target around it,
-        // like an axis label you can press.
-        .overlay(alignment: .topTrailing) {
-            Button { zoomedIn.toggle() } label: {
-                Image(systemName: zoomedIn ? "minus.magnifyingglass" : "plus.magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(zoomedIn ? Text("Show the whole game") : Text("Zoom in"))
-        }
         // Read as one shape, not as 300 stops: the moves list beside it is
         // where VoiceOver steps move by move.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("How the game went"))
         .accessibilityValue(Text(summary))
-        // The opposite corner from the zoom, and the same kind of glyph: a
-        // chart's own controls sit on it, where a row of buttons would cost
-        // the height the graph is here to save. After the accessibility
-        // modifiers above, so that it stays a thing VoiceOver can reach
-        // rather than being folded into the one shape the chart reads as.
-        .overlay(alignment: .topLeading) {
-            if let onRecompute {
-                Button(action: onRecompute) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        // The glyph in the corner of its own frame rather
-                        // than the middle of it, so it sits near the
-                        // chart's corner while the tap target stays the
-                        // 44pt one a finger needs.
-                        .padding(3)
-                        .frame(width: 44, height: 44, alignment: .topLeading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Measure the game again"))
-            }
-        }
     }
 
     private func select(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
