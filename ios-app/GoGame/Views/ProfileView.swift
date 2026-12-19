@@ -88,6 +88,21 @@ struct ProfileView: View {
                         }
                     }
                     if isOwnProfile {
+                        Section {
+                            NavigationLink {
+                                QuickGamePresetView()
+                            } label: {
+                                Text("Quick game preset")
+                            }
+                            // Sits with the preset because it is a chart
+                            // of games played under it — change one and
+                            // the other shows a different set.
+                            NavigationLink {
+                                ProgressChartView()
+                            } label: {
+                                Text("Progress")
+                            }
+                        }
                         // Optimistic — flips immediately, reverts with an
                         // error message if the request fails, rather than
                         // waiting on a round-trip for a single boolean.
@@ -122,21 +137,6 @@ struct ProfileView: View {
                             Text("Blocked players")
                         } footer: {
                             Text("They can't invite you, and don't know it. Remove a name to let them again.")
-                        }
-                        Section {
-                            NavigationLink {
-                                QuickGamePresetView()
-                            } label: {
-                                Text("Quick game preset")
-                            }
-                            // Sits with the preset because it is a chart
-                            // of games played under it — change one and
-                            // the other shows a different set.
-                            NavigationLink {
-                                ProgressChartView()
-                            } label: {
-                                Text("Progress")
-                            }
                         }
                         Section {
                             NavigationLink {
