@@ -88,17 +88,41 @@ struct GameGraphView: View {
     /// block grows by the remainder.
     private static let controlsLift: CGFloat = 16
 
-    /// The window follows the move being looked at, the way the list used
-    /// to scroll it to the middle. So there is nothing else to steer: the
-    /// chevrons and the curve both move the selection, and the view comes
-    /// along. It stops following at either end rather than showing empty
-    /// chart past the first or last move.
+    /// Where the window has been swiped to, or nil for the move being looked
+    /// at in the middle of it. The window opens around the move and then
+    /// stays where the finger leaves it: a swipe moves the window, a tap
+    /// moves the dashed line inside it, and neither has to undo the other.
+    @State private var windowStart: Int?
+
+    /// Whether there is more game than the window shows, which is what makes
+    /// a swipe mean anything.
+    private var canScroll: Bool {
+        zoomedIn && max(leads.count - 1, 1) > Self.windowWidth
+    }
+
+    /// The window opens around the move being looked at, the way the list
+    /// used to scroll it to the middle, and from then on it is swiped. It
+    /// stops at either end rather than showing empty chart past the first or
+    /// last move.
     private var window: ClosedRange<Int> {
         let last = max(leads.count - 1, 1)
-        guard zoomedIn, last > Self.windowWidth else { return 0...last }
-        let middle = (selected ?? 0) - Self.windowWidth / 2
-        let lower = min(max(middle, 0), last - Self.windowWidth)
+        guard canScroll else { return 0...last }
+        let start = windowStart ?? ((selected ?? 0) - Self.windowWidth / 2)
+        let lower = min(max(start, 0), last - Self.windowWidth)
         return lower...(lower + Self.windowWidth)
+    }
+
+    /// Where the window and the move were when the swipe in progress began,
+    /// so that each report of it is measured from the start rather than from
+    /// the report before, which would drift. SwiftUI clears it when the
+    /// finger lifts and also when the gesture is cancelled, which is the
+    /// reason for the gesture state rather than plain state: a stale start
+    /// would make the next swipe jump.
+    @GestureState private var swipeStart: SwipeStart?
+
+    private struct SwipeStart {
+        let windowStart: Int
+        let selected: Int
     }
 
     private struct Reading: Identifiable {
@@ -251,14 +275,37 @@ struct GameGraphView: View {
                 }
             }
         }
-        // A tap or a drag anywhere picks the nearest move, so the whole
-        // height of the chart is the target rather than a 2pt line.
+        // A tap anywhere picks the nearest move, so the whole height of the
+        // chart is the target rather than a 2pt line. A swipe scrolls what
+        // can be scrolled: zoomed in that is the game, which travels under
+        // the dashed line; with the whole game on screen there is nothing to
+        // scroll, so there a drag goes on moving the line itself, which is
+        // the quickest way across three hundred moves.
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle().fill(.clear).contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
-                            .onChanged { value in select(at: value.location, proxy: proxy, geometry: geometry) }
+                            .updating($swipeStart) { _, start, _ in
+                                if start == nil {
+                                    start = SwipeStart(windowStart: window.lowerBound, selected: selected ?? 0)
+                                }
+                            }
+                            .onChanged { value in
+                                if canScroll {
+                                    scroll(by: value.translation.width, proxy: proxy, geometry: geometry)
+                                } else {
+                                    select(at: value.location, proxy: proxy, geometry: geometry)
+                                }
+                            }
+                            .onEnded { value in
+                                // A press that went nowhere is a tap, and a
+                                // tap is the one thing that still moves the
+                                // line rather than the game.
+                                if canScroll, abs(value.translation.width) < 6 {
+                                    select(at: value.location, proxy: proxy, geometry: geometry)
+                                }
+                            }
                     )
                 // Drawn in the overlay rather than as a Charts annotation,
                 // which is laid out outside the plot: the plot would lose
@@ -331,10 +378,12 @@ struct GameGraphView: View {
         }
         .frame(height: Self.height)
         // Pinch as well as the button, since a chart is a thing people
-        // pinch. Simultaneous rather than ahead of the tap underneath:
-        // a pinch needs two fingers, so the first one still lands as a
-        // selection, and the move it picks is the one the window then
-        // opens around — which is what pinching somewhere means anyway.
+        // pinch. Simultaneous rather than ahead of the drag underneath:
+        // a pinch needs two fingers, so pinching in from the whole game the
+        // first one still lands as a selection, and the move it picks is the
+        // one the window then opens around — which is what pinching
+        // somewhere means anyway. Pinching back out, that finger nudges the
+        // scroll instead, and the zoom then starts the window over regardless.
         //
         // There are two states rather than a scale, so this reads a
         // threshold instead of a factor: far enough apart is in, far
@@ -349,11 +398,44 @@ struct GameGraphView: View {
                     }
                 }
         )
+        // The window stays where the last swipe left it while the move moves
+        // about inside it, and comes back around the move as soon as it steps
+        // outside: the chevrons under the board must not step into a chart
+        // that is looking somewhere else. Zooming starts the window over too,
+        // since the two sizes have nothing to say to each other.
+        .onChange(of: selected) { _, now in
+            guard let now, let start = windowStart else { return }
+            if now < start || now > start + Self.windowWidth { windowStart = nil }
+        }
+        .onChange(of: zoomedIn) { _, _ in windowStart = nil }
         // Read as one shape, not as 300 stops: the moves list beside it is
         // where VoiceOver steps move by move.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("How the game went"))
         .accessibilityValue(Text(summary))
+    }
+
+    /// A swipe moves the game under the dashed line rather than the line
+    /// across the game: the window travels with the finger, and the move the
+    /// line is on travels with the window, so the line keeps its place on
+    /// screen and the board steps along with the swipe.
+    ///
+    /// Measured against where the swipe started, and the move is moved by
+    /// however far the window actually went rather than by how far the finger
+    /// did — so where the game runs out the swipe quietly stops having an
+    /// effect, the way a list does at its end, instead of dragging the line
+    /// off to the edge.
+    private func scroll(by translation: CGFloat, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let plot = proxy.plotFrame else { return }
+        let perMove = geometry[plot].width / CGFloat(max(window.count - 1, 1))
+        guard perMove > 0 else { return }
+        let start = swipeStart ?? SwipeStart(windowStart: window.lowerBound, selected: selected ?? 0)
+        let last = max(leads.count - 1, 1)
+        let wanted = start.windowStart - Int((translation / perMove).rounded())
+        let lower = min(max(wanted, 0), last - Self.windowWidth)
+        windowStart = lower
+        let move = min(max(start.selected + lower - start.windowStart, 0), last)
+        if move != selected { onSelect(move) }
     }
 
     private func select(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
