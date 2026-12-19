@@ -318,14 +318,18 @@ struct GameBoardView: View {
             showsBetterMove = false
             showsPraise = false
         }
-        // With the graph already drawn — a game measured as it was played —
-        // there is usually nothing left at all: measureAsPlayed assessed the
-        // moves as they were made. So it starts by itself, and finishes at
-        // once unless the game was played on a build that did not, or was
-        // closed part-way. A game that was never measured still asks first,
-        // since that is the long one.
-        .task(id: graphIsDrawn) {
-            guard graphIsDrawn, measuring == nil, let game else { return }
+        // Any measurement already begun carries on by itself: a game
+        // measured as it was played, where the curve is there and the moves
+        // under it are not, and equally one cut short — by leaving the app,
+        // or by a new build arriving over it. Keyed on "begun" rather than
+        // on "finished", which was the old test and left a half-measured
+        // game stuck: the curve was too short to count as drawn, so nothing
+        // restarted it, and the moves list came back underneath it.
+        //
+        // A game nobody has measured still asks first. That one is the whole
+        // curve as well as the moves, and the asking is the button.
+        .task(id: measurementHasBegun) {
+            guard measurementHasBegun, measuring == nil, let game else { return }
             await measureGame(game)
         }
         // A move landing in a game kept on this phone saves it, which is
@@ -795,7 +799,7 @@ struct GameBoardView: View {
                     // Extra breathing room beyond the VStack's own 12pt
                     // spacing, so the move list doesn't crowd right up
                     // against the description line above it.
-                    if !graphIsDrawn, measuring == nil {
+                    if !measurementHasBegun, measuring == nil {
                         ScrollViewReader { proxy in
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
@@ -2307,9 +2311,11 @@ struct GameBoardView: View {
 
     /// Whether the lead is known for every position of the game, which is
     /// what the graph is drawn from.
-    private var graphIsDrawn: Bool {
+    /// Whether this game's measurement has been started at all. The curve is
+    /// drawn from the front, so one lead is enough to say so.
+    private var measurementHasBegun: Bool {
         guard let game, canAssessMoves(game), let history, !history.moves.isEmpty else { return false }
-        return gameReview.leads.count == history.moves.count
+        return !gameReview.leads.isEmpty
     }
 
     /// The verdict for one of the person's moves, from what has been measured
@@ -2364,31 +2370,21 @@ struct GameBoardView: View {
         return (events, positions)
     }
 
-    /// Measures the game: first the lead after every position, which is one
-    /// question of the main network each and gives the graph its line, then a
-    /// close look at the handful of the person's own moves the line fell
-    /// furthest on.
-    ///
-    /// The two passes are split because they cost so differently. A lead is
-    /// one question; an assessed move is about ten, so assessing every move
-    /// of a long game would take half a minute. The fall in the line picks
-    /// which ones are worth it: measured over 30 games, the fifteen with the
-    /// steepest falls hold 98% of the five that really did lose the most.
-    /// The review of a game played on this phone, worked out as it is
-    /// played rather than all at once afterwards: the lead after each
-    /// position, and then each of the person's own moves looked at properly.
+    /// The lead after each position of a game played on this phone, worked
+    /// out as it is played rather than all at once afterwards.
     ///
     /// A lead is one question of the main network — tens of milliseconds —
-    /// so keeping up with a game costs nothing noticeable. Assessing a move
-    /// is about ten questions, which is still a fraction of a second, and it
-    /// happens once per move of theirs while they are looking at the board
-    /// deciding the next one. Spread over a game that is cheaper than the
-    /// same work in one lump at the end, and it means the graph is finished
-    /// when the game is — curve, mistakes and good moves together, with
-    /// nothing left to turn up later. Nothing of it is shown before then:
-    /// canAssessMoves asks for a finished game, so a verdict on the move
-    /// just played cannot reach the person still playing. Only games held
-    /// here:
+    /// so keeping up with a game costs nothing noticeable, and by the time
+    /// the game is over its graph is already drawn.
+    ///
+    /// The leads and nothing else. Assessing the moves here as well was
+    /// tried and taken out: it is ten questions a move rather than one, and
+    /// two of those ten are of the human network, which an offline game has
+    /// no other reason to load — so a game between two people on one phone
+    /// met "the computer is loading for the first time" in the middle of
+    /// itself, and the phone grew warm as it went. Measuring is a thing to
+    /// do to a finished game, where it is bounded, visible and asked for.
+    /// Only games held here:
     /// a game on the server would need its history fetched for every move,
     /// and those are measured when they are reviewed instead.
     ///
@@ -2402,52 +2398,27 @@ struct GameBoardView: View {
         else { return }
         let (events, positions) = wholeGame(game, history: played)
         var review = GameReviewStore.shared.review(for: gameId, matching: events)
+        guard review.leads.count < positions.count else { return }
         let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
-        // Not a guard any more: the curve can be complete while moves of
-        // theirs are still waiting to be looked at, and that is exactly the
-        // state the last move of a game leaves behind.
-        if review.leads.count < positions.count {
-            for position in positions[review.leads.count...] {
-                guard !Task.isCancelled else { return }
-                guard let fromBlack = try? await ComputerOpponent.shared.lead(
-                    after: Array(events.prefix(position)), configuration: configuration
-                ) else { return }
-                review.leads.append(fromBlack)
-                review.fingerprint = GameReview.fingerprint(Array(events.prefix(position)))
-                review.eventsCovered = position
-            }
-            // What the game's own moves cost, from the leads just brought up
-            // to date: the same two leads a move apart the graph is drawn
-            // from, so a game played here arrives already carrying them.
-            review.losses = myLosses(
-                game, history: played, positions: positions, review: review
-            ).map(\.lost)
-            GameReviewStore.shared.save(review, for: gameId)
-            // Only when it is further on than what the screen has: a pass of
-            // the review's own may be ahead of this one.
-            if gameReview.leads.count < review.leads.count { gameReview = review }
-        }
-
-        // And then the ten-question look at each of their own moves, which
-        // is what decides a mistake from a good move. Usually one move is
-        // waiting — the one just played — and the loop is there for the
-        // game resumed after the app was closed part-way through.
-        let mine = myLosses(game, history: played, positions: positions, review: review)
-        for move in mine where review.move(move.number) == nil {
+        for position in positions[review.leads.count...] {
             guard !Task.isCancelled else { return }
-            // Read again before writing: every move landing starts one of
-            // these for itself, so two can be walking the same list, and the
-            // one that finishes second must not save a picture from before
-            // the first.
-            var latest = GameReviewStore.shared.review(for: gameId, matching: events)
-            guard latest.move(move.number) == nil else { continue }
-            guard let assessed = try? await assess(
-                events: events, at: move.before, configuration: configuration
+            guard let fromBlack = try? await ComputerOpponent.shared.lead(
+                after: Array(events.prefix(position)), configuration: configuration
             ) else { return }
-            latest.setMove(assessed, at: move.number)
-            GameReviewStore.shared.save(latest, for: gameId)
-            if gameReview.leads.count <= latest.leads.count { gameReview = latest }
+            review.leads.append(fromBlack)
+            review.fingerprint = GameReview.fingerprint(Array(events.prefix(position)))
+            review.eventsCovered = position
         }
+        // What the game's own moves cost, from the leads just brought up to
+        // date: the same two leads a move apart the graph is drawn from, so
+        // a game played here arrives already carrying them.
+        review.losses = myLosses(
+            game, history: played, positions: positions, review: review
+        ).map(\.lost)
+        GameReviewStore.shared.save(review, for: gameId)
+        // Only when it is further on than what the screen has: a pass of the
+        // review's own may be ahead of this one.
+        if gameReview.leads.count < review.leads.count { gameReview = review }
     }
 
     /// Each of the person's own moves: its number, where the position
