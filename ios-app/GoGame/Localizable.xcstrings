@@ -6925,6 +6925,65 @@
         }
       }
     },
+    "Either way, this game stays as it is, and the new one has no clock." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So oder so bleibt diese Partie, wie sie ist, und die neue hat keine Uhr."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Either way, this game stays as it is, and the new one has no clock."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans les deux cas, cette partie reste telle quelle et la nouvelle n’a pas de pendule."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In entrambi i casi questa partita resta com’è e la nuova non ha orologio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "どちらを選んでも、この対局はそのまま残り、新しい対局に持ち時間はありません。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tak czy inaczej, ta gra pozostaje bez zmian, a nowa nie ma zegara."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В любом случае эта партия останется без изменений, а в новой не будет часов."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У будь-якому разі ця гра залишається без змін, а в новій немає годинника."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无论哪种方式，这盘棋都保持原样，新棋不计时。"
+          }
+        }
+      }
+    },
     "End game" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10060,6 +10119,65 @@
         }
       }
     },
+    "Invite %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ einladen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invite %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inviter %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invita %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を招待"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaproś gracza %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пригласить %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запросити %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邀请 %@"
+          }
+        }
+      }
+    },
     "Invite a different user, not yourself" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10119,61 +10237,120 @@
         }
       }
     },
-    "Invites your opponent to a new game from the selected move, with the same settings. This game stays as it is." : {
+    "Invite your opponent" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lädt deinen Gegner zu einer neuen Partie ab dem ausgewählten Zug ein, mit denselben Einstellungen. Diese Partie bleibt, wie sie ist."
+            "value" : "Gegner einladen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invites your opponent to a new game from the selected move, with the same settings. This game stays as it is."
+            "value" : "Invite your opponent"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invite votre adversaire à une nouvelle partie à partir du coup sélectionné, avec les mêmes réglages. Cette partie reste telle quelle."
+            "value" : "Inviter votre adversaire"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invita l’avversario a una nuova partita dalla mossa selezionata, con le stesse impostazioni. Questa partita resta com’è."
+            "value" : "Invita l’avversario"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選択した手から同じ設定で行う新しい対局に、相手を招待します。この対局はそのまま残ります。"
+            "value" : "相手を招待"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zaprasza przeciwnika do nowej gry od wybranego ruchu, z tymi samymi ustawieniami. Ta gra pozostaje bez zmian."
+            "value" : "Zaproś przeciwnika"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приглашает соперника в новую партию с выбранного хода, с теми же настройками. Эта партия останется без изменений."
+            "value" : "Пригласить соперника"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запрошує суперника до нової гри з вибраного ходу, з тими самими налаштуваннями. Ця гра залишається без змін."
+            "value" : "Запросити суперника"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "邀请对手从所选着手开始一盘设置相同的新棋。这盘棋保持原样。"
+            "value" : "邀请对手"
+          }
+        }
+      }
+    },
+    "Invites your opponent to a new game from the selected move, with the same settings and no clock. This game stays as it is." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lädt deinen Gegner zu einer neuen Partie ab dem ausgewählten Zug ein, mit denselben Einstellungen und ohne Uhr. Diese Partie bleibt, wie sie ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invites your opponent to a new game from the selected move, with the same settings and no clock. This game stays as it is."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invite votre adversaire à une nouvelle partie à partir du coup sélectionné, avec les mêmes réglages et sans pendule. Cette partie reste telle quelle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invita l’avversario a una nuova partita dalla mossa selezionata, con le stesse impostazioni e senza orologio. Questa partita resta com’è."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した手から同じ設定で行う新しい対局に、相手を招待します。持ち時間はありません。この対局はそのまま残ります。"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaprasza przeciwnika do nowej gry od wybranego ruchu, z tymi samymi ustawieniami i bez zegara. Ta gra pozostaje bez zmian."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приглашает соперника в новую партию с выбранного хода, с теми же настройками и без часов. Эта партия останется без изменений."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрошує суперника до нової гри з вибраного ходу, з тими самими налаштуваннями й без годинника. Ця гра залишається без змін."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邀请对手从所选着手开始一盘设置相同的新棋，不计时。这盘棋保持原样。"
           }
         }
       }
@@ -16137,6 +16314,65 @@
         }
       }
     },
+    "Play against KataGo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gegen KataGo spielen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play against KataGo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jouer contre KataGo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gioca contro KataGo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "KataGoと打つ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Graj z KataGo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Играть с KataGo"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Грати з KataGo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与 KataGo 对弈"
+          }
+        }
+      }
+    },
     "Play on this device, or with someone nearby. Games stay here until you publish them." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20451,61 +20687,61 @@
         }
       }
     },
-    "Starts a new game from the selected move, with the same players and settings. This game stays as it is." : {
+    "Starts a new game from the selected move, with the same players and settings, and no clock. This game stays as it is." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Startet eine neue Partie ab dem ausgewählten Zug, mit denselben Spielern und Einstellungen. Diese Partie bleibt, wie sie ist."
+            "value" : "Startet eine neue Partie ab dem ausgewählten Zug, mit denselben Spielern und Einstellungen und ohne Uhr. Diese Partie bleibt, wie sie ist."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starts a new game from the selected move, with the same players and settings. This game stays as it is."
+            "value" : "Starts a new game from the selected move, with the same players and settings, and no clock. This game stays as it is."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Commence une nouvelle partie à partir du coup sélectionné, avec les mêmes joueurs et réglages. Cette partie reste telle quelle."
+            "value" : "Commence une nouvelle partie à partir du coup sélectionné, avec les mêmes joueurs et réglages, et sans pendule. Cette partie reste telle quelle."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inizia una nuova partita dalla mossa selezionata, con gli stessi giocatori e le stesse impostazioni. Questa partita resta com’è."
+            "value" : "Inizia una nuova partita dalla mossa selezionata, con gli stessi giocatori e le stesse impostazioni, senza orologio. Questa partita resta com’è."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選択した手から、同じ対局者と設定で新しい対局を始めます。この対局はそのまま残ります。"
+            "value" : "選択した手から、同じ対局者と設定で新しい対局を始めます。持ち時間はありません。この対局はそのまま残ります。"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rozpoczyna nową grę od wybranego ruchu, z tymi samymi graczami i ustawieniami. Ta gra pozostaje bez zmian."
+            "value" : "Rozpoczyna nową grę od wybranego ruchu, z tymi samymi graczami i ustawieniami, bez zegara. Ta gra pozostaje bez zmian."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Начинает новую партию с выбранного хода, с теми же игроками и настройками. Эта партия останется без изменений."
+            "value" : "Начинает новую партию с выбранного хода, с теми же игроками и настройками, без часов. Эта партия останется без изменений."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Починає нову гру з вибраного ходу, з тими самими гравцями й налаштуваннями. Ця гра залишається без змін."
+            "value" : "Починає нову гру з вибраного ходу, з тими самими гравцями й налаштуваннями, без годинника. Ця гра залишається без змін."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从所选着手开始一盘新棋，对局者和设置不变。这盘棋保持原样。"
+            "value" : "从所选着手开始一盘新棋，对局者和设置不变，不计时。这盘棋保持原样。"
           }
         }
       }
@@ -24223,6 +24459,65 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "白棋行棋"
+          }
+        }
+      }
+    },
+    "Who plays on?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wer spielt weiter?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who plays on?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qui continue ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi continua?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "誰が続けますか？"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kto gra dalej?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кто играет дальше?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хто грає далі?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "谁来续弈？"
           }
         }
       }

@@ -805,10 +805,10 @@ function GameView({ gameId }: GameViewProps) {
             <p className="result-detail">
               {myColor !== 'both' && !isAiOpponent
                 ? t(
-                    'Invites your opponent to a new game from the selected move, with the same settings. This game stays as it is.',
+                    'Invites your opponent to a new game from the selected move, with the same settings and no clock. This game stays as it is.',
                   )
                 : t(
-                    'Starts a new game from the selected move, with the same players and settings. This game stays as it is.',
+                    'Starts a new game from the selected move, with the same players and settings, and no clock. This game stays as it is.',
                   )}
             </p>
           </div>

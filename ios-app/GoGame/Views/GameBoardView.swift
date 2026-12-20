@@ -71,6 +71,11 @@ struct GameBoardView: View {
     // The same hand-over for Continue playing: the new game is made, and
     // opened, once the result sheet has gone.
     @State private var isContinueRequested = false
+    // Who plays on, when a game against a person is carried on: them again,
+    // or KataGo here on the phone. Held while the question is open, along
+    // with the move the new game starts from.
+    @State private var sparring: SparringChoice?
+    @State private var sparringRank = KataGo.defaultRank
     // Set once the SGF has been fetched and written to a temp file — its
     // presence both drives the share sheet (.sheet(isPresented:), same
     // pattern as errorMessage below) and holds everything the sheet shares.
@@ -732,13 +737,17 @@ struct GameBoardView: View {
         .sheet(isPresented: $showResultSheet, onDismiss: {
             if isContinueRequested {
                 isContinueRequested = false
-                Task { await continueGame() }
+                if let reviewMoveNumber { continueOrAsk(from: reviewMoveNumber) }
             }
         }) {
             if let game {
                 resultSheetContent(game)
                     .fittedSheetHeight()
             }
+        }
+        .sheet(item: $sparring) { choice in
+            sparringSheet(from: choice.moveNumber)
+                .fittedSheetHeight()
         }
         .alert(
             "Error",
@@ -1835,7 +1844,7 @@ struct GameBoardView: View {
                         // The size of the chevron it stands in for, not of
                         // the middle: starting a new game is not the biggest
                         // thing on the screen.
-                        Button { Task { await continueGame(from: moveNumber - 1) } } label: {
+                        Button { continueOrAsk(from: moveNumber - 1) } label: {
                             Image(systemName: "arrow.turn.down.right")
                                 .font(.system(size: 17, weight: .semibold))
                                 .frame(width: Igo5.compactCircleDiameter, height: Igo5.compactCircleDiameter)
@@ -2076,8 +2085,8 @@ struct GameBoardView: View {
                     .buttonStyle(.igo5Primary)
                     .disabled(isBusy)
                     Text(asksOpponent(game)
-                        ? "Invites your opponent to a new game from the selected move, with the same settings. This game stays as it is."
-                        : "Starts a new game from the selected move, with the same players and settings. This game stays as it is.")
+                        ? "Invites your opponent to a new game from the selected move, with the same settings and no clock. This game stays as it is."
+                        : "Starts a new game from the selected move, with the same players and settings, and no clock. This game stays as it is.")
                         .font(.caption)
                         .igo5Explainer()
                 }
@@ -4053,17 +4062,84 @@ struct GameBoardView: View {
         await continueGame(from: reviewMoveNumber)
     }
 
-    private func continueGame(from reviewMoveNumber: Int) async {
+    /// Whether carrying this game on is a question rather than an action.
+    /// A game against a person can go on two ways — as an invitation to
+    /// them, or against KataGo here, which is nobody's game but yours and
+    /// starts the moment you ask. Anything else has only the one way, and
+    /// a question with one answer is not worth asking.
+    private func offersSparring(_ game: GameState) -> Bool {
+        ComputerOpponent.isAvailable && !isOfflineGameId(gameId) && history != nil
+            && asksOpponent(game) && LocalTransport.canSpar(game)
+    }
+
+    private func continueOrAsk(from moveNumber: Int) {
+        guard let game, offersSparring(game) else {
+            Task { await continueGame(from: moveNumber) }
+            return
+        }
+        sparring = SparringChoice(moveNumber: moveNumber)
+    }
+
+    /// Who plays on. KataGo leads: it is the answer that needs nobody else
+    /// and begins at once, and the one a line being tried out wants.
+    @ViewBuilder
+    private func sparringSheet(from moveNumber: Int) -> some View {
+        VStack(spacing: 16) {
+            Text("Who plays on?")
+                .font(.headline)
+                .padding(.top, 16)
+            Picker("KataGo rank", selection: $sparringRank) {
+                ForEach(KataGo.ranks, id: \.self) { rank in
+                    Text(KataGo.name(rank)).tag(rank)
+                }
+            }
+            Button {
+                let rank = sparringRank
+                sparring = nil
+                Task { await continueGame(from: moveNumber, against: rank) }
+            } label: {
+                Text("Play against KataGo").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.igo5Primary)
+            Button {
+                sparring = nil
+                Task { await continueGame(from: moveNumber) }
+            } label: {
+                Text(invitationLabel).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.igo5Secondary)
+            Text("Either way, this game stays as it is, and the new one has no clock.")
+                .font(.caption)
+                .igo5Explainer()
+        }
+        .padding()
+        .igo5Sheet()
+    }
+
+    private var invitationLabel: String {
+        guard let game, let name = playerLabel(
+            game.myColor == .black ? game.whiteUsername : game.blackUsername,
+            katagoRank: game.katagoRank
+        ) else { return String(localized: "Invite your opponent") }
+        return String(localized: "Invite %@", defaultValue: "Invite \(name)")
+    }
+
+    /// `rank` is the sparring partner chosen in the sheet above, when the
+    /// question was asked at all: a game against a person going on against
+    /// KataGo instead. Without one, a game goes on as it was played.
+    private func continueGame(from reviewMoveNumber: Int, against rank: String? = nil) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
         do {
             // A game the server played against KataGo goes on with the
-            // computer on this phone, where it doesn't need the server's.
+            // computer on this phone, where it doesn't need the server's —
+            // and so does a game against a person, once a partner has been
+            // chosen for it.
             if let game, let history, !isOfflineGameId(gameId), ComputerOpponent.isAvailable,
-               LocalTransport.canContinueOnDevice(game) {
+               rank != nil ? LocalTransport.canSpar(game) : LocalTransport.canContinueOnDevice(game) {
                 deepLinkRouter.targetGameId = try await LocalTransport().continueServerGame(
-                    game, history: history, moveNumber: reviewMoveNumber
+                    game, history: history, moveNumber: reviewMoveNumber, against: rank
                 )
             } else {
                 deepLinkRouter.targetGameId = try await transport.continueGame(gameId: gameId, moveNumber: reviewMoveNumber)
@@ -4367,6 +4443,14 @@ struct GameBoardView: View {
 // What a shake does on a board, chosen in the game settings.
 private enum ShakeAction: String {
     case none, cancelMove, openTitleTags
+}
+
+/// The move a continuation would start from, while the question of who
+/// plays on is open. A type of its own because a sheet needs something
+/// identifiable to be presented over, and the move number alone is not.
+private struct SparringChoice: Identifiable {
+    let id = UUID()
+    let moveNumber: Int
 }
 
 private struct ReviewNavButton: View {

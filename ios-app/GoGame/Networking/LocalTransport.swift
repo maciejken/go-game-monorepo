@@ -178,7 +178,9 @@ struct LocalTransport: GameTransport {
     func continueGame(gameId: String, moveNumber: Int) async throws -> String {
         let record = try store.load(gameId)
         let flow = GameFlow.replay(record.gameEvents, configuration: record.configuration)
-        guard record.scoredResult != nil || flow.status == .finished else {
+        // storedResult rather than the log: a game that ended on time ended
+        // on nobody's move, so there is no event in the log that says so.
+        guard record.storedResult != nil || flow.status == .finished else {
             throw GameTransportError.unsupported("Only a finished game can be continued")
         }
         guard record.hostColor == nil else {
@@ -191,8 +193,9 @@ struct LocalTransport: GameTransport {
             title: record.title,
             blackName: record.blackName,
             whiteName: record.whiteName,
-            computer: record.computer,
-            timeControl: record.clock?.timeControl.rawValue
+            computer: record.computer
+            // And no clock: see the server's own continue, which drops it
+            // for the same reason.
         )
         next.events = GameFlow.continuationEvents(record.gameEvents, upTo: moveNumber).map(StoredGameEvent.init)
         next.continuedFrom = record.id
@@ -206,11 +209,29 @@ struct LocalTransport: GameTransport {
     // encoder is only checked on even games).
     static func canContinueOnDevice(_ game: GameState) -> Bool {
         guard let rank = game.katagoRank, KataEncoder.inverseRank(rank) != nil else { return false }
-        return game.handicap == 0 && (game.myColor == .black || game.myColor == .white)
+        return canSpar(game)
     }
 
-    func continueServerGame(_ game: GameState, history: GameHistoryResponse, moveNumber: Int) throws -> String {
-        guard Self.canContinueOnDevice(game), let rank = game.katagoRank else {
+    /// Whether a game the server keeps could be carried on here against
+    /// KataGo, whoever it was played against: a side of your own to take,
+    /// and no handicap — the stones a handicap lays out belong to the start
+    /// of a game, and a continuation starts in the middle of one.
+    static func canSpar(_ game: GameState) -> Bool {
+        game.handicap == 0 && (game.myColor == .black || game.myColor == .white)
+    }
+
+    /// Carries a game the server keeps on as a game this phone keeps,
+    /// against KataGo. `rank` names who to play on against: left out, the
+    /// rank the game was already played against; given, any rank at all,
+    /// which is how a game against a person is carried on as practice.
+    func continueServerGame(
+        _ game: GameState,
+        history: GameHistoryResponse,
+        moveNumber: Int,
+        against rank: String? = nil
+    ) throws -> String {
+        guard Self.canSpar(game), let rank = rank ?? game.katagoRank,
+              KataEncoder.inverseRank(rank) != nil else {
             throw GameTransportError.unsupported("This game can't be continued on this device.")
         }
         let mine: StoneColor = game.myColor == .black ? .black : .white

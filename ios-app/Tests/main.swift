@@ -817,6 +817,13 @@ do {
         "device clock: no move lands after the clock has gone"
     )
 
+    // A game lost on time can still be carried on — the log says nothing
+    // about a clock running out, so continuing has to read the result kept
+    // beside it — and what carries on has no clock of its own.
+    let carriedOn = try runBlocking { try await transport.continueGame(gameId: game.id, moveNumber: 0) }
+    expect(try store.load(carriedOn).continuedFrom == game.id, "device clock: a game lost on time can be continued")
+    expect(try store.load(carriedOn).clock == nil, "device clock: and the continuation has no clock")
+
     // An untimed game keeps none of it.
     preset.timeControl = nil
     let untimed = try store.create(from: preset, myName: "Ada")

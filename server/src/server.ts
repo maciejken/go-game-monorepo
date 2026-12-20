@@ -2991,7 +2991,6 @@ app.post('/api/games/:id/continue', async (req, res) => {
 
   const id = randomUUID();
   const now = Date.now();
-  const initialTimeMs = source.main_time_seconds === null ? null : source.main_time_seconds * 1000;
   const events = continuationEvents(
     db
       .prepare(
@@ -3011,8 +3010,13 @@ app.post('/api/games/:id/continue', async (req, res) => {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, source.size, source.handicap, source.title, now, now, 'in_progress', source.black_user_id, source.white_user_id,
-      source.time_control, source.main_time_seconds, source.byoyomi_seconds, source.byoyomi_periods,
-      initialTimeMs, initialTimeMs, source.byoyomi_periods, source.byoyomi_periods,
+      // No clock, whatever the game it comes from had. A continuation is a
+      // line being tried rather than a game being played for the record —
+      // it counts towards no progress, which is what the series query says
+      // by skipping continued games — and a clock is the one thing on a
+      // board that cannot be taken back.
+      null, null, null, null,
+      null, null, null, null,
       invitedOpponentId ? null : now,
       source.katago_rank, source.komi,
       invitedOpponentId,

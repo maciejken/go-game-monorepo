@@ -153,16 +153,16 @@ const placed = await carryOn(player, counted, 0);
 const stones = await state(player, placed.body?.id);
 expect(stones?.board?.flat().filter((p) => p === 'black').length === 2 && stones?.currentColor === 'white', 'the handicap stones');
 
-// --- A clock starts afresh ----------------------------------------------
+// --- A continuation has no clock, whatever it came from -----------------
 
 const timed = await create(player, { timeControl: 'correspondence' });
 await move(player, timed, 2, 2, 'black');
 await player('POST', `/api/games/${timed}/resign`, { color: 'white' });
 const timedNext = await carryOn(player, timed, 1);
 const clock = await state(player, timedNext.body?.id);
-expect(clock?.timeControl === 'correspondence', `time control: ${clock?.timeControl}`);
-expect(clock?.blackPeriodsLeft === clock?.byoyomiPeriods && clock?.blackTimeRemainingMs === clock?.mainTimeSeconds * 1000, 'the clock was not reset');
-expect(typeof clock?.turnStartedAt === 'number', 'the clock is not running');
+expect(clock?.timeControl === null, `time control: ${clock?.timeControl}`);
+expect(clock?.mainTimeSeconds === null && clock?.byoyomiSeconds === null && clock?.byoyomiPeriods === null, 'a clock was carried over');
+expect(clock?.blackTimeRemainingMs === null && clock?.whiteTimeRemainingMs === null, 'the sides were given time');
 
 // --- Between two players: it is an invitation again ---------------------
 
