@@ -3,11 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { Color } from 'shared';
 import {
   createGame,
+  getQuickGamePreset,
   listGames,
-  recentGameVs,
   searchUsernames,
   type GameListScope,
   type GameSummary,
+  type QuickGamePreset,
   type TimeControlName,
   type UsernameSearchResult,
 } from '../services/api';
@@ -171,6 +172,49 @@ function Home() {
     setOpponentError(null);
   };
 
+  // The account's quick game: the one thing the person has said about what
+  // game they like, and so the only place this form's settings come from.
+  // Fetched once, and put into the form every time it opens — a form
+  // reopened is a form back at the preset rather than one still holding
+  // whatever was last typed into it.
+  const preset = useRef<QuickGamePreset | null>(null);
+  useEffect(() => {
+    if (!user) {
+      preset.current = null;
+      return;
+    }
+    getQuickGamePreset()
+      .then((saved) => {
+        preset.current = saved;
+      })
+      // Nothing to open with is the form's old behaviour, not an error
+      // worth showing over the game list.
+      .catch(() => {});
+  }, [user]);
+
+  const openNewGame = () => {
+    const saved = preset.current;
+    if (saved) {
+      // Straight in, without the handlers that keep the sliders in step:
+      // a preset's own numbers already agree, since the server holds a
+      // saved one to the same rules this form does.
+      //
+      // Its mode can be a game only the phone can play — against the
+      // computer, or passed around one device — and there is no such game
+      // in a browser, so a mode this client doesn't know is left alone.
+      if (saved.mode === 'local' || saved.mode === 'remote') {
+        setMode(saved.mode);
+      }
+      setSize(saved.size);
+      setHandicap(saved.handicap);
+      setKomi(saved.komi);
+      setTimeControl(saved.timeControl ?? 'unlimited');
+      setColor(saved.color);
+      setOpponentUsername(saved.opponentUsername ?? '');
+    }
+    setNewGameOpen(true);
+  };
+
   const handleHandicapChange = (newHandicap: number) => {
     setHandicap(newHandicap);
     // A handicap game only offers 0.5/0 — fall back to the default rather
@@ -180,36 +224,8 @@ function Home() {
     }
   };
 
-  // 2s after the user stops typing a remote opponent's username, check
-  // whether there's a previous game against them and, if so, prefill the
-  // same handicap — routed through handleHandicapChange so its komi side
-  // effects apply to the prefilled value. An unknown/not-yet-valid username
-  // just means no prefill; the real "no such user" error still surfaces at
-  // submit time, same as today.
-  useEffect(() => {
-    if (mode !== 'remote') {
-      return;
-    }
-    const username = opponentUsername.trim();
-    if (!username) {
-      return;
-    }
-    const timeoutId = setTimeout(() => {
-      recentGameVs({ username })
-        .then((recent) => {
-          if (recent) {
-            handleHandicapChange(recent.handicap);
-          }
-        })
-        .catch(() => {});
-    }, 2000);
-    return () => clearTimeout(timeoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, opponentUsername]);
-
-  // Username autocomplete — a much lighter debounce than the handicap
-  // lookup above since this one drives visible list feedback while typing,
-  // not a background prefill. Any non-empty query is sent — the server
+  // Username autocomplete — debounced lightly, since it drives a list that
+  // appears while typing. Any non-empty query is sent — the server
   // itself narrows a 1-2 character query to recent opponents rather than
   // the whole user base, only searching everyone once there's a 3rd
   // character. Doesn't clear usernameSuggestions when the query empties
@@ -323,7 +339,7 @@ function Home() {
             </button>
           </div>
           <div className="home-toolbar">
-            <button type="button" className="new-game-trigger" onClick={() => setNewGameOpen(true)}>
+            <button type="button" className="new-game-trigger" onClick={openNewGame}>
               {t('New game')}
             </button>
           </div>

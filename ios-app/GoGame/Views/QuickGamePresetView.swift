@@ -10,9 +10,9 @@ import SwiftUI
 // the server plays are kept on the account, the modes the phone plays
 // itself are kept on the phone. So every field below asks
 // `preset.isOnDevice` rather than `isSignedIn` — a game on the phone has
-// nowhere to keep a clock and its own rules about tags whoever is signed
-// in. Only the two server modes need an account, so only they are hidden
-// without one.
+// its own rules about tags whoever is signed in, and no use for a clock of
+// a day a move. Only the two server modes need an account, so only they
+// are hidden without one.
 struct QuickGamePresetView: View {
     @Environment(QuickGameStore.self) private var quickGame
     @Environment(SessionStore.self) private var session
@@ -150,15 +150,19 @@ struct QuickGamePresetView: View {
             }
 
             // No section header: the picker's own label already says
-            // "Time control", and the two read as a stutter. Games on the
-            // phone have no clock.
-            if !preset.isOnDevice {
-                Section {
-                    Picker("Time control", selection: timeControlBinding) {
-                        Text("10 minutes").tag("standard")
+            // "Time control", and the two read as a stutter.
+            Section {
+                Picker("Time control", selection: timeControlBinding) {
+                    Text("10 minutes").tag("standard")
+                    // A day a move is for a game whose other side is
+                    // somewhere else, on their own device. Nothing this
+                    // phone keeps is like that — the players share the one
+                    // screen, or KataGo answers in a second — so it isn't
+                    // offered there.
+                    if !preset.isOnDevice {
                         Text("24h per move").tag("correspondence")
-                        Text("Unlimited").tag("unlimited")
                     }
+                    Text("Unlimited").tag("unlimited")
                 }
             }
 
@@ -251,6 +255,12 @@ struct QuickGamePresetView: View {
         if preset.mode != "remote" {
             usernameSuggestions = []
         }
+        // See the time-control picker: the option isn't there for a game
+        // the phone keeps, so changing to one of those modes gives up a
+        // preset's 24h a move.
+        if preset.isOnDevice && preset.timeControl == "correspondence" {
+            preset.timeControl = nil
+        }
     }
 
     // The server applies the same rules it applies to a tag on a game —
@@ -278,6 +288,9 @@ struct QuickGamePresetView: View {
     private static func editable(_ preset: QuickGamePreset?) -> QuickGamePreset {
         var preset = preset ?? .deviceFallback
         if preset.mode == "computer" && !ComputerOpponent.isAvailable { preset.mode = "offline" }
+        // A preset saved before 24h a move stopped being offered for these
+        // modes, so that the picker has a row to show as selected.
+        if preset.isOnDevice && preset.timeControl == "correspondence" { preset.timeControl = nil }
         return preset
     }
 

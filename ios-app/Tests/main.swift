@@ -617,11 +617,37 @@ do {
     // a game this phone can start by itself, and one worth starting.
     let standing = QuickGamePreset.deviceFallback
     expect(standing.isOnDevice, "preset: the phone's default is a game it plays itself")
-    expect(standing.size == 9 && standing.timeControl == nil && standing.color == "random",
-           "preset: the phone's default is a small board, no clock, either colour")
+    // A small board, and otherwise the settings the web client's own form
+    // opens on (server.ts's DEFAULT_QUICK_GAME_PRESET): the two clients
+    // differ in the mode and nothing else. The clock among them is never
+    // kept — a game on the phone has nowhere to hold one — which is why
+    // neither form offers it for these modes.
+    expect(standing.size == 9 && standing.handicap == 0 && standing.komi == 6.5
+            && standing.timeControl == "standard" && standing.color == "black",
+           "preset: the phone's default is a small board on the web client's settings")
     expect(standing.katagoRank == KataGo.weakestRank && KataGo.ranks.contains(KataGo.weakestRank),
            "preset: the phone's default plays the weakest rank there is")
     expect(!standing.shakeToPlay, "preset: a default nobody saved does not turn the gesture on")
+
+    // The same default reached the other way: an account that never saved a
+    // preset is answered with the server's own, and this app puts its own
+    // game in place of the mode. Only the mode and the level it implies —
+    // and in a build without the networks, not even those.
+    var serverDefault = QuickGamePreset.fallback
+    serverDefault.mode = "local"
+    serverDefault.saved = false
+    let appDefault = serverDefault.withThisAppsDefaultMode()
+    if ComputerOpponent.isAvailable {
+        expect(appDefault.mode == "computer" && appDefault.katagoRank == KataGo.weakestRank,
+               "preset: the app's own default game is the computer on this phone")
+    } else {
+        expect(appDefault == serverDefault, "preset: without the networks the server's default stands")
+    }
+    expect(appDefault.size == serverDefault.size && appDefault.komi == serverDefault.komi
+            && appDefault.handicap == serverDefault.handicap
+            && appDefault.timeControl == serverDefault.timeControl
+            && appDefault.color == serverDefault.color,
+           "preset: the app's own default changes the mode and nothing else")
 
     preset.mode = "offline"
     let offline = try store.create(from: preset, myName: "Ada")
@@ -664,6 +690,145 @@ do {
     let nearby = try store.create(from: preset, myName: "Ada")
     expect(nearby.hostColor == .white && nearby.whiteName == "Ada" && nearby.blackName == nil, "preset nearby: the host's seat")
     expect(nearby.handicap == 2 && nearby.computer == nil, "preset nearby: handicap or computer")
+}
+
+// A clock on a game this phone keeps: it starts full and parked, runs only
+// while the board is open, charges the side that was thinking, and ends the
+// game when a side's whole budget is gone.
+do {
+    let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("offline-clock-\(UUID().uuidString)")
+    let store = OfflineGameStore(directory: scratch)
+    let transport = LocalTransport(store: store)
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    let standard = timeControlPresets[.standard]!
+    func now() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
+
+    var preset = QuickGamePreset.deviceFallback
+    preset.mode = "offline"
+    preset.size = 9
+    preset.timeControl = "standard"
+    let game = try store.create(from: preset, myName: "Ada")
+    let fresh = try store.load(game.id).clock
+    expect(
+        fresh?.timeControl == .standard
+            && fresh?.black.remainingMs == standard.mainTimeSeconds * 1000
+            && fresh?.white.remainingMs == standard.mainTimeSeconds * 1000
+            && fresh?.black.periodsLeft == standard.byoyomiPeriods,
+        "device clock: both sides start on the whole time control"
+    )
+    expect(fresh?.startedAt == nil, "device clock: a new game's clock is parked")
+    expect(try runBlocking { try await transport.state(gameId: game.id) }.turnStartedAt == nil,
+           "device clock: a parked clock is not ticking")
+
+    // Nothing was charged for the time the game sat there parked.
+    try transport.resumeClock(gameId: game.id)
+    expect(try store.load(game.id).clock?.startedAt != nil, "device clock: opening the board starts it")
+    expect(try store.load(game.id).clock?.black.remainingMs == standard.mainTimeSeconds * 1000,
+           "device clock: time spent away from the board is not charged")
+
+    // Black has been thinking for a minute, and the minute is Black's.
+    var thinking = try store.load(game.id)
+    thinking.clock?.startedAt = now() - 60_000
+    try store.save(thinking)
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 2, y: 2, color: .black) }
+    let charged = try store.load(game.id).clock
+    let spent = standard.mainTimeSeconds * 1000 - (charged?.black.remainingMs ?? 0)
+    expect(spent >= 60_000 && spent < 62_000, "device clock: the mover is charged their own thinking, not the other side (\(spent)ms)")
+    expect(charged?.white.remainingMs == standard.mainTimeSeconds * 1000, "device clock: the side that was waiting pays nothing")
+
+    // Parking charges the turn so far and stops.
+    var midTurn = try store.load(game.id)
+    midTurn.clock?.startedAt = now() - 30_000
+    try store.save(midTurn)
+    try transport.parkClock(gameId: game.id)
+    let parked = try store.load(game.id).clock
+    let whiteSpent = standard.mainTimeSeconds * 1000 - (parked?.white.remainingMs ?? 0)
+    expect(parked?.startedAt == nil, "device clock: leaving the board parks it")
+    expect(whiteSpent >= 30_000 && whiteSpent < 32_000, "device clock: parking charges the turn so far (\(whiteSpent)ms)")
+
+    // Paying as it goes: charging mid-turn moves what is owed onto the
+    // clock without changing what the clock reads, so the board can do it
+    // on a tick and an app that dies owes only the last few seconds.
+    try transport.resumeClock(gameId: game.id)
+    var running = try store.load(game.id)
+    let beforeSaving = running.clock?.white.remainingMs ?? 0
+    running.clock?.startedAt = now() - 20_000
+    try store.save(running)
+    try transport.saveClock(gameId: game.id)
+    let saved = try store.load(game.id).clock
+    let savedSpent = beforeSaving - (saved?.white.remainingMs ?? 0)
+    expect(savedSpent >= 20_000 && savedSpent < 22_000,
+           "device clock: a save charges the turn so far (\(savedSpent)ms)")
+    expect(saved?.startedAt != nil, "device clock: and the turn goes on from this moment")
+    let afterSaving = try runBlocking { try await transport.state(gameId: game.id) }
+    let readsAs = (afterSaving.whiteTimeRemainingMs ?? 0) - (now() - (afterSaving.turnStartedAt ?? 0))
+    expect(readsAs >= beforeSaving - 22_000 && readsAs <= beforeSaving - 20_000,
+           "device clock: and the clock still reads the same (\(readsAs)ms)")
+
+    // In byoyomi, a period only counts once it has gone by in full — and
+    // nothing short of a move gives the part-used one back. Reading the
+    // board, saving on a tick, and leaving and coming back all have to
+    // leave that part-used period exactly where it was; each of them used
+    // to hand out a fresh one.
+    let byoyomiMs = standard.byoyomiSeconds * 1000
+    var inByoyomi = try store.load(game.id)
+    inByoyomi.clock?.white = ClockState(remainingMs: 0, periodsLeft: 5)
+    inByoyomi.clock?.startedAt = now() - 2 * byoyomiMs - 10_000
+    try store.save(inByoyomi)
+    try transport.saveClock(gameId: game.id)
+    let counted = try store.load(game.id).clock
+    expect(counted?.white.periodsLeft == 3, "device clock: byoyomi periods gone by in full are charged")
+    let usedOfPeriod = now() - (counted?.startedAt ?? 0)
+    expect(usedOfPeriod >= 10_000 && usedOfPeriod < 12_000,
+           "device clock: the period being used is not charged, and goes on being used (\(usedOfPeriod)ms)")
+
+    try transport.parkClock(gameId: game.id)
+    let pausedMidPeriod = try store.load(game.id).clock
+    expect(pausedMidPeriod?.periodUsedMs ?? 0 >= 10_000 && pausedMidPeriod?.periodUsedMs ?? 0 < 12_000,
+           "device clock: leaving the board keeps the part of the period already used")
+    expect(pausedMidPeriod?.white.periodsLeft == 3, "device clock: and takes no period for it")
+    try transport.resumeClock(gameId: game.id)
+    let resumedMidPeriod = try store.load(game.id).clock
+    let backWhereItWas = now() - (resumedMidPeriod?.startedAt ?? 0)
+    expect(backWhereItWas >= 10_000 && backWhereItWas < 12_000,
+           "device clock: and takes that period up where it was, not afresh (\(backWhereItWas)ms)")
+    expect(resumedMidPeriod?.periodUsedMs == nil, "device clock: once taken up it is not kept twice")
+
+    // A move is the one thing that does give the period back.
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 6, y: 6, color: .white) }
+    let afterMoving = try store.load(game.id).clock
+    expect(afterMoving?.white.periodsLeft == 3, "device clock: moving inside a period costs nothing")
+    expect(now() - (afterMoving?.startedAt ?? 0) < 2_000, "device clock: and the next turn starts a fresh period")
+    // Back to White to move, which is what the expiry below is written for.
+    _ = try runBlocking { try await transport.makeMove(gameId: game.id, x: 5, y: 5, color: .black) }
+
+    // The whole budget gone — main time and every byoyomi period — ends it.
+    var expired = try store.load(game.id)
+    let budget = totalBudgetMs(expired.clock!.white, byoyomiSeconds: standard.byoyomiSeconds)
+    expired.clock?.startedAt = now() - budget - 1_000
+    try store.save(expired)
+    let finished = try runBlocking { try await transport.state(gameId: game.id) }
+    expect(finished.status == GameStatus.finished.rawValue, "device clock: running out ends the game")
+    expect(finished.shortResult == "B+T", "device clock: the other side wins on time, said as SGF says it")
+    expect(try store.load(game.id).isFinished, "device clock: a timed-out game reads as finished")
+    expect(try store.load(game.id).summary.shortResult == "B+T", "device clock: the list says so too")
+    expect(
+        (try? runBlocking { try await transport.makeMove(gameId: game.id, x: 4, y: 4, color: .white) }) == nil,
+        "device clock: no move lands after the clock has gone"
+    )
+
+    // An untimed game keeps none of it.
+    preset.timeControl = nil
+    let untimed = try store.create(from: preset, myName: "Ada")
+    expect(try store.load(untimed.id).clock == nil, "device clock: an unlimited game has no clock at all")
+    expect(try runBlocking { try await transport.state(gameId: untimed.id) }.mainTimeSeconds == nil,
+           "device clock: and the board is told there is none")
+
+    // And so does a preset still asking for a day a move, which the forms
+    // no longer offer for a game kept here.
+    preset.timeControl = "correspondence"
+    let perDay = try store.create(from: preset, myName: "Ada")
+    expect(try store.load(perDay.id).clock == nil, "device clock: 24h a move keeps no clock here either")
 }
 
 // Tags kept on the device: the server's rules, the record, the summary, the

@@ -50,6 +50,12 @@ struct QuickGamePreset: Codable, Equatable {
     // findable as a group afterwards.
     var tags: [String]
     var shakeToPlay: Bool
+    /// Whether anybody saved this, or it is the one the server hands an
+    /// account that never has. Read from a response only — it is sent back
+    /// when a preset is saved, where the server ignores it. A server that
+    /// predates the field says nothing, which is read as a saved preset:
+    /// leaving a real one alone is the safer of the two mistakes.
+    var saved: Bool?
 
     // Only used until the first fetch lands; the server has its own copy
     // of these defaults for a user who has never saved one. Local here
@@ -82,26 +88,44 @@ struct QuickGamePreset: Codable, Equatable {
     static let deviceModes = ["offline", "nearby", "computer"]
 
     /// What a phone starts from before anyone has saved a preset: a small
-    /// board against the computer, no clock, and a coin toss for the
-    /// colour. Unlike `fallback` this is a real default and not a
-    /// stand-in — it is the quick game offered to someone who has never
-    /// opened the preset editor, so it has to be a game worth starting.
+    /// board against the computer. Unlike `fallback` this is a real default
+    /// and not a stand-in — it is the quick game offered to someone who has
+    /// never opened the preset editor, so it has to be a game worth
+    /// starting.
     ///
-    /// 9x9 because it finishes; random because the choice is the one part
-    /// of a quick game nobody wants to make twice; no clock because a
-    /// game on the phone has nowhere to keep one.
+    /// 9x9 because it finishes, and everything but the mode the same as the
+    /// web client's own default, so the two clients open on the same game
+    /// save for the one part only this one can play. The clock is among
+    /// them and is never kept: a game played on the phone has nowhere to
+    /// hold one, which is why the form does not offer it for these modes.
     static let deviceFallback = QuickGamePreset(
         mode: "computer",
         size: 9,
         handicap: 0,
         komi: 6.5,
-        timeControl: nil,
+        timeControl: "standard",
         katagoRank: KataGo.weakestRank,
-        color: "random",
+        color: "black",
         opponentUsername: nil,
         tags: [],
         shakeToPlay: false
     )
+
+    /// This app's default game in place of the server's, for an account
+    /// that never saved a preset. Only the mode and the level it implies —
+    /// every other setting stays the server's, so the two clients differ in
+    /// the mode and nothing else.
+    ///
+    /// A build without the networks has no such game, and there the
+    /// server's own default stands.
+    func withThisAppsDefaultMode() -> QuickGamePreset {
+        guard ComputerOpponent.isAvailable else { return self }
+        var copy = self
+        copy.mode = "computer"
+        copy.katagoRank = KataGo.weakestRank
+        return copy
+    }
+
     var isOnDevice: Bool { Self.deviceModes.contains(mode) }
 
     // A preset saved before the computer was one opponent says "katago",

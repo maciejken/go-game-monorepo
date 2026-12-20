@@ -2496,8 +2496,15 @@ const DEFAULT_QUICK_GAME_PRESET: QuickGamePresetRow = {
   shake_to_play: 0,
 };
 
-function quickGamePresetResponse(row: QuickGamePresetRow) {
+// `saved` tells a client whether this is somebody's own preset or the
+// default above, which it cannot otherwise tell: both come back in the same
+// shape, and "local, 9x9" is a perfectly ordinary thing to have saved. The
+// iOS app asks because its own default game is a different one — KataGo, on
+// the phone, which this server can neither start nor store a preference for
+// as anything but a mode name.
+function quickGamePresetResponse(row: QuickGamePresetRow, saved = true) {
   return {
+    saved,
     // A preset saved when GNU Go still played says "gnugo". There is no
     // such game to start now, so it reads as the plain one.
     mode: row.mode === 'gnugo' ? 'local' : row.mode,
@@ -2556,7 +2563,7 @@ app.get('/api/quick-game-preset', async (req, res) => {
     res.json(quickGamePresetResponse(row));
     return;
   }
-  res.json(quickGamePresetResponse(DEFAULT_QUICK_GAME_PRESET));
+  res.json(quickGamePresetResponse(DEFAULT_QUICK_GAME_PRESET, false));
 });
 
 // Validated the same way POST /api/games validates its body, so a preset

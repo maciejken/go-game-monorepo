@@ -46,7 +46,13 @@ final class QuickGameStore {
     /// ask, so the phone's default stands in.
     func inForce(signedIn: Bool) -> QuickGamePreset? {
         if let devicePreset { return devicePreset }
-        return signedIn ? preset : QuickGamePreset.deviceFallback
+        guard signedIn else { return QuickGamePreset.deviceFallback }
+        guard let preset else { return nil }
+        // The account's, unless nobody ever saved one: the server's answer
+        // is then its own default, a game it can play itself, and this app
+        // has a better one to offer — the computer on the phone. The rest
+        // of that default stands, so the difference is the mode alone.
+        return preset.saved == false ? preset.withThisAppsDefaultMode() : preset
     }
 
     /// Keeps the preset for games played on this phone.

@@ -173,7 +173,11 @@
 
 .go-footer {
   bottom: 0;
-  height: 61px;
+  /* 61px while a game is being played; a finished one adds the line
+     saying who won, and the bar grows by that line rather than
+     cropping it. The board's own bottom padding (85px) already
+     clears the taller bar. */
+  min-height: 61px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1065,11 +1069,12 @@
   gap: 4px;
 }
 
-/* Compact standard-notation result (e.g. "W+6.5") in a circle filled with
-   the winner's color, like the iOS footer's result button — a touch bigger
-   than the 44px turn marker since it also holds text. The size stays fixed
-   whatever the score's length; --long shrinks the text instead ("W+123.5"),
-   so the footer's center slot never changes width. */
+/* The margin alone (e.g. "6.5"), or a clock/flag for a game that ended
+   without one, in a circle filled with the winner's color — like the iOS
+   footer's result button, and a touch bigger than the 44px turn marker
+   since it also holds text. The size stays fixed whatever the score's
+   length; --long shrinks the text instead ("123.5"), so the footer's
+   center slot never changes width. */
 .footer-result {
   appearance: none;
   width: 52px;
@@ -1078,7 +1083,7 @@
   border-radius: 50%;
   font: inherit;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 20px;
   white-space: nowrap;
   display: flex;
   align-items: center;
@@ -1100,7 +1105,14 @@
 }
 
 .footer-result--long {
-  font-size: 11px;
+  font-size: 15px;
+}
+
+/* Who won, under the button that says by how much. Quiet — it is the
+   caption to the button, not a headline of its own. */
+.footer-winner {
+  font-size: 13px;
+  color: #3a3a3a;
 }
 
 .footer-result--static {

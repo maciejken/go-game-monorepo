@@ -17,6 +17,10 @@ struct NewGameView: View {
     @Environment(QuickGameStore.self) private var quickGame
 
     @State private var title = ""
+    // The settings below are stand-ins, not defaults: seedFromPreset
+    // replaces every one of them with the quick game's own as the sheet
+    // appears. They are what the form shows only in the moment before a
+    // preset has been fetched.
     @State private var mode = "remote" // "offline" | "nearby" | "local" | "remote" | "computer"
     // Without an account there is nothing else to pick, and the picker
     // shows only these two.
@@ -40,7 +44,6 @@ struct NewGameView: View {
     // rather than the form's generic error, and cleared as soon as the
     // username changes rather than lingering until the next submit.
     @State private var opponentError: String?
-    @State private var opponentLookupTask: Task<Void, Never>?
     @State private var usernameSearchTask: Task<Void, Never>?
     @State private var usernameSuggestions: [APIClient.UsernameSearchResult] = []
     // The name last chosen from the suggestions. Filling it in changes the
@@ -53,6 +56,8 @@ struct NewGameView: View {
     // decisions, and this sheet only makes the first.
     @State private var saveAsPreset = false
     @State private var tags: [String] = []
+    // Whether the preset's settings have been put into the form yet.
+    @State private var seeded = false
     // Turned on to leave the one-switch form for the full one.
     @State private var customising = false
     // The short sheet is the switch row and the bars around it (this scales
@@ -166,6 +171,7 @@ struct NewGameView: View {
                                 usernameSuggestions = []
                                 opponentError = nil
                             }
+                            dropCorrespondenceOnDevice()
                         }
                         if mode == "computer" {
                             Picker("KataGo rank", selection: $computerRank) {
@@ -186,26 +192,17 @@ struct NewGameView: View {
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
                                 .onChange(of: opponentUsername) { _, newValue in
-                                    opponentLookupTask?.cancel()
                                     usernameSearchTask?.cancel()
                                     opponentError = nil
                                     let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                                     guard !trimmed.isEmpty else { return }
-                                    opponentLookupTask = Task {
-                                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                                        guard !Task.isCancelled else { return }
-                                        guard let recent = await recentGameVsQuiet(username: trimmed) else { return }
-                                        handicap = recent.handicap
-                                    }
                                     // Any non-empty query is sent — the server
                                     // itself narrows a 1-2 character query to
                                     // recent opponents rather than the whole
                                     // user base, only searching everyone once
-                                    // there's a 3rd character. A much lighter
-                                    // debounce than the handicap lookup above,
-                                    // since this one drives visible list
-                                    // feedback while typing, not a background
-                                    // prefill.
+                                    // there's a 3rd character. Debounced
+                                    // lightly, since it drives a list that
+                                    // appears while typing.
                                     // A name that was just picked is not a question,
                                     // so it is not searched for; the next edit is.
                                     if let picked = pickedUsername {
@@ -305,7 +302,14 @@ struct NewGameView: View {
                     Section {
                         Picker("Time control", selection: $timeControl) {
                             Text("10 minutes").tag("standard")
-                            Text("24h per move").tag("correspondence")
+                            // A day a move is for a game whose other side is
+                            // somewhere else, on their own device. Nothing
+                            // this phone keeps is like that — the players
+                            // share the one screen, or KataGo answers in a
+                            // second — so it isn't offered there.
+                            if !QuickGamePreset.deviceModes.contains(mode) {
+                                Text("24h per move").tag("correspondence")
+                            }
                             Text("Unlimited").tag("unlimited")
                         }
                     }
@@ -335,11 +339,7 @@ struct NewGameView: View {
                 if case .joined = guest.phase { return }
                 guest.stop()
             }
-            .onAppear {
-                if session.currentUser == nil, mode != "nearby" {
-                    mode = "offline"
-                }
-            }
+            .onAppear(perform: seedFromPreset)
             .scrollDismissesKeyboard(.interactively)
             .keyboardDoneButton()
             .navigationTitle("New Game")
@@ -487,11 +487,58 @@ struct NewGameView: View {
         return true
     }
 
-    // An unknown/not-yet-valid username, or any other request error, just
-    // means there's nothing to prefill from — the real "no such user"
-    // error still surfaces at submit time via APIClient.createGame.
-    private func recentGameVsQuiet(username: String) async -> APIClient.RecentGameVsOpponent? {
-        try? await APIClient.recentGameVs(username: username)
+    // What the form starts as: the quick game's own settings. Turning the
+    // switch off, or pulling the sheet up, then shows the game that was
+    // about to be started rather than a form of stock defaults, and the
+    // settings are a starting point to change instead of a form to fill
+    // in. The preset is the one thing the person has said about what game
+    // they like, so it is the only thing this reads — a form that guessed
+    // from anything else was guessing.
+    //
+    // Once, because the sheet is a form that is being filled in: a second
+    // appearance must not wipe what has been typed into it. Before the
+    // first fetch lands there is nothing to seed from and the stock
+    // defaults stand, which is the state the whole form used to open in.
+    private func seedFromPreset() {
+        guard !seeded, let preset = quickGame.inForce(signedIn: isSignedIn) else { return }
+        seeded = true
+        mode = startableMode(preset.mode)
+        // In this order on purpose: the board's size caps the handicap,
+        // and the handicap decides which komi are offered, so each of the
+        // three corrects the next as it is set. A preset's own numbers
+        // already agree — the server holds a saved one to these same
+        // rules, and the form that wrote it to the pickers — so setting
+        // them in the order the rules run leaves them as they were saved.
+        boardSize = preset.size
+        handicap = preset.handicap
+        komi = preset.komi
+        timeControl = preset.timeControlName
+        dropCorrespondenceOnDevice()
+        color = preset.color
+        computerRank = preset.katagoRank ?? KataGo.defaultRank
+        opponentUsername = preset.opponentUsername ?? ""
+        tags = preset.tags
+    }
+
+    /// The preset's mode, or the nearest thing this phone can start right
+    /// now: a game the server keeps needs somebody signed in, and the
+    /// computer needs the networks to be in the build. Offline is what is
+    /// left, and it needs nothing at all. This is which games can be
+    /// played, not which settings to open with — the only question the
+    /// preset cannot answer for itself.
+    // 24h a move is only offered for the games the server keeps (see the
+    // picker), so a mode that leaves it behind leaves the setting behind
+    // too — a preset saved with it included.
+    private func dropCorrespondenceOnDevice() {
+        guard QuickGamePreset.deviceModes.contains(mode), timeControl == "correspondence" else { return }
+        timeControl = "unlimited"
+    }
+
+    private func startableMode(_ mode: String) -> String {
+        guard QuickGamePreset.deviceModes.contains(mode) else {
+            return isSignedIn ? mode : "offline"
+        }
+        return mode == "computer" && !ComputerOpponent.isAvailable ? "offline" : mode
     }
 
     // Selecting the computer's or your own username switches mode instead

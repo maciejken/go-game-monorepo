@@ -471,19 +471,6 @@ enum APIClient {
         return created.id
     }
 
-    // Backs the new-game form's handicap auto-fill. Mirrors
-    // client/src/services/api.ts's recentGameVs — null means no prior game
-    // exists against this opponent (or the computer), not an error.
-    struct RecentGameVsOpponent: Decodable {
-        let handicap: Int
-        let katagoRank: String?
-    }
-
-    static func recentGameVs(username: String) async throws -> RecentGameVsOpponent? {
-        let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? username
-        return try await get("api/games/recent-vs?opponentUsername=\(encoded)")
-    }
-
     // Backs the new-game form's opponent autocomplete. Mirrors
     // client/src/services/api.ts's searchUsernames — the server returns []
     // for a query under its own minimum length rather than erroring.

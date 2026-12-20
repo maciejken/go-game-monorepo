@@ -290,16 +290,32 @@ export async function listGames(
   return { games: rows, hasMore: false };
 }
 
-export interface RecentGameVsOpponent {
+// The account's one saved new-game configuration — what the iOS app starts
+// from a shake, and what the new-game form here opens with. The server
+// answers with its own defaults for an account that never saved one, so
+// there is always a preset to open with.
+//
+// `mode` can name a game this client cannot play: the modes are the phone's
+// as well, and a preset saved there may be a game against the computer or
+// one passed around a single device. The form reads what it recognises and
+// leaves the rest.
+export interface QuickGamePreset {
+  mode: string;
+  size: number;
   handicap: number;
+  komi: number;
+  // null is "unlimited" — the same null a game without a clock is stored
+  // with, rather than a third name to keep in step.
+  timeControl: 'standard' | 'correspondence' | null;
   katagoRank?: string | null;
+  color: Color | 'random';
+  opponentUsername?: string | null;
+  tags: string[];
+  shakeToPlay: boolean;
 }
 
-// Backs the new-game form's handicap auto-fill — the most recent past game
-// against this opponent (a human, by username), or null if there isn't one.
-export function recentGameVs(opponent: { username: string }): Promise<RecentGameVsOpponent | null> {
-  const params = new URLSearchParams({ opponentUsername: opponent.username });
-  return fetch(`${API_BASE}/games/recent-vs?${params}`).then((res) => handle<RecentGameVsOpponent | null>(res));
+export function getQuickGamePreset(): Promise<QuickGamePreset> {
+  return fetch(`${API_BASE}/quick-game-preset`).then((res) => handle<QuickGamePreset>(res));
 }
 
 export interface UsernameSearchResult {

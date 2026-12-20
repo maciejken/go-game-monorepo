@@ -94,6 +94,14 @@ struct GameGraphView: View {
     /// moves the dashed line inside it, and neither has to undo the other.
     @State private var windowStart: Int?
 
+    // The board's own switch, read here too: haptics are one setting for
+    // the game, not one per control.
+    @AppStorage("go-haptics") private var hapticsEnabled = true
+    // Bumped once for each move the dashed line lands on, so a swipe
+    // across a stretch of the game ticks move by move the way a picker
+    // does, and a tap ticks once.
+    @State private var crossings = 0
+
     /// Whether there is more game than the window shows, which is what makes
     /// a swipe mean anything.
     private var canScroll: Bool {
@@ -408,6 +416,10 @@ struct GameGraphView: View {
             if now < start || now > start + Self.windowWidth { windowStart = nil }
         }
         .onChange(of: zoomedIn) { _, _ in windowStart = nil }
+        // A tick under the finger for each move crossed, swiping or
+        // tapping — the same selection feedback the board makes as the
+        // crosshair steps from point to point.
+        .sensoryFeedback(trigger: crossings) { _, _ in hapticsEnabled ? .selection : nil }
         // Read as one shape, not as 300 stops: the moves list beside it is
         // where VoiceOver steps move by move.
         .accessibilityElement(children: .ignore)
@@ -435,7 +447,7 @@ struct GameGraphView: View {
         let lower = min(max(wanted, 0), last - Self.windowWidth)
         windowStart = lower
         let move = min(max(start.selected + lower - start.windowStart, 0), last)
-        if move != selected { onSelect(move) }
+        crossed(to: move)
     }
 
     private func select(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
@@ -443,7 +455,16 @@ struct GameGraphView: View {
         let x = location.x - geometry[plot].origin.x
         guard let raw: Int = proxy.value(atX: x) else { return }
         let move = min(max(raw, 0), leads.count - 1)
-        if move != selected { onSelect(move) }
+        crossed(to: move)
+    }
+
+    /// The one way this graph moves the line: it says so upward, and counts
+    /// the move for the feedback. Moving to where the line already is is
+    /// not a crossing and makes no sound of its own.
+    private func crossed(to move: Int) {
+        guard move != selected else { return }
+        crossings += 1
+        onSelect(move)
     }
 
     private var summary: String {

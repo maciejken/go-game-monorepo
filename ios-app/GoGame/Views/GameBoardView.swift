@@ -144,7 +144,7 @@ struct GameBoardView: View {
     // Whether a stored game has been played out, by the same test
     // publishableRecord uses to decide a game can be published.
     private func isFinished(_ record: OfflineGameRecord) -> Bool {
-        if record.scoredResult != nil {
+        if record.storedResult != nil {
             return true
         }
         return GameFlow.replay(record.gameEvents, configuration: record.configuration).status == .finished
@@ -154,6 +154,61 @@ struct GameBoardView: View {
         nearbyHost?.notifyChanged()
     }
 
+    /// When the side to move would run out, for a clock this phone keeps
+    /// and is running: the whole of their remaining budget, byoyomi
+    /// included, measured from the moment their turn began. nil when there
+    /// is no such clock to watch.
+    ///
+    /// Steady while the turn lasts, which is what makes it an id worth
+    /// keying a wait on: charging moves `turnStartedAt` forward and takes
+    /// exactly as much off the clock, so the moment it would run out does
+    /// not move.
+    private var ownClockDeadline: Int? {
+        guard let game, game.status == "in_progress", transport is LocalTransport,
+              let startedAt = game.turnStartedAt, let byoyomiSeconds = game.byoyomiSeconds else { return nil }
+        let black = game.currentColor == .black
+        let state = ClockState(
+            remainingMs: (black ? game.blackTimeRemainingMs : game.whiteTimeRemainingMs) ?? 0,
+            periodsLeft: (black ? game.blackPeriodsLeft : game.whitePeriodsLeft) ?? 0
+        )
+        return startedAt + totalBudgetMs(state, byoyomiSeconds: byoyomiSeconds)
+    }
+
+    /// Whether this board is the one running a clock of its own: a game
+    /// this phone keeps, still being played, with the turn's clock going.
+    /// The periodic save below is keyed on it, so it stops as soon as the
+    /// clock is parked and starts again when it is not.
+    private var ownClockIsRunning: Bool {
+        guard let game, game.status == "in_progress", transport is LocalTransport else { return false }
+        return game.turnStartedAt != nil
+    }
+
+    /// Starts or parks the clock of a game this phone keeps — the only kind
+    /// whose clock this app holds, since a server game's runs on the server
+    /// and a nearby guest's on the host's phone (the cast settles both: a
+    /// guest's board talks to a PeerTransport).
+    ///
+    /// Quiet about failures: a clock that could not be written is not worth
+    /// a message over the board, and the next read charges from wherever it
+    /// was left.
+    private func setOwnClock(running: Bool) {
+        guard let local = transport as? LocalTransport else { return }
+        guard running else {
+            try? local.parkClock(gameId: gameId)
+            return
+        }
+        try? local.resumeClock(gameId: gameId)
+        // The stored clock has just been restarted; the copy this view
+        // draws from still says the turn began before the board was left.
+        // The footer counts from that, so without reading the clock again
+        // it shows the whole time away taken off a clock that was parked
+        // for every second of it. On the first appearance there is nothing
+        // to correct — the load below this one does it.
+        if game != nil {
+            Task { await load(surfacingErrors: false) }
+        }
+    }
+
     // The game behind this screen when it is one this device holds, has
     // finished, and hasn't been published yet. A game being played from the
     // guest's side isn't this device's to publish — it lives on the host.
@@ -161,11 +216,16 @@ struct GameBoardView: View {
         guard session.currentUser != nil else { return nil }
         guard isOfflineGameId(gameId), NearbySessions.shared.transport(forGameId: gameId) == nil else { return nil }
         guard let record = try? OfflineGameStore.shared.load(gameId), record.publishedGameId == nil else { return nil }
+        // A game that ended on time stays here. What is published is the
+        // log, and no event in it says a clock ran out — nothing was
+        // played — so the server would read it back as a game still going.
+        // Carrying it up needs the published body to be able to say so.
+        guard record.timedOut == nil else { return nil }
         // Only to a server that keeps the computer as the opponent: an older
         // one would put both seats on the publisher and lose who it was.
         guard record.computer == nil || session.features.importOpponent == true else { return nil }
         let flow = GameFlow.replay(record.gameEvents, configuration: record.configuration)
-        let isFinished = record.scoredResult != nil || flow.status == .finished
+        let isFinished = record.storedResult != nil || flow.status == .finished
         return isFinished ? record : nil
     }
 
@@ -295,6 +355,14 @@ struct GameBoardView: View {
         .navigationTitle(navigationTitle)
         .task {
             startHostingIfShared()
+            // Before the first read, not alongside it. Reading the game is
+            // what puts a clock on the screen, so a clock started after
+            // that read is a clock the screen does not know is running: it
+            // draws the parked time and sits there, until something else
+            // reads the game again. .onAppear starts it too, but which of
+            // the two goes first is not ours to decide, and when the read
+            // won the board froze.
+            setOwnClock(running: true)
             await load()
             // While the person thinks about their first move the networks
             // get ready, so a first-time preparation is mostly spent before
@@ -402,11 +470,61 @@ struct GameBoardView: View {
                 pendingSekiKeys = []
             }
         }
+        // A clock this phone keeps has nobody else to notice it run out: a
+        // server game's timeout is declared by the server and pushed down
+        // the socket, and this one has to be seen by the board showing it.
+        // It sleeps until the moment the budget would be gone rather than
+        // watching the seconds go by, and then reads the game again, which
+        // is what charges the clock and ends the game.
+        // Paying as it goes. The clock is correct across every ordinary
+        // way of leaving — the board parks it — but an app that dies
+        // without warning never gets to park anything, and the turn would
+        // then be charged for all the hours since. Charging on a tick
+        // bounds that to the interval, and costs one small write of this
+        // game's own file; it changes no reading, so nothing on screen
+        // moves because of it.
+        .task(id: ownClockIsRunning) {
+            guard ownClockIsRunning, let local = transport as? LocalTransport else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                try? local.saveClock(gameId: gameId)
+            }
+        }
+        .task(id: ownClockDeadline) {
+            guard let ownClockDeadline else { return }
+            // A quarter second past it: a move is still legal at exactly the
+            // budget, so waking on the dot would find nothing and sleep
+            // again.
+            let wait = Double(ownClockDeadline - Int(Date().timeIntervalSince1970 * 1000)) / 1000 + 0.25
+            if wait > 0 {
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            guard !Task.isCancelled else { return }
+            await load(surfacingErrors: false)
+            // On a nearby game this phone is the one holding the clock, and
+            // the guest has nothing of its own to notice it with — the same
+            // reason it is told about a move.
+            notifyNearbyGuest()
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
                 wasBackgrounded = true
+                setOwnClock(running: false)
+            // A clock this phone keeps runs while its board is being
+            // watched, and an app that is no longer in front is not being
+            // watched: the phone locked, another app came forward,
+            // Control Centre came down, something of the system's asked a
+            // question. Putting the game down for a moment is a way to
+            // stop the clock, not a way to lose on time.
+            case .inactive:
+                setOwnClock(running: false)
             case .active:
+                // Idempotent, and deliberately not behind wasBackgrounded:
+                // the clock parks on the way out of focus, however shallow
+                // the trip was, so it has to start again on every way back.
+                setOwnClock(running: true)
                 if wasBackgrounded {
                     wasBackgrounded = false
                     if isComputerGame { computerKick += 1 }
@@ -414,7 +532,7 @@ struct GameBoardView: View {
                     NearbySessions.shared.guest?.resume()
                     socketGeneration += 1
                 }
-            default:
+            @unknown default:
                 break
             }
         }
@@ -423,10 +541,12 @@ struct GameBoardView: View {
             // Cleared on the way out, so this only ever applies while a
             // board is on screen.
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
+            setOwnClock(running: true)
         }
         .onDisappear {
             quickGame.isBoardOpen = false
             UIApplication.shared.isIdleTimerDisabled = false
+            setOwnClock(running: false)
             // The networks take 60 to 200 MB; they are not needed while no
             // computer game is open, and come back quickly.
             if isComputerGame { Task { await ComputerOpponent.shared.unload() } }
@@ -1374,6 +1494,19 @@ struct GameBoardView: View {
                 }
                 .opacity(game.mainTimeSeconds != nil ? 1 : 0)
                 .allowsHitTesting(game.mainTimeSeconds != nil)
+                // Who won, under the button that says by how much. Below
+                // the clocks rather than straight under the button: that
+                // row is always there, visible or not, so the line sits in
+                // the same place in a timed game and an untimed one. It
+                // stays up for the whole review — it is about the game, not
+                // about the move you have stepped to, and a line that came
+                // and went as you stepped would resize the board under your
+                // thumb.
+                if let winner = winnerLine(game) {
+                    Text(winner)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 16)
         }
@@ -1407,7 +1540,22 @@ struct GameBoardView: View {
 
     @ViewBuilder
     private func footerClock(_ color: StoneColor, game: GameState, isTicking: Bool, nowMs: Double) -> some View {
-        let clock = computeLiveClock(
+        // A clock that ran out reads zero. computeLiveClock cannot tell:
+        // stopped, with no main time left, is exactly how a clock parked at
+        // the start of a byoyomi period looks, and it answers with the
+        // period in full — which is how a game lost on time came to sit
+        // there showing half a minute still to play. The result is what
+        // tells the two apart. The periods left are kept as they are, so
+        // the mark under the zero still says byoyomi was where it ended;
+        // a game of a day a move has only the one period and draws no
+        // marks at all, so nothing shows there but the zero.
+        let lostOnTime = game.shortResult == (color == .black ? "W+T" : "B+T")
+        let clock = lostOnTime ? LiveClockDisplay(
+            mainMs: 0,
+            inByoyomi: true,
+            periodMs: 0,
+            periodsLeft: color == .black ? (game.blackPeriodsLeft ?? 0) : (game.whitePeriodsLeft ?? 0)
+        ) : computeLiveClock(
             isTicking: isTicking && game.currentColor == color,
             storedRemainingMs: Double(color == .black ? (game.blackTimeRemainingMs ?? 0) : (game.whiteTimeRemainingMs ?? 0)),
             storedPeriodsLeft: color == .black ? (game.blackPeriodsLeft ?? 0) : (game.whitePeriodsLeft ?? 0),
@@ -1664,19 +1812,24 @@ struct GameBoardView: View {
                         // an overlaid rim is a separate layer that can't
                         // stretch with the material, so it stays a rigid
                         // circle while the glass deforms under a press. The
-                        // text is the only thing inside, and takes the
+                        // mark is the only thing inside, and takes the
                         // contrasting colour since the fill is opaque. Its
-                        // size is fixed whatever the score reads ("B+5.5" or
-                        // "W+123.5"): .minimumScaleFactor shrinks the font
+                        // size is fixed whatever the score reads ("5.5" or
+                        // "123.5"): .minimumScaleFactor shrinks the font
                         // rather than letting the button grow.
                         let winnerIsBlack = shortResult.hasPrefix("B")
                         footerDisc(tint: winnerIsBlack ? .black : .white) { showResultSheet = true } label: {
-                            Text(shortResult)
-                                .font(.footnote.weight(.semibold))
+                            resultMark(shortResult)
+                                .font(.title3.weight(.semibold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.4)
                                 .foregroundStyle(winnerIsBlack ? Color.white : Color.black)
                         }
+                        // Spoken only, and nowhere on the screen: a clock or
+                        // a flag is silent to VoiceOver, and the whole
+                        // sentence costs a reader nothing to hear while
+                        // saying what the mark on its own cannot.
+                        .accessibilityLabel(Text(plainResult(game)))
                     }
                     if let moveNumber = tryableHintMove {
                         // The size of the chevron it stands in for, not of
@@ -1780,6 +1933,44 @@ struct GameBoardView: View {
                 .accessibilityLabel(label)
                 .disabled(inert)
         }
+    }
+
+    // What the result button shows. The margin on its own, in the size the
+    // points-lost disc wears: "B+12.5" put the winner's name in front of
+    // the number, and the winner's name is the colour the button is
+    // already filled with. A game that never reached a score has no number
+    // to show, so it shows how it ended instead — an hourglass with its
+    // sand run through, or a flag for a resignation. Drawn as outlines,
+    // since the fill behind them is black in one game and white in the
+    // next; the hourglass's sand is the one solid part, and it is what
+    // says the time is up rather than merely that there was a clock.
+    @ViewBuilder
+    private func resultMark(_ shortResult: String) -> some View {
+        switch String(shortResult.dropFirst(2)) {
+        case "T": Image(systemName: "hourglass.bottomhalf.filled")
+        case "R": Image(systemName: "flag")
+        case let margin: Text(verbatim: margin)
+        }
+    }
+
+    // Under the button: who won, in as few words. The button says by how
+    // much and the sheet behind it says the rest, so this is only the name.
+    //
+    // A game played on one device, both sides by whoever is sitting there,
+    // has no name to say: "you" won it either way, and "Black won" names a
+    // colour the button is already filled with. So there is no line at all
+    // for those — the colour of the button is the whole answer.
+    private func winnerLine(_ game: GameState) -> String? {
+        guard let shortResult = game.shortResult, game.myColor != .both else { return nil }
+        let winnerIsBlack = shortResult.hasPrefix("B")
+        if game.myColor == (winnerIsBlack ? .black : .white) {
+            return String(localized: "You won")
+        }
+        let name = playerLabel(
+            winnerIsBlack ? game.blackUsername : game.whiteUsername,
+            katagoRank: game.katagoRank
+        ) ?? (winnerIsBlack ? String(localized: "Black") : String(localized: "White"))
+        return String(localized: "%@ won", defaultValue: "\(name) won")
     }
 
     // Mirrors client/src/pages/Game.tsx's describeResult: the sentence is
@@ -4190,6 +4381,12 @@ private struct ReviewNavButton: View {
     // release that follows it.
     @State private var didJump = false
 
+    // The same switch and the same tick the graph above these buttons
+    // makes: stepping to another move feels the same whether the move was
+    // chosen on the curve or walked to with a chevron.
+    @AppStorage("go-haptics") private var hapticsEnabled = true
+    @State private var steps = 0
+
     var body: some View {
         let icon = Image(systemName: systemName)
             .font(.system(size: 17, weight: .semibold))
@@ -4212,8 +4409,10 @@ private struct ReviewNavButton: View {
                     guard !disabled else { return }
                     didJump = true
                     jump()
+                    steps += 1
                 }
         )
+        .sensoryFeedback(trigger: steps) { _, _ in hapticsEnabled ? .selection : nil }
     }
 
     private func tapped() {
@@ -4222,5 +4421,9 @@ private struct ReviewNavButton: View {
             return
         }
         step()
+        // A chevron is only there to be pressed when there is somewhere to
+        // go — it is disabled at either end of the game — so a press that
+        // gets here has moved the board on a move.
+        steps += 1
     }
 }

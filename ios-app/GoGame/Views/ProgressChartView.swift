@@ -31,6 +31,9 @@ struct ProgressChartView: View {
     /// thing both charts hold in common, now that they share an axis.
     /// Touching either of them moves it on both.
     @State private var selected: Int?
+    // The board's own switch, read here too: haptics are one setting for
+    // the app, not one per control.
+    @AppStorage("go-haptics") private var hapticsEnabled = true
     /// How many moves of each game gave a lot away, by game id. Only the
     /// games this phone measured are in here, which is not every game of a
     /// series: a game played on the server has no leads until somebody
@@ -206,6 +209,11 @@ struct ProgressChartView: View {
         // the board does when it is pushed from the list: the bar is for
         // moving between the two tabs, not for leaving a page you opened.
         .toolbar(.hidden, for: .tabBar)
+        // A tick as a game is picked, and another as it is let go: both
+        // charts write the same picked game, so the feedback sits here
+        // rather than on either of them, where it would fire twice. Only a
+        // tap ever changes it, so there is no quiet change to tick for.
+        .sensoryFeedback(trigger: selected) { _, _ in hapticsEnabled ? .selection : nil }
         .task { await loadVocabulary() }
         // Keyed on the selection: the narrowing is the server's, so every
         // change to it is a new series rather than a filter applied here.

@@ -66,6 +66,64 @@ function describeResult(shortResult: string | null): string {
   return shortResult.startsWith('B') ? t('B+%@', shortResult.slice(2)) : t('W+%@', shortResult.slice(2));
 }
 
+// What the result button shows. The margin on its own, in the size the
+// iOS footer's discs wear it: "B+12.5" put the winner's name in front of
+// the number, and the winner's name is the colour the button is already
+// filled with. A game that never reached a score has no number to show, so
+// it shows how it ended instead — an hourglass with its sand run through,
+// matching iOS's hourglass.bottomhalf.filled, or a flag for a resignation.
+// Drawn as outlines, since the fill behind them is black in one game and
+// white in the next; the hourglass's sand is the one solid part, and it is
+// what says the time is up rather than merely that there was a clock.
+function ResultMark({ shortResult }: { shortResult: string }) {
+  const how = shortResult.slice(2);
+  if (how !== 'T' && how !== 'R') {
+    return <>{how}</>;
+  }
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+      {how === 'T' ? (
+        <>
+          <path d="M6 3h12v2l-6 7 6 7v2H6v-2l6-7-6-7V3z" strokeLinejoin="round" />
+          {/* The lower chamber, drawn on the outline's own corners so the
+              sand and the frame meet exactly rather than leaving a sliver
+              of background between them. */}
+          <path d="M12 12 18 19v2H6v-2z" fill="currentColor" strokeLinejoin="round" />
+        </>
+      ) : (
+        <path d="M5 21V4m0 0 13 0-3 4.5 3 4.5H5" strokeLinejoin="round" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+
+// Under the result button: who won, in as few words. The button says by
+// how much and the sheet behind it says the rest, so this is only the name
+// — yours is "You".
+//
+// A local game, one person playing both sides, has no name to say: "you"
+// won it either way, and "Black won" names a colour the button is already
+// filled with. So that game gets no line at all.
+function describeWinner(
+  shortResult: string | null,
+  myColor: MyColor | null,
+  blackUsername: string | null,
+  whiteUsername: string | null,
+  katagoRank: string | null,
+): string | null {
+  if (!shortResult || myColor === 'both') {
+    return null;
+  }
+  const winner: Color = shortResult.startsWith('B') ? 'black' : 'white';
+  if (myColor === winner) {
+    return t('You won');
+  }
+  const username = winner === 'black' ? blackUsername : whiteUsername;
+  const name =
+    username === 'katago' && katagoRank ? `KataGo ${katagoRankName(katagoRank)}` : (username ?? colorLabel(winner));
+  return t('%@ won', name);
+}
+
 function describeEntry(entry: Pick<HistoryEntry, 'eventType' | 'color' | 'point' | 'capturedPoints'>, size: number): string {
   switch (entry.eventType) {
     case 'START':
@@ -629,6 +687,7 @@ function GameView({ gameId }: GameViewProps) {
     sharedScoring && myColor != null && (scoringConfirmedBy ?? []).some((color) => color !== myColor);
   const navDisabled = latestMoveNumber === null || reviewMoveNumber === null;
   const plainResult = describeResult(shortResult);
+  const winnerLine = describeWinner(shortResult, myColor, blackUsername, whiteUsername, katagoRank);
   // Per-player setup details, shown under that player's name: KataGo's rank
   // under whichever side it played (it plays through one shared account
   // named "katago"), the handicap stones under black, who receives them.
@@ -1432,11 +1491,12 @@ function GameView({ gameId }: GameViewProps) {
                   <button
                     type="button"
                     className={`footer-result footer-result--${shortResult.startsWith('B') ? 'black' : 'white'}${
-                      shortResult.length > 5 ? ' footer-result--long' : ''
+                      shortResult.length > 6 ? ' footer-result--long' : ''
                     }`}
+                    aria-label={plainResult}
                     onClick={() => setResultOpen(true)}
                   >
-                    {shortResult}
+                    <ResultMark shortResult={shortResult} />
                   </button>
                 ) : (
                   endReason === 'ended' && <span className="footer-result--static">{t('No result')}</span>
@@ -1464,6 +1524,11 @@ function GameView({ gameId }: GameViewProps) {
             </span>
           </span>
         </div>
+        {/* Who won, under the button that says by how much. It stays up
+            for the whole review — it is about the game, not about the move
+            you have stepped to, and a line that came and went as you
+            stepped would resize the board under your thumb. */}
+        {winnerLine && <span className="footer-winner">{winnerLine}</span>}
       </footer>
       {(error || historyError || invalidMoveError) && (
         <div className="error-toast">

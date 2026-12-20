@@ -21,7 +21,7 @@ struct LocalTransport: GameTransport {
     // MARK: - Reading
 
     func state(gameId: String) async throws -> GameState {
-        let record = try store.load(gameId)
+        let record = try charged(try store.load(gameId))
         let flow = GameFlow.replay(record.gameEvents, configuration: record.configuration)
         return gameState(record: record, flow: flow)
     }
@@ -84,12 +84,14 @@ struct LocalTransport: GameTransport {
     }
 
     func makeMove(gameId: String, x: Int, y: Int, color: StoneColor) async throws -> MoveResponse {
-        var record = try store.load(gameId)
+        var record = try charged(try store.load(gameId))
+        guard record.timedOut == nil else { throw GameFlowError.notInProgress }
         let configuration = record.configuration
         let before = GameFlow.replay(record.gameEvents, configuration: configuration)
         let event = try GameFlow.move(Point(x: x, y: y), as: color, in: before, configuration: configuration)
 
         record.events.append(StoredGameEvent(event))
+        record.clock = Self.restarted(record.clock)
         try store.save(record)
 
         let after = GameFlow.replay(record.gameEvents, configuration: configuration)
@@ -102,11 +104,13 @@ struct LocalTransport: GameTransport {
     }
 
     func pass(gameId: String, color: StoneColor) async throws -> PassResponse {
-        var record = try store.load(gameId)
+        var record = try charged(try store.load(gameId))
+        guard record.timedOut == nil else { throw GameFlowError.notInProgress }
         let configuration = record.configuration
         let event = try GameFlow.pass(as: color, in: GameFlow.replay(record.gameEvents, configuration: configuration))
 
         record.events.append(StoredGameEvent(event))
+        record.clock = Self.restarted(record.clock)
         try store.save(record)
 
         let after = GameFlow.replay(record.gameEvents, configuration: configuration)
@@ -114,7 +118,10 @@ struct LocalTransport: GameTransport {
     }
 
     func resign(gameId: String, color: StoneColor) async throws -> ResignResponse {
-        var record = try store.load(gameId)
+        // A clock that ran out while the board was open has already ended
+        // the game, and there is nothing left to resign.
+        var record = try charged(try store.load(gameId))
+        guard record.timedOut == nil else { throw GameFlowError.notInProgress }
         let configuration = record.configuration
         let event = try GameFlow.resign(as: color, in: GameFlow.replay(record.gameEvents, configuration: configuration))
 
@@ -184,7 +191,8 @@ struct LocalTransport: GameTransport {
             title: record.title,
             blackName: record.blackName,
             whiteName: record.whiteName,
-            computer: record.computer
+            computer: record.computer,
+            timeControl: record.clock?.timeControl.rawValue
         )
         next.events = GameFlow.continuationEvents(record.gameEvents, upTo: moveNumber).map(StoredGameEvent.init)
         next.continuedFrom = record.id
@@ -272,8 +280,14 @@ struct LocalTransport: GameTransport {
         // Thinking takes a moment, in which the person may have resigned or
         // left and come back. A move chosen for a position that is gone is
         // dropped, not played into the one that replaced it.
-        var latest = try store.load(gameId)
-        guard latest.events.count == record.events.count else { return }
+        //
+        // Charged on the way in, so the moment it spent thinking comes off
+        // its own clock rather than the person's: it is the computer's turn
+        // until the move below lands. In practice it answers in a second or
+        // two and never runs out, which is the point — the clock is the
+        // same for both sides and needs no exception for this one.
+        var latest = try charged(try store.load(gameId))
+        guard latest.events.count == record.events.count, latest.timedOut == nil else { return }
         let event: GameEvent
         switch choice {
         case let .move(point):
@@ -282,14 +296,139 @@ struct LocalTransport: GameTransport {
             event = try GameFlow.pass(as: seat.colour, in: flow)
         }
         latest.events.append(StoredGameEvent(event))
+        latest.clock = Self.restarted(latest.clock)
         try store.save(latest)
     }
+
+    // MARK: - The clock
+
+    /// Brings a kept clock up to the present and saves it: the time the side
+    /// to move has spent on this turn comes off their clock, and their turn
+    /// starts again from now. Every read and every event goes through this,
+    /// so the stored numbers are always what the clock actually says and
+    /// nothing else has to reason about elapsed time. Charging twice in a
+    /// row costs nothing the second time, which is what lets it sit on the
+    /// read path.
+    ///
+    /// Because it runs on the way *in* to playing an event, the time always
+    /// lands on the side that was thinking: the person's own move charges
+    /// the person, and the computer's move, charged when it has finished
+    /// choosing, charges the computer.
+    ///
+    /// A parked clock spends nothing, however long it was away — see
+    /// StoredClock.
+    private func charged(_ record: OfflineGameRecord) throws -> OfflineGameRecord {
+        var record = record
+        guard var clock = record.clock, let startedAt = clock.startedAt, record.storedResult == nil,
+              let preset = resolveTimeControl(clock.timeControl.rawValue) else { return record }
+        let flow = GameFlow.replay(record.gameEvents, configuration: record.configuration)
+        guard flow.status == .inProgress else { return record }
+
+        // One reading of the clock for both the deduction and the new start,
+        // so the moment between them is not time that nobody paid for.
+        let now = Self.now()
+        let mover = flow.currentColor
+        let spent = max(0, now - startedAt)
+        let state = mover == .black ? clock.black : clock.white
+        if hasTimedOut(state, byoyomiSeconds: preset.byoyomiSeconds, elapsedMs: spent) {
+            record.timedOut = mover
+            clock.startedAt = nil
+            clock.periodUsedMs = nil
+        } else {
+            let left = deductClock(state, byoyomiSeconds: preset.byoyomiSeconds, elapsedMs: spent)
+            if mover == .black { clock.black = left } else { clock.white = left }
+            // Forward by what was taken, not to this moment. A byoyomi
+            // period only counts once it has elapsed in full, so a charge
+            // in the middle of one takes nothing for it — and moving the
+            // start to now would throw that part-used period away and hand
+            // out a fresh one. Charging happens on every read, so that
+            // turned each glance at the board into another full period.
+            // Left where it is, the part already used is still (now -
+            // startedAt), which is what both the deduction and the display
+            // go on counting from.
+            clock.startedAt = startedAt + Self.chargedMs(from: state, to: left, byoyomiSeconds: preset.byoyomiSeconds)
+        }
+        record.clock = clock
+        try store.save(record)
+        return record
+    }
+
+    /// Starts the clock, for a board that has just been opened. Whatever
+    /// time was spent away from it is not charged: the clock was parked,
+    /// and this is where it begins again.
+    func resumeClock(gameId: String) throws {
+        var record = try store.load(gameId)
+        guard var clock = record.clock, clock.startedAt == nil, record.storedResult == nil else { return }
+        guard GameFlow.replay(record.gameEvents, configuration: record.configuration).status == .inProgress else { return }
+        // Backdated by the part of the period already used, so the clock
+        // takes that period up where it was left.
+        clock.startedAt = Self.now() - (clock.periodUsedMs ?? 0)
+        clock.periodUsedMs = nil
+        record.clock = clock
+        try store.save(record)
+    }
+
+    /// Parks it, for a board being left or an app going to the background.
+    /// The turn's time so far is charged first, so putting the phone down
+    /// mid-turn costs the thinking that was actually done.
+    /// Brings the stored clock up to the present without otherwise
+    /// touching the game: what the side to move has spent so far comes off
+    /// their clock, and their turn restarts from this moment.
+    ///
+    /// It changes nothing anyone can see — the pair of numbers it writes
+    /// reads as the same time left, which is why the board can call it on
+    /// a tick without the clock stuttering. What it buys is the gap at the
+    /// end: should the app die without being told (a crash, a flat
+    /// battery), the clock has already been paid up to a few seconds ago
+    /// instead of owing everything since the turn began.
+    /// What a deduction actually took: the main time spent, plus whatever
+    /// byoyomi periods elapsed in full. Never the period being used right
+    /// now — that one is unpaid until it runs out or the move lands.
+    private static func chargedMs(from before: ClockState, to after: ClockState, byoyomiSeconds: Int) -> Int {
+        (before.remainingMs - after.remainingMs)
+            + (before.periodsLeft - after.periodsLeft) * byoyomiSeconds * 1000
+    }
+
+    /// A move resets byoyomi: the period part-used when it landed is not
+    /// charged and not carried over, and the next turn begins a fresh one.
+    /// That is what makes the periods an allowance per move rather than a
+    /// bank, and this is the one moment a part-used period is dropped —
+    /// charged(_:) keeps it, because a glance at the board is not a move.
+    private static func restarted(_ clock: StoredClock?) -> StoredClock? {
+        guard var clock, clock.startedAt != nil else { return clock }
+        clock.startedAt = now()
+        clock.periodUsedMs = nil
+        return clock
+    }
+
+    func saveClock(gameId: String) throws {
+        _ = try charged(try store.load(gameId))
+    }
+
+    func parkClock(gameId: String) throws {
+        var record = try charged(try store.load(gameId))
+        guard var clock = record.clock, let startedAt = clock.startedAt else { return }
+        // Whatever charging left behind is the part of a byoyomi period
+        // already used — nothing at all while there is main time, since
+        // every millisecond of that is taken as it goes. Keeping it is what
+        // makes leaving the board a pause: the period picks up where it was
+        // rather than starting again, which would make every trip away a
+        // free period.
+        clock.periodUsedMs = max(0, Self.now() - startedAt)
+        clock.startedAt = nil
+        record.clock = clock
+        try store.save(record)
+    }
+
+    private static func now() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
 
     // MARK: - Building the shapes the board expects
 
     private func gameState(record: OfflineGameRecord, flow: GameFlowState) -> GameState {
-        let scored = record.scoredResult
-        let status = scored != nil ? GameStatus.finished : flow.status
+        let ended = record.storedResult
+        let status = ended != nil ? GameStatus.finished : flow.status
+        let clock = record.clock
+        let preset = clock.flatMap { resolveTimeControl($0.timeControl.rawValue) }
         let lastEvent = lastEvent(for: record.gameEvents.last, board: flow.board, configuration: record.configuration, events: record.gameEvents)
 
         return GameState(
@@ -310,7 +449,7 @@ struct LocalTransport: GameTransport {
             lastMove: lastMovePoint(record.gameEvents),
             lastEvent: lastEvent,
             result: nil,
-            shortResult: scored ?? flow.shortResult,
+            shortResult: ended ?? flow.shortResult,
             resultBreakdown: record.scoredBlack.map { black in
                 ResultBreakdown(black: black, white: record.scoredWhite ?? 0)
             },
@@ -328,18 +467,21 @@ struct LocalTransport: GameTransport {
             createdAt: record.createdAt,
             tags: record.tagList,
             starred: false,
-            // Offline games are untimed for now: a clock the device runs
-            // alone has nobody to keep it honest, and nothing here needs one
-            // yet.
-            timeControl: nil,
-            mainTimeSeconds: nil,
-            byoyomiSeconds: nil,
-            byoyomiPeriods: nil,
-            blackTimeRemainingMs: nil,
-            whiteTimeRemainingMs: nil,
-            blackPeriodsLeft: nil,
-            whitePeriodsLeft: nil,
-            turnStartedAt: nil
+            // The same shape a server game reports, so the footer draws
+            // these clocks without knowing whose they are. A game with no
+            // clock answers nil to all of it, which is how the footer knows
+            // to leave the row out.
+            timeControl: clock?.timeControl,
+            mainTimeSeconds: preset?.mainTimeSeconds,
+            byoyomiSeconds: preset?.byoyomiSeconds,
+            byoyomiPeriods: preset?.byoyomiPeriods,
+            blackTimeRemainingMs: clock?.black.remainingMs,
+            whiteTimeRemainingMs: clock?.white.remainingMs,
+            blackPeriodsLeft: clock?.black.periodsLeft,
+            whitePeriodsLeft: clock?.white.periodsLeft,
+            // nil while the clock is parked, which is what stops the
+            // display ticking: computeLiveClock reads it as "not running".
+            turnStartedAt: clock?.startedAt
         )
     }
 
@@ -411,7 +553,8 @@ private func offlineSgf(_ record: OfflineGameRecord) -> String {
     if let title = record.title, !title.isEmpty {
         root += "GN[\(title.replacingOccurrences(of: "]", with: "\\]"))]"
     }
-    if let result = record.scoredResult {
+    // Including a win on time, which is what SGF's own +T is for.
+    if let result = record.storedResult {
         root += "RE[\(result)]"
     }
 

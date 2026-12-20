@@ -70,6 +70,33 @@ struct ComputerSeat: Codable, Equatable {
     var colour: StoneColor
 }
 
+// A clock for a game this phone referees. The same byoyomi rules the server
+// keeps (ClockRules, which is shared/src/clock.ts), and the same three
+// presets — what differs is when it runs.
+//
+// It runs while the board is open and parks when it is not: `startedAt` is
+// when the side to move began thinking, or nil while the clock is parked.
+// Nobody is waiting on the other side of a game this phone keeps, so time
+// away from it is not time spent thinking, and nobody can open a game to
+// find they lost it overnight. Ten minutes here means ten minutes of play.
+struct StoredClock: Codable {
+    /// Standard or correspondence: the same name the board and the game
+    /// list read a server game's clock by. An untimed game has no clock at
+    /// all rather than a clock that says so, which is why there is no
+    /// third case here.
+    var timeControl: TimeControl
+    var black: ClockState
+    var white: ClockState
+    var startedAt: Int?
+    /// How much of a byoyomi period the side to move had already used when
+    /// the clock was parked, so that coming back to the board takes that
+    /// period up where it was left instead of handing out a fresh one.
+    /// Only ever set while parked, and only ever in byoyomi — main time is
+    /// charged as it goes, so it leaves nothing behind. Absent in a clock
+    /// written before this existed, which is a clock mid-main-time.
+    var periodUsedMs: Int?
+}
+
 struct OfflineGameRecord: Codable {
     let id: String
     var title: String?
@@ -113,6 +140,13 @@ struct OfflineGameRecord: Codable {
     var scoredResult: String?
     var scoredBlack: Double?
     var scoredWhite: Double?
+    // The clock, for a game that has one. Absent in every game saved before
+    // these games had clocks, and in every untimed one, which is why it is
+    // optional.
+    var clock: StoredClock?
+    // The side whose clock ran out. Kept beside the log for the same reason
+    // a counted result is: nothing was played, so the log cannot say it.
+    var timedOut: StoneColor?
 
     var configuration: GameConfiguration {
         GameConfiguration(size: size, handicap: handicap, komi: komi)
@@ -138,8 +172,17 @@ struct OfflineGameRecord: Codable {
     }
 
 
+    /// How this game ended, when it ended in a way its log cannot say: a
+    /// count, or a clock running out. SGF's own notation, which is what the
+    /// server sends too, so one renderer serves both.
+    var storedResult: String? {
+        if let scoredResult { return scoredResult }
+        guard let timedOut else { return nil }
+        return timedOut == .black ? "W+T" : "B+T"
+    }
+
     var isFinished: Bool {
-        scoredResult != nil || GameFlow.replay(gameEvents, configuration: configuration).status == .finished
+        storedResult != nil || GameFlow.replay(gameEvents, configuration: configuration).status == .finished
     }
 
 
@@ -239,7 +282,8 @@ final class OfflineGameStore {
         whiteName: String? = nil,
         hostColor: StoneColor? = nil,
         computer: ComputerSeat? = nil,
-        tags: [String] = []
+        tags: [String] = [],
+        timeControl: String? = nil
     ) throws -> OfflineGameRecord {
         let configuration = GameConfiguration(size: size, handicap: handicap, komi: komi)
         let now = Int(Date().timeIntervalSince1970 * 1000)
@@ -261,10 +305,30 @@ final class OfflineGameStore {
             tags: tags.isEmpty ? nil : tags,
             scoredResult: nil,
             scoredBlack: nil,
-            scoredWhite: nil
+            scoredWhite: nil,
+            // Parked until the board opens, which is the only time it runs.
+            clock: Self.clock(for: timeControl),
+            timedOut: nil
         )
         try save(record)
         return record
+    }
+
+    /// Both sides' clocks as the chosen time control starts them, or nil
+    /// where there is no clock to keep: an unlimited game, and a game saved
+    /// before these games had one.
+    // A clock of a day a move is for a game whose other side is somewhere
+    // else, on their own device. A game kept here is not one of those, so
+    // the forms don't offer it and a preset saved before they stopped
+    // offering it starts an untimed game, like no time control at all.
+    private static func clock(for timeControl: String?) -> StoredClock? {
+        guard let timeControl, let name = TimeControl(rawValue: timeControl), name != .correspondence,
+              let preset = resolveTimeControl(timeControl) else { return nil }
+        let start = ClockState(
+            remainingMs: preset.mainTimeSeconds * 1000,
+            periodsLeft: preset.byoyomiPeriods
+        )
+        return StoredClock(timeControl: name, black: start, white: start, startedAt: nil)
     }
 
     /// A new game for a preset whose mode is played on this device. `myName`
@@ -286,7 +350,8 @@ final class OfflineGameStore {
                 blackName: mine == .black ? myName : computerName,
                 whiteName: mine == .white ? myName : computerName,
                 computer: ComputerSeat(rank: rank, colour: mine == .black ? .white : .black),
-                tags: preset.tags
+                tags: preset.tags,
+                timeControl: preset.timeControl
             )
         case "nearby":
             let hostColor: StoneColor = preset.color == "white" ? .white : .black
@@ -298,7 +363,8 @@ final class OfflineGameStore {
                 blackName: hostColor == .black ? myName : nil,
                 whiteName: hostColor == .white ? myName : nil,
                 hostColor: hostColor,
-                tags: preset.tags
+                tags: preset.tags,
+                timeControl: preset.timeControl
             )
         default:
             // One device, both colours.
@@ -309,7 +375,8 @@ final class OfflineGameStore {
                 title: title,
                 blackName: myName,
                 whiteName: myName,
-                tags: preset.tags
+                tags: preset.tags,
+                timeControl: preset.timeControl
             )
         }
     }
@@ -508,7 +575,7 @@ extension OfflineGameRecord {
     // offline game has to describe itself in the same shape.
     var summary: GameSummary {
         let flow = GameFlow.replay(gameEvents, configuration: configuration)
-        let status = scoredResult != nil ? GameStatus.finished : flow.status
+        let status = storedResult != nil ? GameStatus.finished : flow.status
         return GameSummary(
             id: id,
             size: size,
@@ -517,7 +584,7 @@ extension OfflineGameRecord {
             title: title,
             status: status.rawValue,
             result: nil,
-            shortResult: scoredResult ?? flow.shortResult,
+            shortResult: storedResult ?? flow.shortResult,
             createdAt: createdAt,
             updatedAt: updatedAt,
             blackUsername: displayName(blackName, colour: .black),
@@ -527,7 +594,7 @@ extension OfflineGameRecord {
             myColor: myColor,
             isAiOpponent: computer != nil,
             katagoRank: computer?.rank,
-            timeControl: nil,
+            timeControl: clock?.timeControl,
             starred: false,
             tags: tagList,
             isUnpublished: publishedGameId == nil
