@@ -49,10 +49,10 @@ expect(typeof gameId === 'string', `couldn't create a game (${JSON.stringify(gam
 const atLimit = 'a'.repeat(MAX_LENGTH);
 const overLimit = 'a'.repeat(MAX_LENGTH + 1);
 
-const accepted = await player('POST', `/api/games/${gameId}/tags`, { tag: atLimit, isPublic: false });
+const accepted = await player('POST', `/api/games/${gameId}/tags`, { tag: atLimit, kind: 'other' });
 expect(accepted.status < 300, `a ${MAX_LENGTH}-character tag: got ${accepted.status} (${accepted.body?.error})`);
 
-const refused = await player('POST', `/api/games/${gameId}/tags`, { tag: overLimit, isPublic: false });
+const refused = await player('POST', `/api/games/${gameId}/tags`, { tag: overLimit, kind: 'other' });
 expect(refused.status === 400, `a ${MAX_LENGTH + 1}-character tag: got ${refused.status}`);
 expect(
   refused.body?.errorParams?.[0] === String(MAX_LENGTH),
@@ -73,7 +73,10 @@ expect(kept.length === 1 && kept[0].length === MAX_LENGTH, `only the tag within 
 
 const newGame = async (who, body) =>
   (await who('POST', '/api/games', { size: 9, mode: 'local', color: 'black', timeControl: 'unlimited', ...body })).body?.id;
-const tagIt = (who, id, tag, isPublic = false) => who('POST', `/api/games/${id}/tags`, { tag, isPublic });
+const tagIt = (who, id, tag, kind = 'other') => who('POST', `/api/games/${id}/tags`, { tag, kind });
+const retype = (who, tag, kind) => who('PATCH', `/api/tags/${encodeURIComponent(tag)}`, { kind });
+const kindOf = async (who, tag) =>
+  ((await who('GET', '/api/tags')).body?.tags ?? []).find((t) => t.tag.toLowerCase() === tag.toLowerCase())?.kind;
 const untag = (who, id, tag) => who('DELETE', `/api/games/${id}/tags/${encodeURIComponent(tag)}`);
 const remembers = async (who, tag) =>
   ((await who('GET', '/api/tags')).body?.tags ?? []).some((t) => t.tag.toLowerCase() === tag.toLowerCase());
@@ -92,18 +95,77 @@ expect(await remembers(player, 'twice'), 'a tag still on another game was forgot
 await untag(player, two, 'twice');
 expect(!(await remembers(player, 'twice')), 'a tag taken off its last game is still remembered');
 
-await tagIt(player, one, 'mixed', true);
-await tagIt(player, two, 'mixed');
-await untag(player, two, 'mixed');
-expect(await remembers(player, 'mixed'), 'a tag still shared on another of their games was forgotten');
-
-await tagIt(player, one, 'shared', true);
-await untag(player, one, 'shared');
-expect(await remembers(player, 'shared'), 'taking off a shared tag forgot it');
-
 // Removing a tag that isn't on the game says nothing about the others.
-await untag(player, two, 'shared');
-expect(await remembers(player, 'shared'), 'removing a tag the game never had forgot it');
+await tagIt(player, one, 'kept');
+await untag(player, two, 'kept');
+expect(await remembers(player, 'kept'), 'removing a tag the game never had forgot it');
+
+// --- One arena to a game ------------------------------------------------
+
+const arenaGame = await newGame(player);
+const firstArena = await tagIt(player, arenaGame, 'KataGo 18k', 'arena');
+expect(firstArena.body?.arena === 'KataGo 18k', `the arena reads ${JSON.stringify(firstArena.body?.arena)}`);
+expect(await kindOf(player, 'KataGo 18k') === 'arena', 'the vocabulary does not call it an arena');
+
+const second = await tagIt(player, arenaGame, 'KataGo 9k', 'arena');
+expect(second.status === 400, `a second arena on one game: got ${second.status}`);
+expect(
+  second.body?.errorParams?.[0] === 'KataGo 18k',
+  `the refusal should name the arena in the way: ${JSON.stringify(second.body)}`,
+);
+
+// An ordinary tag is not refused by a game that already has an arena, and
+// it does not become one.
+const alongside = await tagIt(player, arenaGame, 'evening');
+expect(alongside.body?.arena === 'KataGo 18k', 'an ordinary tag displaced the arena');
+
+// Taking the arena off is what makes room for another.
+await untag(player, arenaGame, 'katago 18k');
+const replaced = await tagIt(player, arenaGame, 'KataGo 9k', 'arena');
+expect(replaced.body?.arena === 'KataGo 9k', `after making room the arena reads ${JSON.stringify(replaced.body?.arena)}`);
+
+// A word already in the vocabulary keeps the kind it has there, whatever
+// the request asks for: adding a tag never quietly retypes it.
+const asArena = await tagIt(player, one, 'evening', 'arena');
+expect(asArena.body?.arena == null, 'an ordinary word was made an arena by asking');
+expect(await kindOf(player, 'evening') === 'other', 'the vocabulary was retyped by an add');
+
+// --- Moving a word between the two rows ---------------------------------
+// Done once, for every game that carries it.
+
+// A word on games that have no arena of their own promotes cleanly, and it
+// lands on every one of them.
+const lateOne = await newGame(player);
+const lateTwo = await newGame(player);
+await tagIt(player, lateOne, 'late');
+await tagIt(player, lateTwo, 'late');
+const promoted = await retype(player, 'LATE', 'arena');
+expect(promoted.status === 200, `promoting a tag: got ${promoted.status} (${promoted.body?.error})`);
+expect(await kindOf(player, 'late') === 'arena', 'the promotion did not reach the vocabulary');
+expect(
+  (await player('GET', `/api/games/${lateOne}`)).body?.arena === 'late'
+    && (await player('GET', `/api/games/${lateTwo}`)).body?.arena === 'late',
+  'the promotion did not reach every game carrying the word',
+);
+
+// And it is refused where some game would then be in two arenas, naming
+// the one in the way so it can be moved down first. 'evening' sits on the
+// game whose arena is already 'KataGo 9k'.
+const clash = await retype(player, 'evening', 'arena');
+expect(clash.status === 409, `promoting into a clash: got ${clash.status}`);
+expect(
+  clash.body?.errorParams?.[1] === 'KataGo 9k',
+  `the refusal should name the arena in the way: ${JSON.stringify(clash.body)}`,
+);
+expect(await kindOf(player, 'evening') === 'other', 'a refused promotion changed the vocabulary anyway');
+
+// Demoting never clashes, and it takes the word off every game's arena.
+expect((await retype(player, 'late', 'other')).status === 200, 'demoting a tag was refused');
+expect(
+  (await player('GET', `/api/games/${lateOne}`)).body?.arena === null,
+  'demoting left the word as a game\'s arena',
+);
+expect((await retype(player, 'never used', 'arena')).status === 404, 'a word not in the vocabulary was moved');
 
 // Deleting a game is not taking its tags off: those stay offered.
 const doomed = await newGame(player);
@@ -124,8 +186,21 @@ expect(await remembers(rival, 'ours'), "removing one player's tag forgot the oth
 const theirs = (await rival('GET', `/api/games/${against}`)).body?.tags ?? [];
 expect(theirs.includes('ours'), `the other player's tag left the game: ${JSON.stringify(theirs)}`);
 
+// And neither sees the other's: every tag is its owner's own, so the same
+// word on the same game is two tags, each visible to one person.
+await tagIt(player, against, 'mine only');
+const asRival = (await rival('GET', `/api/games/${against}`)).body?.tags ?? [];
+expect(!asRival.includes('mine only'), `the other player's tag is visible: ${JSON.stringify(asRival)}`);
+
+// An arena is each player's own too: the same game can be in one arena for
+// one of them and another for the other.
+await tagIt(player, against, 'my arena', 'arena');
+await tagIt(rival, against, 'their arena', 'arena');
+expect((await player('GET', `/api/games/${against}`)).body?.arena === 'my arena', 'the arena is not the viewer\'s own');
+expect((await rival('GET', `/api/games/${against}`)).body?.arena === 'their arena', 'the other arena was overwritten');
+
 if (failures.length === 0) {
-  console.log(`Tags are held to ${MAX_LENGTH} characters and forgotten with their last game (${checked} assertions).`);
+  console.log(`Tags: ${MAX_LENGTH} characters, one arena to a game, forgotten with their last game (${checked} assertions).`);
   process.exit(0);
 }
 console.log(`${failures.length} of ${checked} assertions failed:`);

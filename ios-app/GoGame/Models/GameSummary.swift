@@ -65,10 +65,18 @@ struct GameSummary: Codable, Identifiable {
     // Optional so the app still decodes against a server that predates
     // tags; tagList is what the views read.
     let tags: [String]?
+    // Which of them says what family of games this one belongs to, so a row
+    // can mark it the way the game's own sheet does. nil from a server that
+    // predates arenas, and for a game in none.
+    var arena: String?
     // True for a game kept on this phone that the server has never been
     // told about. Not part of what the server sends, and nil from it: a
     // game it knows about has been published by definition.
     let isUnpublished: Bool?
 
     var tagList: [String] { tags ?? [] }
+
+    func isArena(_ tag: String) -> Bool {
+        arena?.caseInsensitiveCompare(tag) == .orderedSame
+    }
 }

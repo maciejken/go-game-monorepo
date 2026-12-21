@@ -484,6 +484,14 @@ function pushToUser(userId: string, alert: string, data?: PushData): void {
 // off asynchronously after the human's move response already went out —
 // so the human backgrounding the app right after their own move would
 // otherwise never learn the computer replied.
+// " in Monday game" for a push, or "" when the person being notified has
+// not named it. Reads that person's own title and nobody else's, which is
+// what keeps a notification from carrying someone else's writing.
+function titleFor(gameId: string, recipientId: string, joiner = ' in '): string {
+  const title = getGameTitle(gameId, recipientId);
+  return title ? `${joiner}${title}` : '';
+}
+
 function notifyOpponentOfMove(game: Participants & { id: string; title: string | null }, moverColor: Color, nextColor: Color): void {
   const opponentId = nextColor === 'black' ? game.black_user_id : game.white_user_id;
   const moverId = moverColor === 'black' ? game.black_user_id : game.white_user_id;
@@ -492,7 +500,11 @@ function notifyOpponentOfMove(game: Participants & { id: string; title: string |
   }
 
   const moverName = aiDisplayName(moverId) ?? getUsername(moverId) ?? 'Your opponent';
-  pushToUser(opponentId, `${moverName} moved${game.title ? ` in ${game.title}` : ''} — it's your turn.`, {
+  // What the person being notified calls this game, never what the other
+  // one calls it: a push is the one place a title could reach somebody
+  // else's lock screen, which is the whole reason titles went private.
+  const where = titleFor(game.id, opponentId);
+  pushToUser(opponentId, `${moverName} moved${where} — it's your turn.`, {
     gameId: game.id,
   });
 }
@@ -508,7 +520,7 @@ function notifyOpponentOfResign(game: Participants & { id: string; title: string
   }
 
   const resignedName = getUsername(resignedId) ?? 'Your opponent';
-  pushToUser(opponentId, `${resignedName} resigned${game.title ? ` in ${game.title}` : ''}.`, { gameId: game.id });
+  pushToUser(opponentId, `${resignedName} resigned${titleFor(game.id, opponentId)}.`, { gameId: game.id });
 }
 
 // A pass is a turn like any other for the player waiting on it, so it is
@@ -527,7 +539,7 @@ function notifyOpponentOfPass(
   }
 
   const passerName = aiDisplayName(passerId) ?? getUsername(passerId) ?? 'Your opponent';
-  const where = game.title ? ` in ${game.title}` : '';
+  const where = titleFor(game.id, opponentId);
   pushToUser(
     opponentId,
     status === 'scoring'
@@ -553,7 +565,7 @@ function notifyOpponentOfReopenRequest(
   const requesterName = getUsername(requesterId) ?? 'Your opponent';
   pushToUser(
     opponentId,
-    `${requesterName} asked to reopen scoring${game.title ? ` in ${game.title}` : ''}.`,
+    `${requesterName} asked to reopen scoring${titleFor(game.id, opponentId)}.`,
     { gameId: game.id },
   );
 }
@@ -561,9 +573,12 @@ function notifyOpponentOfReopenRequest(
 // A new remote game has no prior move for notifyOpponentOfMove to hang an
 // "it's your turn" push off of — without this, the invited side never
 // learns about it until they happen to open the app themselves.
-function notifyOfInvite(inviterId: string, invitedId: string, gameId: string, title: string | null): void {
+// No title: the person being invited has not named this game — they have
+// only just heard of it — and the inviter's own name for it is not theirs
+// to be shown.
+function notifyOfInvite(inviterId: string, invitedId: string, gameId: string): void {
   const inviterName = getUsername(inviterId) ?? 'Someone';
-  pushToUser(invitedId, `${inviterName} invited you to a game${title ? ` — ${title}` : ''}.`, { gameId });
+  pushToUser(invitedId, `${inviterName} invited you to a game.`, { gameId });
 }
 
 interface InviteTarget {
@@ -663,6 +678,12 @@ const MAX_TITLE_LENGTH = 100;
 // deliberately multi-line one.)
 const MAX_TAG_LENGTH = 16;
 const MAX_TAGS_PER_GAME = 12;
+
+// What sort of tag a word is. 'arena' names the family of games a game
+// belongs to — one to a game, and what a progress chart is drawn of;
+// 'other' is every other label. Recorded once per word in its owner's
+// vocabulary, never per game: see the user_tags comment in db.ts.
+type TagKind = 'arena' | 'other';
 const TAG_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u;
 
 // Returns the tag as it should be stored, or null if it isn't a usable tag.
@@ -699,7 +720,7 @@ function searchQuery(rawQuery: unknown): string | null {
 // player's personal tags are no more searchable than they are visible.
 function matchesSearch(game: GameRow, query: string, viewerId: string | null): boolean {
   const haystack = [
-    game.title,
+    getGameTitle(game.id, viewerId),
     getUsername(game.black_user_id),
     getUsername(game.white_user_id),
     ...getGameTags(game.id, viewerId),
@@ -707,80 +728,131 @@ function matchesSearch(game: GameRow, query: string, viewerId: string | null): b
   return haystack.some((value) => value != null && value.toLowerCase().includes(query));
 }
 
-// A tag is either public (one row, owned by nobody, seen by anyone who can
-// see the game) or personal (one row per owner, seen only by them). Both
-// players can hold the same tag personally, so the same word can come back
-// twice — deduped on the key it is stored under, keeping the first.
-function getGameTags(gameId: string, viewerId: string | null): string[] {
-  const rows = db
-    .prepare(
-      `SELECT tag, tag_key FROM game_tags
-       WHERE game_id = ? AND (is_public = 1 OR user_id = ?)
-       ORDER BY created_at ASC`,
-    )
-    .all(gameId, viewerId ?? '') as { tag: string; tag_key: string }[];
-  // Keeps the first spelling of each key and drops later duplicates.
-  const byKey = new Map<string, string>();
-  for (const row of rows) {
-    if (!byKey.has(row.tag_key)) {
-      byKey.set(row.tag_key, row.tag);
-    }
+// What this viewer calls the game, or null. A title belongs to whoever
+// wrote it and is seen by them alone — it used to be one title on the games
+// row, written by either player and served to anyone who could load the
+// game at all, which made it something one person wrote and another was
+// shown. Nobody sees anybody else's any more.
+function getGameTitle(gameId: string, viewerId: string | null): string | null {
+  if (viewerId === null) {
+    return null;
   }
-  return [...byKey.values()];
+  const row = db
+    .prepare('SELECT title FROM game_titles WHERE game_id = ? AND user_id = ?')
+    .get(gameId, viewerId) as { title: string } | undefined;
+  return row?.title ?? null;
 }
 
-// Which of a game's tags are on it for both players, as opposed to being
-// one person's own. Returned alongside the tags rather than folded into
-// them: a tag is a string everywhere in both clients, and the clients
-// only need to know which of the strings they already have are shared.
-function getPublicGameTags(gameId: string): string[] {
-  const rows = db
-    .prepare('SELECT tag, tag_key FROM game_tags WHERE game_id = ? AND is_public = 1 ORDER BY created_at ASC')
-    .all(gameId) as { tag: string; tag_key: string }[];
-  const byKey = new Map<string, string>();
-  for (const row of rows) {
-    if (!byKey.has(row.tag_key)) {
-      byKey.set(row.tag_key, row.tag);
-    }
+// Writes this viewer's own title, or clears it. An empty title is no title:
+// the row goes rather than holding '', so "has a title" is one question.
+function setGameTitle(gameId: string, userId: string, title: string | null, now: number): void {
+  if (title === null) {
+    db.prepare('DELETE FROM game_titles WHERE game_id = ? AND user_id = ?').run(gameId, userId);
+    return;
   }
-  return [...byKey.values()];
-}
-
-// ownerId null means public: one row, no owner, visible to anyone who can
-// see the game.
-function addGameTag(gameId: string, tag: string, ownerId: string | null, now: number): void {
   db.prepare(
-    'INSERT OR IGNORE INTO game_tags (game_id, tag_key, tag, user_id, is_public, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(gameId, tag.toLowerCase(), tag, ownerId ?? '', ownerId === null ? 1 : 0, now);
+    `INSERT INTO game_titles (game_id, user_id, title, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(game_id, user_id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at`,
+  ).run(gameId, userId, title, now);
+}
+
+// Every tag belongs to whoever wrote it and is seen by them alone. Tags
+// were briefly shareable between the two players; they are not any more,
+// which makes a tag on a server game the same thing it has always been on a
+// game kept on the phone.
+function getGameTags(gameId: string, viewerId: string | null): string[] {
+  if (viewerId === null) {
+    return [];
+  }
+  return (
+    db
+      .prepare('SELECT tag FROM game_tags WHERE game_id = ? AND user_id = ? ORDER BY created_at ASC')
+      .all(gameId, viewerId) as { tag: string }[]
+  ).map((row) => row.tag);
+}
+
+// The one tag on this game that says which family of games it belongs to,
+// as its owner sees it, or null. Which tags are arenas is recorded once in
+// the owner's vocabulary rather than per game, so this is a join: see the
+// user_tags comment in db.ts for why it is kept there.
+//
+// LIMIT 1 is the rule, not a tie-break: a game has at most one arena tag,
+// which addGameTag and the kind change below are what enforce.
+function getGameArena(gameId: string, viewerId: string | null): string | null {
+  if (viewerId === null) {
+    return null;
+  }
+  const row = db
+    .prepare(
+      `SELECT t.tag FROM game_tags t
+         JOIN user_tags u ON u.user_id = t.user_id AND u.tag_key = t.tag_key
+        WHERE t.game_id = ? AND t.user_id = ? AND u.kind = 'arena'
+        ORDER BY t.created_at ASC
+        LIMIT 1`,
+    )
+    .get(gameId, viewerId) as { tag: string } | undefined;
+  return row?.tag ?? null;
+}
+
+// What sort of tag a word is to this user, or null if the word isn't in
+// their vocabulary yet.
+function tagKindOf(userId: string, tagKey: string): TagKind | null {
+  const row = db.prepare('SELECT kind FROM user_tags WHERE user_id = ? AND tag_key = ?').get(userId, tagKey) as
+    | { kind: string }
+    | undefined;
+  return row?.kind === 'arena' ? 'arena' : row === undefined ? null : 'other';
+}
+
+function addGameTag(gameId: string, tag: string, ownerId: string, now: number): void {
+  db.prepare(
+    'INSERT OR IGNORE INTO game_tags (game_id, tag_key, tag, user_id, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(gameId, tag.toLowerCase(), tag, ownerId, now);
 }
 
 // Adds to the user's own vocabulary, or counts another use of a tag already
-// in it. The casing and public/personal of the latest use win, so a tag
-// re-shared after being personal is offered back as a shared one.
-function rememberUserTag(userId: string, tag: string, isPublic: boolean, now: number): void {
+// in it. The casing of the latest use wins; the kind does not, because a
+// word is one sort of tag everywhere and moving it between the two is its
+// own deliberate act (PATCH /api/tags/:tag). Adding a tag you already have
+// therefore never quietly retypes it.
+function rememberUserTag(userId: string, tag: string, kind: TagKind, now: number): void {
   db.prepare(
-    `INSERT INTO user_tags (user_id, tag_key, tag, is_public, use_count, updated_at)
+    `INSERT INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at)
      VALUES (?, ?, ?, ?, 1, ?)
      ON CONFLICT(user_id, tag_key) DO UPDATE SET
        tag = excluded.tag,
-       is_public = excluded.is_public,
        use_count = use_count + 1,
        updated_at = excluded.updated_at`,
-  ).run(userId, tag.toLowerCase(), tag, isPublic ? 1 : 0, now);
+  ).run(userId, tag.toLowerCase(), tag, kind, now);
 }
 
-// Drops a tag from the user's own vocabulary once none of their games has it:
-// neither as their own, nor shared on a game they play in (a shared tag has
-// no owner, so one on their game may well be theirs).
+// Puts a word in the vocabulary if it isn't there, without counting a use
+// of it: for an arena named on a preset, which is a choice about games to
+// come rather than one that has been played. A word already known keeps
+// both its kind and its count.
+function ensureUserTag(userId: string, tag: string, kind: TagKind, now: number): void {
+  db.prepare(
+    'INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at) VALUES (?, ?, ?, ?, 0, ?)',
+  ).run(userId, tag.toLowerCase(), tag, kind, now);
+}
+
+// Drops a tag from the user's own vocabulary once none of their games has
+// it. Their own games are now the only ones it could be on.
 function forgetUnusedUserTag(userId: string, tagKey: string): void {
   db.prepare(
     `DELETE FROM user_tags
      WHERE user_id = ? AND tag_key = ?
        AND NOT EXISTS (
-         SELECT 1 FROM game_tags t JOIN games g ON g.id = t.game_id
-         WHERE t.tag_key = user_tags.tag_key
-           AND (t.user_id = user_tags.user_id
-                OR (t.is_public = 1 AND user_tags.user_id IN (g.black_user_id, g.white_user_id)))
+         SELECT 1 FROM game_tags t
+         WHERE t.tag_key = user_tags.tag_key AND t.user_id = user_tags.user_id
+       )
+       -- Except an arena their quick game names, which is a choice about
+       -- games to come: forgetting it would leave the preset pointing at a
+       -- word the vocabulary no longer calls an arena, and the next game
+       -- started from it would carry an ordinary tag instead.
+       AND NOT EXISTS (
+         SELECT 1 FROM quick_game_presets p
+         WHERE p.user_id = user_tags.user_id
+           AND lower(json_extract(p.tags, '$[0]')) = user_tags.tag_key
        )`,
   ).run(userId, tagKey);
 }
@@ -1219,7 +1291,7 @@ function deriveScoreBreakdown(game: GameRow): { black: number; white: number } |
 
 // Handicap stones are SGF setup properties (AB[]) on the root node, not
 // moves — the real move sequence starts with White, same as in the app.
-function generateSgf(game: GameRow): string {
+function generateSgf(game: GameRow, viewerId: string | null): string {
   const events = db.prepare(`
     SELECT event_type, payload FROM events WHERE game_id = ? ORDER BY move_number ASC
   `).all(game.id) as { event_type: string; payload: string }[];
@@ -1228,8 +1300,12 @@ function generateSgf(game: GameRow): string {
   if (game.handicap > 0) {
     rootProps.push(`HA[${game.handicap}]`);
   }
-  if (game.title) {
-    rootProps.push(`GN[${escapeSgfText(game.title)}]`);
+  // The downloader's own name for the game, if they gave it one. Never
+  // anyone else's: an SGF is a file that travels, and the title used to
+  // travel in it whoever asked for it.
+  const title = getGameTitle(game.id, viewerId);
+  if (title) {
+    rootProps.push(`GN[${escapeSgfText(title)}]`);
   }
   const blackName = getUsername(game.black_user_id);
   const whiteName = getUsername(game.white_user_id);
@@ -1820,6 +1896,7 @@ function deleteAccountRecords(userId: string): void {
       db.prepare('DELETE FROM events WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM snapshots WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM game_tags WHERE game_id = ?').run(game.id);
+      db.prepare('DELETE FROM game_titles WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM stars WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM vision_tokens WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM games WHERE id = ?').run(game.id);
@@ -1835,9 +1912,11 @@ function deleteAccountRecords(userId: string): void {
     // Both directions: the list they kept, and everyone else's entry for
     // them. Whoever takes this username next starts unblocked by all.
     db.prepare('DELETE FROM blocked_users WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId);
-    // Their personal tags on games that remain. A shared tag stays: it was
-    // put on the game for both players, and the other one still has it.
-    db.prepare('DELETE FROM game_tags WHERE user_id = ? AND is_public = 0').run(userId);
+    // Their tags on games that remain. Every tag is its owner's own, so
+    // this is all of them, and the other player's are untouched.
+    db.prepare('DELETE FROM game_tags WHERE user_id = ?').run(userId);
+    // Their names for the games that remain. The other player's are theirs.
+    db.prepare('DELETE FROM game_titles WHERE user_id = ?').run(userId);
     // An invitation nobody can accept any more.
     db.prepare("UPDATE games SET invited_user_id = NULL, invite_status = NULL WHERE invited_user_id = ? AND invite_status = 'pending'")
       .run(userId);
@@ -2111,9 +2190,9 @@ app.post('/api/reports', reportRateLimiter, (req, res) => {
   // Copied now, because none of it is guaranteed to be there later: the
   // game can be deleted (rejecting the invitation does it, and so does
   // blocking), and a title is usually changed once somebody complains.
-  // The tags are the ones this reporter could see, which is what they
-  // objected to.
-  const gameTitle = game ? game.title : null;
+  // Both are as the reporter saw them: their own title and their own tags,
+  // never the other player's, since neither is ever shown to anybody else.
+  const gameTitle = game ? getGameTitle(game.id, user.id) : null;
   const gameTags = game ? JSON.stringify(getGameTags(game.id, user.id)) : null;
 
   const reportId = randomUUID();
@@ -2515,13 +2594,14 @@ function quickGamePresetResponse(row: QuickGamePresetRow, saved = true) {
     katagoRank: row.katago_rank,
     color: row.color,
     opponentUsername: row.opponent_username,
-    tags: parsePresetTags(row.tags),
+    arena: parsePresetArena(row.tags),
     shakeToPlay: row.shake_to_play === 1,
   };
 }
 
 // Stored as JSON, so a hand-edited or pre-tags row shouldn't throw —
-// anything unreadable reads as "no tags".
+// anything unreadable reads as "no tags". Only parsePresetArena reads this
+// now; the column holds at most one tag going forward.
 function parsePresetTags(raw: string): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -2531,10 +2611,22 @@ function parsePresetTags(raw: string): string[] {
   }
 }
 
-// The same rules as a tag on a game: same charset, same length, same cap,
-// same case-insensitive dedupe — a preset's tags end up in game_tags
-// verbatim, so anything they'd reject there is rejected here.
-function sanitizePresetTags(rawTags: unknown): string[] {
+// A preset carries one tag, and it is an arena: the preset already fixes
+// the mode, the size, the opponent and the rank, so every game started from
+// it is one family of games — which is what an arena names. Other tags on
+// every game alike would say nothing that distinguishes them.
+//
+// The same rules as a tag on a game: same charset, same length — a
+// preset's arena ends up in game_tags verbatim, so anything that would be
+// rejected there is rejected here.
+function sanitizePresetArena(rawArena: unknown): string | null {
+  return sanitizeTag(rawArena);
+}
+
+// The tags that ride along on a game being created or published, which the
+// new-game form still offers several of: same charset, same length, same
+// cap, same case-insensitive dedupe as adding one afterwards would apply.
+function sanitizeGameTags(rawTags: unknown): string[] {
   if (!Array.isArray(rawTags)) {
     return [];
   }
@@ -2549,6 +2641,32 @@ function sanitizePresetTags(rawTags: unknown): string[] {
     }
   }
   return tags;
+}
+
+// Puts a game's opening set of tags on it, keeping to one arena among them:
+// whichever comes first stays an arena, and a second one is dropped rather
+// than quietly retyped, since the word is an arena everywhere it appears.
+function addInitialGameTags(gameId: string, tags: string[], userId: string, now: number): void {
+  let hasArena = false;
+  for (const tag of tags) {
+    const kind = tagKindOf(userId, tag.toLowerCase()) ?? 'other';
+    if (kind === 'arena') {
+      if (hasArena) {
+        continue;
+      }
+      hasArena = true;
+    }
+    addGameTag(gameId, tag, userId, now);
+    rememberUserTag(userId, tag, kind, now);
+  }
+}
+
+// A preset's arena is stored as the single element of the column that used
+// to hold its tags, so reading one is reading the first thing still in
+// there: a preset saved when they were a list keeps whichever tag came
+// first and drops the rest.
+function parsePresetArena(raw: string): string | null {
+  return parsePresetTags(raw)[0] ?? null;
 }
 
 app.get('/api/quick-game-preset', async (req, res) => {
@@ -2618,6 +2736,16 @@ app.put('/api/quick-game-preset', async (req, res) => {
     return;
   }
 
+  // Saving a preset is how a brand-new arena most often comes into being —
+  // the word may be on no game yet. Putting it in the vocabulary now is
+  // what gets it onto the arena row of the picker, and what makes a game
+  // started from this preset inherit it as an arena rather than as an
+  // ordinary tag. Deliberately not a use: the count is of games.
+  const presetArena = sanitizePresetArena(req.body?.arena);
+  if (presetArena !== null) {
+    ensureUserTag(user.id, presetArena, 'arena', Date.now());
+  }
+
   const row: QuickGamePresetRow = {
     mode,
     size,
@@ -2627,7 +2755,7 @@ app.put('/api/quick-game-preset', async (req, res) => {
     katago_rank: katagoRank,
     color,
     opponent_username: opponentUsername,
-    tags: JSON.stringify(sanitizePresetTags(req.body?.tags)),
+    tags: JSON.stringify(presetArena === null ? [] : [presetArena]),
     shake_to_play: req.body?.shakeToPlay === true ? 1 : 0,
   };
 
@@ -2714,9 +2842,9 @@ app.get('/api/games', (req, res) => {
     shortResult: deriveSgfResult(row),
     handicap: row.handicap,
     komi: resolveKomi(row),
-    title: row.title,
+    title: getGameTitle(row.id, currentUser?.id ?? null),
     tags: getGameTags(row.id, currentUser?.id ?? null),
-    publicTags: getPublicGameTags(row.id),
+    arena: getGameArena(row.id, currentUser?.id ?? null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     blackUsername: getUsername(row.black_user_id),
@@ -2842,7 +2970,7 @@ app.post('/api/games', async (req, res) => {
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    id, size, handicap, title, now, now, 'in_progress', blackUserId, whiteUserId,
+    id, size, handicap, null, now, now, 'in_progress', blackUserId, whiteUserId,
     preset ? timeControlName : null,
     preset ? preset.mainTimeSeconds : null,
     preset ? preset.byoyomiSeconds : null,
@@ -2879,15 +3007,21 @@ app.post('/api/games', async (req, res) => {
   // Optional, and validated exactly as POST /api/games/:id/tags would —
   // it exists so a quick game can arrive already labelled rather than
   // needing a follow-up request per tag.
-  for (const tag of sanitizePresetTags(req.body?.tags)) {
-    addGameTag(id, tag, user.id, now);
-    rememberUserTag(user.id, tag, false, now);
+  // An arena named here may be a word the vocabulary has never seen — the
+  // new-game form is a place one gets written for the first time. Recording
+  // it before the tags go on is what makes addInitialGameTags treat it as
+  // an arena rather than as an ordinary label.
+  const openingArena = sanitizePresetArena(req.body?.arena);
+  if (openingArena !== null) {
+    ensureUserTag(user.id, openingArena, 'arena', now);
   }
+  setGameTitle(id, user.id, title, now);
+  addInitialGameTags(id, sanitizeGameTags(req.body?.tags), user.id, now);
 
   broadcastGamesListUpdate();
 
   if (invitedOpponentId) {
-    notifyOfInvite(user.id, invitedOpponentId, id, title);
+    notifyOfInvite(user.id, invitedOpponentId, id);
   }
 
   res.status(201).json({
@@ -3009,7 +3143,7 @@ app.post('/api/games/:id/continue', async (req, res) => {
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      id, source.size, source.handicap, source.title, now, now, 'in_progress', source.black_user_id, source.white_user_id,
+      id, source.size, source.handicap, null, now, now, 'in_progress', source.black_user_id, source.white_user_id,
       // No clock, whatever the game it comes from had. A continuation is a
       // line being tried rather than a game being played for the record —
       // it counts towards no progress, which is what the series query says
@@ -3036,12 +3170,16 @@ app.post('/api/games/:id/continue', async (req, res) => {
       INSERT INTO snapshots (game_id, move_number, state, hash, created_at)
       SELECT ?, move_number, state, hash, ? FROM snapshots WHERE game_id = ? AND move_number <= ?
     `).run(id, now, source.id, events.at(-1)?.move_number ?? -1);
+    // Carried over from whoever is continuing it, which is the only title
+    // of the source they can see. The other player's name for the source is
+    // theirs, and a game they have not seen yet gets none from it.
+    setGameTitle(id, user.id, getGameTitle(source.id, user.id), now);
   })();
 
   broadcastGamesListUpdate();
 
   if (invitedOpponentId) {
-    notifyOfInvite(user.id, invitedOpponentId, id, source.title);
+    notifyOfInvite(user.id, invitedOpponentId, id);
   }
 
   res.status(201).json({ id });
@@ -3316,7 +3454,11 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   const id = randomUUID();
   const now = Date.now();
   const startedAt = importedStartTime(req.body?.startedAt, now);
-  const tags = sanitizePresetTags(req.body?.tags);
+  const tags = sanitizeGameTags(req.body?.tags);
+  // A game published from a phone brings the arena it belonged to there, so
+  // the family survives the move. Without it the word would arrive as an
+  // ordinary tag unless this account already called it an arena.
+  const publishedArena = sanitizePresetArena(req.body?.arena);
 
   // Both seats belong to whoever published it, exactly as a local game's do
   // (the other player may have no account here, and inventing one for them
@@ -3333,7 +3475,7 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
       // Dated when it was played, and updated when it arrived: the one is
       // the game's own time, the other this server's record of being told
       // about it.
-      id, size, handicap, title, startedAt, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank,
+      id, size, handicap, null, startedAt, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank,
       // A variation published from a device says so, so that trying a move
       // again is not counted as a game. The id is the device's own and need
       // not name a game this server holds; what it marks is that this one
@@ -3368,10 +3510,11 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
       `).run(id, event.moveNumber, event.eventType, JSON.stringify(event.payload), now);
     }
 
-    for (const tag of tags) {
-      addGameTag(id, tag, user.id, now);
-      rememberUserTag(user.id, tag, false, now);
+    if (publishedArena !== null) {
+      ensureUserTag(user.id, publishedArena, 'arena', now);
     }
+    setGameTitle(id, user.id, title, now);
+    addInitialGameTags(id, tags, user.id, now);
   })();
 
   broadcastGamesListUpdate();
@@ -3411,9 +3554,9 @@ app.get('/api/games/:id', (req, res) => {
     handicap: game.handicap,
     komi: resolveKomi(game),
     createdAt: game.created_at,
-    title: game.title,
+    title: getGameTitle(game.id, currentUser?.id ?? null),
     tags: getGameTags(game.id, currentUser?.id ?? null),
-    publicTags: getPublicGameTags(game.id),
+    arena: getGameArena(game.id, currentUser?.id ?? null),
     starred: isStarred(game.id, currentUser?.id ?? null),
     board,
     currentColor: getCurrentColor(turnMoveNumber(moveNumber, game.handicap)),
@@ -3450,7 +3593,7 @@ app.get('/api/games/:id', (req, res) => {
       .all(game.id)
       .map((row) => {
         const made = row as { id: string; title: string | null; created_at: number };
-        return { id: made.id, title: made.title, createdAt: made.created_at };
+        return { id: made.id, title: getGameTitle(made.id, currentUser?.id ?? null), createdAt: made.created_at };
       }),
     katagoRank: game.katago_rank,
     // The engine didn't answer in time for this game. Shown to the player so
@@ -3484,8 +3627,10 @@ app.patch('/api/games/:id', (req, res) => {
     return;
   }
 
+  // Their own title, not the game's: the other player's is theirs and is
+  // untouched, and neither of them ever sees it.
   const title = sanitizeTitle(req.body?.title);
-  db.prepare('UPDATE games SET title = ? WHERE id = ?').run(title, game.id);
+  setGameTitle(game.id, user.id, title, Date.now());
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -3519,30 +3664,45 @@ app.post('/api/games/:id/tags', (req, res) => {
   }
 
   const tagKey = tag.toLowerCase();
-  // Shared with the other player, or kept to yourself — the clients send
-  // this from which button was pressed (Share vs Add).
-  const isPublic = req.body?.isPublic === true;
+  // What sort of tag this is. A word already in the vocabulary keeps the
+  // kind it has there, whatever the request says: the clients offer arenas
+  // and other tags on separate rows, so a tag added from one of them is
+  // already of that sort, and changing it is PATCH /api/tags/:tag's job.
+  // The body only decides a word being written for the first time, which is
+  // which button was pressed (Arena vs Add).
+  const kind = tagKindOf(user.id, tagKey) ?? (req.body?.kind === 'arena' ? 'arena' : 'other');
   const existing = getGameTags(game.id, user.id);
+  const alreadyOnGame = existing.some((row) => row.toLowerCase() === tagKey);
   // The limit is checked against a tag that isn't already there, so
   // re-adding an existing one at the limit is a no-op rather than an error.
-  if (existing.length >= MAX_TAGS_PER_GAME && !existing.some((row) => row.toLowerCase() === tagKey)) {
+  if (existing.length >= MAX_TAGS_PER_GAME && !alreadyOnGame) {
     fail(res, 400, 'A game can have at most %@ tags', [MAX_TAGS_PER_GAME]);
     return;
   }
 
+  // One arena to a game: it says which family of games this is one of, and
+  // a game cannot be in two families at once. Named in the refusal, because
+  // the way out is to take that one off first and the player has to know
+  // which one it is.
+  const arena = getGameArena(game.id, user.id);
+  if (kind === 'arena' && arena !== null && arena.toLowerCase() !== tagKey) {
+    fail(res, 400, 'This game is already in the arena %@', [arena]);
+    return;
+  }
+
   const now = Date.now();
-  addGameTag(game.id, tag, isPublic ? null : user.id, now);
-  rememberUserTag(user.id, tag, isPublic, now);
+  addGameTag(game.id, tag, user.id, now);
+  rememberUserTag(user.id, tag, kind, now);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
 
-  res.json({ tags: getGameTags(game.id, user.id), publicTags: getPublicGameTags(game.id) });
+  res.json({ tags: getGameTags(game.id, user.id), arena: getGameArena(game.id, user.id) });
 });
 
 // The tags this user has used before, most-used first, for the clients to
-// offer back. Their own vocabulary only: a tag being public makes it
-// visible on a game, not a suggestion in someone else's list.
+// offer back — each with the sort of tag it is, which is what puts it on
+// the arena row or the one below it.
 app.get('/api/tags', (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {
@@ -3550,14 +3710,64 @@ app.get('/api/tags', (req, res) => {
   }
   const rows = db
     .prepare(
-      `SELECT tag, is_public, use_count FROM user_tags
+      `SELECT tag, kind, use_count FROM user_tags
        WHERE user_id = ?
        ORDER BY use_count DESC, updated_at DESC`,
     )
-    .all(user.id) as { tag: string; is_public: number; use_count: number }[];
+    .all(user.id) as { tag: string; kind: string; use_count: number }[];
   res.json({
-    tags: rows.map((row) => ({ tag: row.tag, isPublic: row.is_public === 1, count: row.use_count })),
+    tags: rows.map((row) => ({
+      tag: row.tag,
+      kind: row.kind === 'arena' ? 'arena' : 'other',
+      count: row.use_count,
+    })),
   });
+});
+
+// Moving a tag between the two rows: done once, for every game that carries
+// it, because a word is one sort of tag everywhere.
+//
+// Promoting one is refused when some game would then hold two arenas, and
+// the refusal names the arena standing in the way — demoting that one is
+// the way through, and the player cannot do it without being told which it
+// is. Demoting never conflicts with anything.
+app.patch('/api/tags/:tag', (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  const kind: TagKind = req.body?.kind === 'arena' ? 'arena' : 'other';
+  const tagKey = req.params.tag.trim().toLowerCase();
+  if (tagKindOf(user.id, tagKey) === null) {
+    fail(res, 404, 'Tag not found');
+    return;
+  }
+
+  if (kind === 'arena') {
+    const clash = db
+      .prepare(
+        `SELECT o.tag, COUNT(*) OVER () AS games FROM game_tags t
+           JOIN game_tags o ON o.game_id = t.game_id AND o.user_id = t.user_id AND o.tag_key != t.tag_key
+           JOIN user_tags u ON u.user_id = o.user_id AND u.tag_key = o.tag_key
+          WHERE t.user_id = ? AND t.tag_key = ? AND u.kind = 'arena'
+          ORDER BY o.created_at ASC`,
+      )
+      .get(user.id, tagKey) as { tag: string; games: number } | undefined;
+    if (clash) {
+      fail(res, 409, '%@ games are already in the arena %@', [String(clash.games), clash.tag]);
+      return;
+    }
+  }
+
+  db.prepare('UPDATE user_tags SET kind = ?, updated_at = ? WHERE user_id = ? AND tag_key = ?').run(
+    kind,
+    Date.now(),
+    user.id,
+    tagKey,
+  );
+  // Every game that carries it now reads differently, in both clients.
+  broadcastGamesListUpdate();
+  res.json({ tag: req.params.tag, kind });
 });
 
 app.delete('/api/games/:id/tags/:tag', (req, res) => {
@@ -3577,30 +3787,22 @@ app.delete('/api/games/:id/tags/:tag', (req, res) => {
   }
 
   // Matched on the same lowercased key the row is stored under, so removing
-  // works regardless of how the caller cased it. A public tag is shared, so
-  // either player can take it off the game; a personal one is only ever the
-  // owner's to remove, and the other player's copy is untouched either way.
+  // works regardless of how the caller cased it. Only ever the caller's own
+  // tag: the other player's copy of the same word is theirs, and untouched.
   const tagKey = req.params.tag.trim().toLowerCase();
   db.transaction(() => {
-    const hadOwn = db
-      .prepare('SELECT 1 FROM game_tags WHERE game_id = ? AND tag_key = ? AND user_id = ?')
-      .get(game.id, tagKey, user.id);
-    db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND (is_public = 1 OR user_id = ?)').run(
+    db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND user_id = ?').run(
       game.id,
       tagKey,
       user.id,
     );
-    // Only taking off one's own tag can forget it; removing a shared one
-    // leaves everybody's vocabulary as it was.
-    if (hadOwn) {
-      forgetUnusedUserTag(user.id, tagKey);
-    }
+    forgetUnusedUserTag(user.id, tagKey);
   })();
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
 
-  res.json({ tags: getGameTags(game.id, user.id), publicTags: getPublicGameTags(game.id) });
+  res.json({ tags: getGameTags(game.id, user.id), arena: getGameArena(game.id, user.id) });
 });
 
 // Anyone can star a game they're not playing in — it's how a game they're
@@ -3657,20 +3859,12 @@ app.delete('/api/games/:id/star', (req, res) => {
 // setup matches the preset exactly, because komi, handicap, board size
 // and opponent strength each move the margin on their own — a series that
 // mixes them measures the settings, not the player.
-// At most three, which is what the chart offers: a fourth narrowing is a
-// different question being asked of the same series.
-const MAX_PROGRESS_TAGS = 3;
-
-// The tags a progress request is for, from ?tags=a,b,c — keyed the way
-// game_tags keys them, so the comparison is the same case-insensitive one
-// a tag gets everywhere else.
-function parseProgressTags(raw: unknown): string[] {
-  const text = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.join(',') : '';
-  const keys = text
-    .split(',')
-    .map((tag) => tag.trim().toLowerCase())
-    .filter((tag) => tag.length > 0);
-  return [...new Set(keys)].slice(0, MAX_PROGRESS_TAGS);
+// One tag from the query string, keyed the way game_tags keys them so the
+// comparison is the same case-insensitive one a tag gets everywhere else.
+function parseProgressTag(raw: unknown): string | null {
+  const text = typeof raw === 'string' ? raw : Array.isArray(raw) ? (raw[0] ?? '') : '';
+  const key = text.trim().toLowerCase();
+  return key.length > 0 ? key : null;
 }
 
 app.get('/api/progress', async (req, res) => {
@@ -3689,25 +3883,26 @@ app.get('/api/progress', async (req, res) => {
   // a 19x19 alike and both are in the series, where a margin in points
   // isn't comparable between them. That is the person's to judge — the
   // settings belong to the preset, the progress to the tags.
-  const tags = parseProgressTags(req.query.tags);
-  if (tags.length === 0) {
-    res.json({ tags, games: [] });
+  // The arena is the series, and nothing is drawn without one: it names
+  // the family of games being asked about. The optional filter narrows it
+  // to those that also carry some other tag.
+  const arena = parseProgressTag(req.query.arena);
+  const filter = parseProgressTag(req.query.filter);
+  // A word that isn't an arena in this person's vocabulary selects no
+  // series at all, rather than quietly behaving like an ordinary tag —
+  // the kind is global, so one check answers it for every game.
+  if (arena === null || tagKindOf(user.id, arena) !== 'arena') {
+    res.json({ arena: null, filter: null, games: [] });
     return;
   }
 
-  // Every tag, not any of them: a second tag narrows the series. A
-  // personal tag counts only for whoever owns it, exactly as it does
-  // when a game lists its own.
-  const owned = tags
-    .map(
-      () => `AND EXISTS (
+  const narrowed = filter === null
+    ? ''
+    : `AND EXISTS (
             SELECT 1 FROM game_tags
              WHERE game_tags.game_id = games.id
-               AND game_tags.tag_key = ?
-               AND (game_tags.is_public = 1 OR game_tags.user_id = ?)
-          )`,
-    )
-    .join('\n        ');
+               AND game_tags.tag_key = ? AND game_tags.user_id = ?
+          )`;
 
   const candidates = db
     .prepare(
@@ -3715,10 +3910,21 @@ app.get('/api/progress', async (req, res) => {
         WHERE (black_user_id = ? OR white_user_id = ?)
           AND status = 'finished' AND end_reason = 'scoring'
           AND continued_from IS NULL
-          ${owned}
+          AND EXISTS (
+            SELECT 1 FROM game_tags
+             WHERE game_tags.game_id = games.id
+               AND game_tags.tag_key = ? AND game_tags.user_id = ?
+          )
+          ${narrowed}
         ORDER BY created_at`,
     )
-    .all(user.id, user.id, ...tags.flatMap((tag) => [tag, user.id])) as GameRow[];
+    .all(
+      user.id,
+      user.id,
+      arena,
+      user.id,
+      ...(filter === null ? [] : [filter, user.id]),
+    ) as GameRow[];
 
   const series = candidates
     .map((game) => {
@@ -3734,10 +3940,12 @@ app.get('/api/progress', async (req, res) => {
       const mine = game.white_user_id === user.id && game.black_user_id !== user.id ? !blackWon : blackWon;
       return {
         gameId: game.id,
-        title: game.title,
-        // The game's tags, as the caller can see them: shared ones and
-        // their own, oldest first.
-        tags: getGameTags(game.id, user.id),
+        title: getGameTitle(game.id, user.id),
+        // The game's other tags, oldest first — the arena itself left out.
+        // Every game here carries it, so it divides nothing, and leaving it
+        // out is what keeps it from ever turning up as a comparison in the
+        // choice-tag analysis.
+        tags: getGameTags(game.id, user.id).filter((tag) => tag.toLowerCase() !== arena),
         // When it was played, for the list's own date. The series is in
         // this order, so the dates down the list are in it too.
         startedAt: game.created_at,
@@ -3753,7 +3961,7 @@ app.get('/api/progress', async (req, res) => {
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  res.json({ tags, games: series });
+  res.json({ arena, filter, games: series });
 });
 
 app.get('/api/games/:id/history', (req, res) => {
@@ -3807,7 +4015,10 @@ app.get('/api/games/:id/sgf', (req, res) => {
     return;
   }
 
-  const safeName = game.title?.replace(/[^a-zA-Z0-9-_ ]/g, '').trim();
+  // Named after the downloader's own title, for the same reason the GN
+  // property is — the filename is as visible as the file.
+  const viewerId = getSessionUser(req)?.id ?? null;
+  const safeName = getGameTitle(game.id, viewerId)?.replace(/[^a-zA-Z0-9-_ ]/g, '').trim();
   const filename = `${safeName || game.id}.sgf`;
 
   // application/x-go-sgf isn't a MIME type browsers recognize, which made
@@ -3816,7 +4027,7 @@ app.get('/api/games/:id/sgf', (req, res) => {
   // and SGF is plain text anyway.
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.send(generateSgf(game));
+  res.send(generateSgf(game, viewerId));
 });
 
 // Shared by the plain delete route below and respond-invite's rejection —
@@ -3827,6 +4038,7 @@ function deleteGameRecord(gameId: string): void {
   db.prepare('DELETE FROM snapshots WHERE game_id = ?').run(gameId);
 
   db.prepare('DELETE FROM game_tags WHERE game_id = ?').run(gameId);
+  db.prepare('DELETE FROM game_titles WHERE game_id = ?').run(gameId);
   db.prepare('DELETE FROM stars WHERE game_id = ?').run(gameId);
   // A token for a game that no longer exists can't authorize anything, but
   // there is no reason to keep the row around either.
@@ -3899,7 +4111,7 @@ app.post('/api/games/:id/respond-invite', (req, res) => {
   broadcastGamesListUpdate();
   if (inviterId) {
     const invitedName = getUsername(user.id) ?? 'The invited player';
-    pushToUser(inviterId, `${invitedName} declined your invitation${game.title ? ` to ${game.title}` : ''}.`, {
+    pushToUser(inviterId, `${invitedName} declined your invitation${titleFor(game.id, inviterId, ' to ')}.`, {
       gameId: game.id,
     });
   }
@@ -4235,7 +4447,7 @@ app.post('/api/games/:id/scoring-confirm', (req, res) => {
     // The one who agreed first is not looking at the game; the second to
     // agree just ended it. Told, with the result.
     if (opponentId) {
-      pushToUser(opponentId, `Scoring is done${game.title ? ` in ${game.title}` : ''}: ${finished.result}.`, {
+      pushToUser(opponentId, `Scoring is done${titleFor(game.id, opponentId)}: ${finished.result}.`, {
         gameId: game.id,
       });
     }
@@ -4253,7 +4465,7 @@ app.post('/api/games/:id/scoring-confirm', (req, res) => {
     const name = getUsername(color === 'black' ? game.black_user_id : game.white_user_id) ?? 'Your opponent';
     pushToUser(
       opponentId,
-      `${name} agrees with the score${game.title ? ` in ${game.title}` : ''} — check the marks and confirm.`,
+      `${name} agrees with the score${titleFor(game.id, opponentId)} — check the marks and confirm.`,
       { gameId: game.id },
     );
   }

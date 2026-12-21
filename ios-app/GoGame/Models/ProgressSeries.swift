@@ -1,7 +1,8 @@
 import Foundation
 
 // Mirrors GET /api/progress: the games that count towards the progress
-// chart, narrowed server-side to the tags asked for.
+// chart, narrowed server-side to one arena and, if asked for, to those of
+// its games that also carry some other tag.
 //
 // Tags rather than the quick game preset's settings, because a game the
 // phone plays itself is configured on the phone and reaches the server
@@ -22,9 +23,10 @@ struct ProgressGame: Codable, Identifiable {
     // negative a loss, and zero the tie that only a whole-number komi can
     // produce. A game with no number to it at all — a resignation, a loss
     // on time — isn't in the series.
-    // The game's tags, first one first, as the server's own order has
-    // them. nil from a server that predates them — which is not the same
-    // as a game with none.
+    // The game's other tags, first one first, as the server's own order
+    // has them — the arena itself left out, since every game here carries
+    // it and it divides nothing. nil from a server that predates them,
+    // which is not the same as a game with none.
     let tags: [String]?
     let margin: Double
     // nil for a game played alone, where there is no other player.
@@ -37,8 +39,10 @@ struct ProgressGame: Codable, Identifiable {
 }
 
 struct ProgressSeries: Codable {
-    // The tags the server narrowed by, as it read them: lowercase, and
-    // capped at the same three the chart offers.
-    let tags: [String]
+    // The arena the series is of and the tag it was narrowed by, as the
+    // server read them: lowercase. A null arena is the server saying it
+    // had nothing to draw — the word asked for is not an arena.
+    let arena: String?
+    let filter: String?
     let games: [ProgressGame]
 }

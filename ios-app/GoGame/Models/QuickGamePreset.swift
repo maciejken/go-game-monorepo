@@ -46,9 +46,11 @@ struct QuickGamePreset: Codable, Equatable {
     var katagoRank: String?
     var color: String
     var opponentUsername: String?
-    // Stamped onto every game this preset starts, so quick games are
-    // findable as a group afterwards.
-    var tags: [String]
+    // The arena stamped onto every game this preset starts. One tag, and an
+    // arena: the preset already fixes the mode, the size, the opponent and
+    // the rank, so the games it starts are one family — which is what an
+    // arena names. nil for a preset that names none.
+    var arena: String?
     var shakeToPlay: Bool
     /// Whether anybody saved this, or it is the one the server hands an
     /// account that never has. Read from a response only — it is sent back
@@ -69,7 +71,7 @@ struct QuickGamePreset: Codable, Equatable {
         katagoRank: nil,
         color: "black",
         opponentUsername: nil,
-        tags: [],
+        arena: nil,
         shakeToPlay: false
     )
 
@@ -107,7 +109,7 @@ struct QuickGamePreset: Codable, Equatable {
         katagoRank: KataGo.weakestRank,
         color: "black",
         opponentUsername: nil,
-        tags: [],
+        arena: nil,
         shakeToPlay: false
     )
 

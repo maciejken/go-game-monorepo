@@ -85,6 +85,20 @@ db.exec(`
     PRIMARY KEY (game_id, tag_key)
   );
 
+  -- What each player calls a game. One row per (game, viewer), exactly as
+  -- game_tags is keyed, because a title is the same sort of thing as a tag:
+  -- something a person wrote for themselves. It used to be one title on the
+  -- games row, shared by both players and readable by anyone who could load
+  -- the game — which made it content one person wrote and another was shown.
+  -- Nobody sees anybody else's any more.
+  CREATE TABLE IF NOT EXISTS game_titles (
+    game_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+  );
+
   -- One saved new-game configuration per user, for the iOS app's shake-to-
   -- play gesture: shaking creates a game from this rather than walking
   -- through the new-game form. Server-side rather than device-local so it
@@ -123,13 +137,20 @@ db.exec(`
   -- the clients can offer them back sorted by popularity. Separate from
   -- game_tags because it outlives the games themselves: deleting the one
   -- game a tag was used on shouldn't erase the tag from the user's own
-  -- vocabulary. Taking one's own tag off the last game that has it does. is_public records how they last added it, which is what a
-  -- suggestion re-adds it as.
+  -- vocabulary. Taking one's own tag off the last game that has it does.
+  --
+  -- kind is what sort of tag the word is, and this row is the only place
+  -- it is recorded: 'arena' for the family a game belongs to (one to a
+  -- game, and what a progress chart is drawn of), 'other' for anything
+  -- else. It lives here rather than on each game_tags row because a word
+  -- is one sort of tag everywhere or nowhere — moving it between the two
+  -- is one update here, not one per game — and because a copy per game is
+  -- a copy that can drift.
   CREATE TABLE IF NOT EXISTS user_tags (
     user_id TEXT NOT NULL,
     tag_key TEXT NOT NULL,
     tag TEXT NOT NULL,
-    is_public INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'other',
     use_count INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, tag_key)
@@ -334,13 +355,175 @@ if (!gameTagColumns.has('user_id')) {
 
   // Seed each user's vocabulary from the tags they just inherited, so the
   // suggestion list isn't empty on the first run after this migration.
+  //
+  // Writes `kind`, which came later than this block: on a database old
+  // enough to reach here, user_tags is already the current shape, because
+  // CREATE TABLE above made it. (It spelled is_public when this was
+  // written; the column was dropped with public tags.)
   db.exec(`
-    INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, is_public, use_count, updated_at)
-    SELECT user_id, tag_key, MIN(tag), 0, COUNT(*), MAX(created_at)
+    INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at)
+    SELECT user_id, tag_key, MIN(tag), 'other', COUNT(*), MAX(created_at)
     FROM game_tags
     WHERE user_id != ''
     GROUP BY user_id, tag_key;
   `);
+}
+
+// Tags were briefly public (one row everyone who could see the game saw) or
+// personal. Public tags are gone: every tag is its owner's own, which is
+// what the progress charts always treated them as, and what a tag on a game
+// kept on the phone has always been. In their place a tag has a kind, held
+// once in the owner's vocabulary (see user_tags above).
+//
+// Each public tag becomes personal to every human player of its game, so
+// nobody loses sight of a tag they can see today — the same fan-out the
+// migration above did, for the same reason. A public tag on a game with no
+// human player at all has nobody to belong to any more and is dropped;
+// those games predate accounts, and the tag was only ever visible because
+// it was public.
+//
+// Both tables are rebuilt rather than altered: is_public is being removed,
+// and the kind replacing it is not a rename of it — every existing tag
+// becomes 'other', since which of them is meant to be an arena is a
+// judgement only the player can make.
+const gameTagKindColumns = new Set(
+  (db.prepare('PRAGMA table_info(game_tags)').all() as { name: string }[]).map((column) => column.name),
+);
+if (gameTagKindColumns.has('is_public')) {
+  const aiUserIds = new Set(
+    (
+      db
+        .prepare("SELECT id FROM users WHERE username IN ('gnugo', 'katago')")
+        .all() as { id: string }[]
+    ).map((row) => row.id),
+  );
+  db.exec(`
+    CREATE TABLE game_tags_new (
+      game_id TEXT NOT NULL,
+      tag_key TEXT NOT NULL,
+      tag TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (game_id, tag_key, user_id)
+    );
+  `);
+  const legacy = db.prepare('SELECT game_id, tag_key, tag, user_id, is_public, created_at FROM game_tags').all() as {
+    game_id: string;
+    tag_key: string;
+    tag: string;
+    user_id: string;
+    is_public: number;
+    created_at: number;
+  }[];
+  const gameOwners = db.prepare('SELECT black_user_id, white_user_id FROM games WHERE id = ?');
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO game_tags_new (game_id, tag_key, tag, user_id, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  const migrate = db.transaction(() => {
+    for (const row of legacy) {
+      if (row.user_id !== '') {
+        insert.run(row.game_id, row.tag_key, row.tag, row.user_id, row.created_at);
+        continue;
+      }
+      const owners = gameOwners.get(row.game_id) as
+        | { black_user_id: string | null; white_user_id: string | null }
+        | undefined;
+      const humans = [owners?.black_user_id, owners?.white_user_id].filter(
+        (id): id is string => id != null && !aiUserIds.has(id),
+      );
+      for (const userId of new Set(humans)) {
+        insert.run(row.game_id, row.tag_key, row.tag, userId, row.created_at);
+      }
+    }
+  });
+  migrate();
+  db.exec('DROP TABLE game_tags; ALTER TABLE game_tags_new RENAME TO game_tags;');
+}
+
+// The vocabulary's half of the same change. use_count and the casing are
+// carried over untouched; only how the tag was last shared is dropped, and
+// every tag starts out an ordinary one.
+const userTagColumns = new Set(
+  (db.prepare('PRAGMA table_info(user_tags)').all() as { name: string }[]).map((column) => column.name),
+);
+if (userTagColumns.has('is_public')) {
+  db.exec(`
+    CREATE TABLE user_tags_new (
+      user_id TEXT NOT NULL,
+      tag_key TEXT NOT NULL,
+      tag TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'other',
+      use_count INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, tag_key)
+    );
+    INSERT INTO user_tags_new (user_id, tag_key, tag, kind, use_count, updated_at)
+      SELECT user_id, tag_key, tag, 'other', use_count, updated_at FROM user_tags;
+    DROP TABLE user_tags;
+    ALTER TABLE user_tags_new RENAME TO user_tags;
+  `);
+
+  // A public tag the fan-out above handed to a player may be one their
+  // vocabulary never held: it was the other player who wrote it. Seeding
+  // again picks those up, so every tag a player can now see is a tag they
+  // can offer back.
+  db.exec(`
+    INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at)
+    SELECT user_id, tag_key, MIN(tag), 'other', COUNT(*), MAX(created_at)
+    FROM game_tags
+    GROUP BY user_id, tag_key;
+  `);
+}
+
+// A game's title was one row on `games`, written by either player and
+// served to anyone who could load the game. Titles are now each player's
+// own, held in game_titles above.
+//
+// Every existing title becomes the title of each human player of its game,
+// so nobody loses sight of a name they can read today — the same fan-out
+// public tags got, for the same reason. A title on a game with no human
+// player at all has nobody to belong to and is left behind; those games
+// predate accounts.
+//
+// Each title is cleared from `games` as it is handed over, and that is what
+// says the migration has run — the same trick the favourite_tag migration
+// below uses, and for the same reason. Keying on "game_titles is empty"
+// instead would resurrect every title the moment somebody deleted all of
+// theirs, which is the one thing a migration must never do.
+const splitTitles = db
+  .prepare("SELECT COUNT(*) AS count FROM games WHERE title IS NOT NULL AND title != ''")
+  .get() as { count: number };
+if (splitTitles.count > 0) {
+  const aiTitleUserIds = new Set(
+    (
+      db
+        .prepare("SELECT id FROM users WHERE username IN ('gnugo', 'katago')")
+        .all() as { id: string }[]
+    ).map((row) => row.id),
+  );
+  const titled = db
+    .prepare("SELECT id, title, black_user_id, white_user_id, updated_at FROM games WHERE title IS NOT NULL AND title != ''")
+    .all() as {
+    id: string;
+    title: string;
+    black_user_id: string | null;
+    white_user_id: string | null;
+    updated_at: number;
+  }[];
+  const insertTitle = db.prepare(
+    'INSERT OR IGNORE INTO game_titles (game_id, user_id, title, updated_at) VALUES (?, ?, ?, ?)',
+  );
+  db.transaction(() => {
+    for (const row of titled) {
+      const humans = [row.black_user_id, row.white_user_id].filter(
+        (id): id is string => id != null && !aiTitleUserIds.has(id),
+      );
+      for (const userId of new Set(humans)) {
+        insertTitle.run(row.id, userId, row.title, row.updated_at);
+      }
+    }
+    db.prepare("UPDATE games SET title = NULL WHERE title IS NOT NULL").run();
+  })();
 }
 
 // Per-game GNU Go difficulty (1-10, GTP --level) — NULL means "use the

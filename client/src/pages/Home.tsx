@@ -591,7 +591,10 @@ function GameListItem({ game }: GameListItemProps) {
         {game.tags.length > 0 && (
           <ul className="tag-chips tag-chips--readonly">
             {game.tags.map((tag) => (
-              <li key={tag} className="tag-chip">
+              <li
+                key={tag}
+                className={`tag-chip${game.arena?.toLowerCase() === tag.toLowerCase() ? ' tag-chip--arena' : ''}`}
+              >
                 {tag}
               </li>
             ))}

@@ -65,8 +65,15 @@ const shared = (await leaver('POST', '/api/games', {
 })).body;
 await stayer('POST', `/api/games/${shared.id}/respond-invite`, { accept: true });
 await leaver('POST', `/api/games/${shared.id}/moves`, { x: 3, y: 3, color: 'black' });
-await leaver('POST', `/api/games/${shared.id}/tags`, { tag: 'mine', isPublic: false });
-await leaver('POST', `/api/games/${shared.id}/tags`, { tag: 'ours', isPublic: true });
+// One tag each, on the same game. Every tag is its owner's own now, so
+// these two never see each other's — which is the thing to check survives
+// the deletion correctly.
+await leaver('POST', `/api/games/${shared.id}/tags`, { tag: 'mine', kind: 'other' });
+await stayer('POST', `/api/games/${shared.id}/tags`, { tag: 'theirs', kind: 'arena' });
+// A title each, for the same reason: neither player is shown the other's,
+// and the one still here must keep theirs.
+await leaver('PATCH', `/api/games/${shared.id}`, { title: 'Going' });
+await stayer('PATCH', `/api/games/${shared.id}`, { title: 'Staying' });
 await leaver('PUT', '/api/quick-game-preset', { mode: 'local', size: 9, handicap: 0, komi: 6.5 });
 
 // --- A preset only ever offers a game this server can start -------------
@@ -134,20 +141,25 @@ expect(
 );
 // The board is untouched: deleting an account is not editing a game.
 expect(sharedNow.body?.board?.[3]?.[3] === 'black', 'shared game: the moves went with the account');
-// A tag put on the game for both players belongs to the one still here.
+// The tag belonging to the player still here is untouched by the other's
+// deletion, and it is still their arena.
 expect(
-  Array.isArray(sharedNow.body?.tags) && sharedNow.body.tags.includes('ours'),
-  `shared game: shared tags are ${JSON.stringify(sharedNow.body?.tags)}, expected to keep "ours"`,
+  Array.isArray(sharedNow.body?.tags) && sharedNow.body.tags.includes('theirs'),
+  `shared game: tags are ${JSON.stringify(sharedNow.body?.tags)}, expected to keep "theirs"`,
 );
-// And it is reported as shared, which is what the clients mark it by.
 expect(
-  Array.isArray(sharedNow.body?.publicTags) && sharedNow.body.publicTags.includes('ours'),
-  `shared game: publicTags ${JSON.stringify(sharedNow.body?.publicTags)}, expected to include "ours"`,
+  sharedNow.body?.arena === 'theirs',
+  `shared game: arena ${JSON.stringify(sharedNow.body?.arena)}, expected "theirs"`,
 );
-// The leaver's personal tag went with them, and was never shared.
+// The leaver's tag went with them — and was never visible here anyway.
 expect(
-  !sharedNow.body?.publicTags?.includes('mine') && !sharedNow.body?.tags?.includes('mine'),
-  'shared game: the deleted account\'s personal tag is still on it',
+  !sharedNow.body?.tags?.includes('mine'),
+  'shared game: the deleted account\'s tag is still on it',
+);
+// Their title is the one they wrote, untouched by the other's deletion.
+expect(
+  sharedNow.body?.title === 'Staying',
+  `shared game: title reads ${JSON.stringify(sharedNow.body?.title)}, expected "Staying"`,
 );
 
 // Nobody can find or invite what is left.

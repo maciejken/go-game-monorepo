@@ -83,19 +83,18 @@ struct GameState: Codable {
     // Short shared labels both players can edit, searchable from the game
     // list. Optional for the same reason as createdAt above.
     var tags: [String]?
-    // Which of those tags are on the game for both players rather than
-    // being one person's own. A subset of `tags`, sent separately so a
-    // tag stays a plain string everywhere else. Optional for a server
-    // that predates it.
-    var publicTags: [String]?
+    // Which of those tags names the family of games this one belongs to —
+    // one at most. Sent separately so a tag stays a plain string
+    // everywhere else. Optional for a server that predates it.
+    var arena: String?
     // Whether this game is one of the viewer's favourites. Optional for the
     // same reason as the two fields above.
     var starred: Bool?
 
     var tagList: [String] { tags ?? [] }
 
-    func isPublicTag(_ tag: String) -> Bool {
-        (publicTags ?? []).contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+    func isArena(_ tag: String) -> Bool {
+        arena?.caseInsensitiveCompare(tag) == .orderedSame
     }
 
     // Clock fields — mirrors client/src/services/api.ts's ClockFields. A
@@ -112,14 +111,23 @@ struct GameState: Codable {
     let turnStartedAt: Int?
 }
 
-// A game's tags and which of them are shared, as the tag endpoints
-// answer. The shared ones are a subset of the first list.
+// What sort of tag a word is. An arena names the family of games a game is
+// one of — one to a game, and what a progress chart is drawn of; everything
+// else is an ordinary tag. The sort belongs to the word rather than to any
+// one game, so moving it between the two is done once, wherever it appears.
+enum TagKind: String, Codable, Hashable {
+    case arena
+    case other
+}
+
+// A game's tags and which of them is its arena, as the tag endpoints
+// answer. The arena, when there is one, is also in the first list.
 struct GameTags: Codable {
     let tags: [String]
-    let publicTags: [String]?
+    let arena: String?
 
-    func isPublic(_ tag: String) -> Bool {
-        (publicTags ?? []).contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+    func isArena(_ tag: String) -> Bool {
+        arena?.caseInsensitiveCompare(tag) == .orderedSame
     }
 }
 
@@ -181,10 +189,11 @@ struct ReopenScoringResponse: Codable {
     let status: String?
 }
 
-// One entry in a user's own tag vocabulary: how they last added it, and how
-// often, which is the order the suggestions come back in.
+// One entry in a user's own tag vocabulary: what sort of tag it is, which
+// is the row of the picker it belongs on, and how often it has been used,
+// which is the order the suggestions come back in.
 struct TagSuggestion: Decodable, Hashable {
     let tag: String
-    let isPublic: Bool
+    let kind: TagKind
     let count: Int
 }

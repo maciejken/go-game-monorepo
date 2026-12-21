@@ -39,38 +39,39 @@ struct ProgressChartView: View {
     /// series: a game played on the server has no leads until somebody
     /// opens its review.
     @State private var mistakes: [String: Float] = [:]
-    // What has been picked here, if anything. Nil is the untouched state,
-    // and it means the preset's own tags — the lasting choice is made
+    // Which arena has been picked here, if any. Nil is the untouched
+    // state, and it means the preset's own — the lasting choice is made
     // where the games are made, and picking here overrides it for the
     // visit. Computed rather than seeded on load, so it is right whenever
     // the preset arrives and there is no moment where it is neither.
-    @State private var picked: [String]?
-    /// Every tag this person has used, most-used first — the choices the
-    /// row offers. From the account rather than from the series, which is
-    /// now only ever the games one selection of tags matched: choosing
-    /// from it could never reach any other tag.
+    @State private var pickedArena: String??
+    /// The tag the series is narrowed by, if any. Nothing seeds this: the
+    /// arena is what the chart is of, and narrowing it is always a question
+    /// asked here rather than one a preset could have answered.
+    @State private var filter: String?
+    /// Every tag this person has used, most-used first, each with the sort
+    /// of tag it is — the choices the two rows offer. From the account
+    /// rather than from the series, which is now only ever the games one
+    /// arena holds: choosing from it could never reach any other tag.
     /// Nil until it has been fetched, so that "no tags yet" is only ever
     /// said once it is known to be true.
-    @State private var vocabulary: [String]?
+    @State private var vocabulary: [TagSuggestion]?
 
-    /// The tags the chart is of: what was picked here, or failing that the
-    /// preset's own. The preset's are capped like any other selection.
-    private var filterTags: [String] {
-        picked ?? Array(presetTags.prefix(Self.maxFilterTags))
+    /// The arena the chart is of: what was picked here, or failing that the
+    /// preset's own.
+    private var arena: String? {
+        pickedArena ?? presetArena
     }
 
     /// The preset that counts right now, which is the one the preset page
     /// edits — not the account's. A quick game the phone plays itself is
-    /// kept on the phone, so reading the account's would show tags the
+    /// kept on the phone, so reading the account's would show the arena the
     /// person last saved for a different game, or none at all.
-    private var presetTags: [String] {
-        quickGame.inForce(signedIn: session.currentUser != nil)?.tags ?? []
+    private var presetArena: String? {
+        quickGame.inForce(signedIn: session.currentUser != nil)?.arena
     }
-
-    /// At most three. The chart is read as one series, and a fourth
-    /// narrowing is really a different question being asked of it — three
-    /// is also what a row under it shows.
-    private static let maxFilterTags = 3
+    /// How many of a game's other tags a row in the list shows.
+    private static let maxRowTags = 3
     /// What both charts reserve for a y-axis label. Wide enough for a
     /// margin in the hundreds; anything longer shrinks to fit rather than
     /// widening the gutter and breaking the alignment it is here for.
@@ -107,58 +108,91 @@ struct ProgressChartView: View {
         var id: String { game.gameId }
     }
 
-    /// What the row offers: the vocabulary, with any chosen tag that isn't
-    /// in it added — a preset tag no game carries yet is still a filter,
-    /// and a filter you cannot see is one you cannot undo.
-    private var tagChoices: [String] {
-        var choices = vocabulary ?? []
-        for tag in filterTags where !choices.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
-            choices.append(tag)
+    /// The arenas to choose between: the vocabulary's, with the one in hand
+    /// added if it isn't among them — a preset's arena that no game carries
+    /// yet is still the chart's, and a choice you cannot see is one you
+    /// cannot undo.
+    private var arenaChoices: [String] {
+        var choices = (vocabulary ?? []).filter { $0.kind == .arena }.map(\.tag)
+        if let arena, !choices.contains(where: { $0.caseInsensitiveCompare(arena) == .orderedSame }) {
+            choices.append(arena)
         }
         return choices
     }
 
-    private func isChosen(_ tag: String) -> Bool {
-        filterTags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
-    }
-
-    private func toggle(_ tag: String) {
-        var tags = filterTags
-        if let at = tags.firstIndex(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
-            tags.remove(at: at)
-        } else if tags.count < Self.maxFilterTags {
-            tags.append(tag)
+    /// What the series can be narrowed by: the ordinary tags the games in
+    /// hand actually carry. Read off the series rather than the vocabulary,
+    /// because a tag none of these games has would narrow it to nothing.
+    private func filterChoices(_ games: [ProgressGame]) -> [String] {
+        var seen = Set<String>()
+        var choices: [String] = []
+        for game in games {
+            for tag in game.tags ?? [] where seen.insert(tag.lowercased()).inserted {
+                choices.append(tag)
+            }
         }
-        picked = tags
+        return choices
     }
 
-    /// Above the chart, where a filter belongs: what the chart is of, and
-    /// the way to change it.
-    private var filterRow: some View {
+    /// Above the chart, where a filter belongs: which arena is being looked
+    /// at, and the way to change it.
+    private var arenaRow: some View {
         Menu {
-            ForEach(tagChoices, id: \.self) { tag in
-                Button { toggle(tag) } label: {
-                    if isChosen(tag) {
-                        Label(tag, systemImage: "checkmark")
+            ForEach(arenaChoices, id: \.self) { choice in
+                Button { pickedArena = .some(choice); filter = nil } label: {
+                    if arena?.caseInsensitiveCompare(choice) == .orderedSame {
+                        Label(choice, systemImage: "checkmark")
                     } else {
-                        Text(tag)
+                        Text(choice)
                     }
                 }
-                // Three at a time; a fourth has to replace one, which is
-                // clearer as a disabled row than as a silent no-op.
-                .disabled(!isChosen(tag) && filterTags.count >= Self.maxFilterTags)
             }
         } label: {
-            LabeledContent("Tags") {
+            LabeledContent("Arena") {
                 HStack(spacing: 6) {
-                    // Nothing selected is a real state now, not "everything":
-                    // the series is the tags, so with none there is none.
-                    Text(filterTags.isEmpty ? String(localized: "Pick a tag") : filterTags.joined(separator: " · "))
+                    // No arena is a real state, not "everything": the series
+                    // is the arena, so without one there is none.
+                    Text(arena ?? String(localized: "Pick an arena"))
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2)
                 }
             }
         }
+    }
+
+    /// Under the arena, and only once there are games to narrow: which of
+    /// the other tags the series is cut down to. Its own row rather than a
+    /// second arena-like choice, because it answers a different question —
+    /// the arena says what is being looked at, this says how much of it.
+    private func filterRow(_ games: [ProgressGame]) -> some View {
+        let choices = filterChoices(games)
+        return Menu {
+            Button { filter = nil } label: {
+                if filter == nil {
+                    Label(String(localized: "All games"), systemImage: "checkmark")
+                } else {
+                    Text("All games")
+                }
+            }
+            ForEach(choices, id: \.self) { choice in
+                Button { filter = choice } label: {
+                    if filter?.caseInsensitiveCompare(choice) == .orderedSame {
+                        Label(choice, systemImage: "checkmark")
+                    } else {
+                        Text(choice)
+                    }
+                }
+            }
+        } label: {
+            LabeledContent("Narrow by") {
+                HStack(spacing: 6) {
+                    Text(filter ?? String(localized: "All games"))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2)
+                }
+            }
+        }
+        .disabled(choices.isEmpty && filter == nil)
     }
 
     // Fitted in Trend itself, where the comparisons under the chart are
@@ -187,14 +221,14 @@ struct ProgressChartView: View {
                     description: Text(errorMessage)
                 )
             } else if let series {
-                // Nothing to pick from and nothing picked: there is no
-                // chart to be had, and the thing to say is how to get one.
-                if vocabulary != nil, tagChoices.isEmpty {
+                // No arena to pick from and none picked: there is no chart
+                // to be had, and the thing to say is how to get one.
+                if vocabulary != nil, arenaChoices.isEmpty {
                     ContentUnavailableView(
-                        "No tags yet",
+                        "No arenas yet",
                         systemImage: "tag",
                         description: Text(
-                            "Progress is a chart of the games you tag. Add a tag to your quick game preset and every game you start with it carries that tag, or tag games you have already played."
+                            "Progress is a chart of one arena: a family of games against the same opponent, at the same strength. Name an arena on your quick game preset and every game you start with it joins it, or put one on games you have already played."
                         )
                     )
                 } else {
@@ -215,9 +249,10 @@ struct ProgressChartView: View {
         // tap ever changes it, so there is no quiet change to tick for.
         .sensoryFeedback(trigger: selected) { _, _ in hapticsEnabled ? .selection : nil }
         .task { await loadVocabulary() }
-        // Keyed on the selection: the narrowing is the server's, so every
-        // change to it is a new series rather than a filter applied here.
-        .task(id: filterTags) { await load() }
+        // Keyed on both choices: the narrowing is the server's, so every
+        // change to either is a new series rather than a filter applied
+        // here.
+        .task(id: SeriesKey(arena: arena, filter: filter)) { await load() }
     }
 
     private func loaded(_ series: ProgressSeries) -> some View {
@@ -227,7 +262,12 @@ struct ProgressChartView: View {
         // of them carry, or the hour they were played at. Read off the
         // series already in hand — the tags came down with it and the
         // clock needs nobody's permission — so asking costs no request.
-        let splits = ProgressSplits.all(games: games, selected: series.tags)
+        //
+        // The arena is never among them: the server leaves it out of each
+        // game's tags, since every game here carries it and it divides
+        // nothing. What narrowed the series is left out for the same
+        // reason — every game left carries that too.
+        let splits = ProgressSplits.all(games: games, selected: [series.filter].compactMap { $0 })
         // The same games, in the same order, narrowed to those this phone
         // has a score for — each keeping the place it holds in the whole
         // series, so the second chart lines up with the first band for
@@ -247,15 +287,23 @@ struct ProgressChartView: View {
         let domain = points.map { String($0.position) }
         return List {
             Section {
-                filterRow
+                arenaRow
+                // Only where there is something to narrow. With no arena
+                // picked there are no games, and a row offering to cut
+                // nothing down says only that the screen has two menus.
+                if arena != nil {
+                    filterRow(games)
+                }
 
                 if points.isEmpty {
                     // In place of the chart rather than instead of the
-                    // screen: the row above is what decides the series,
-                    // and it has to stay reachable to be changed.
-                    Text(filterTags.isEmpty
-                        ? String(localized: "Pick a tag to see how those games have gone.")
-                        : String(localized: "No games carry all of these tags."))
+                    // screen: the rows above are what decide the series,
+                    // and they have to stay reachable to be changed.
+                    Text(arena == nil
+                        ? String(localized: "Pick an arena to see how those games have gone.")
+                        : filter == nil
+                            ? String(localized: "No games in this arena have been counted yet.")
+                            : String(localized: "No games in this arena carry that tag."))
                         .foregroundStyle(.secondary)
                 } else {
                     chart(points, domain: domain)
@@ -690,7 +738,10 @@ struct ProgressChartView: View {
     }
 
     private func row(_ game: ProgressGame) -> some View {
-        let tags = Array((game.tags ?? []).prefix(Self.maxFilterTags))
+        // The arena is not among these — the series is all one arena, so
+        // naming it on every row would say nothing. Three is what the row
+        // has space for before the chips wrap under the title.
+        let tags = Array((game.tags ?? []).prefix(Self.maxRowTags))
         return VStack(alignment: .leading, spacing: 4) {
             // The two things that identify the game, on one line and at its
             // two ends: when it was played and what it came to.
@@ -720,6 +771,8 @@ struct ProgressChartView: View {
             // the margin have their own line above.
             if !tags.isEmpty {
                 FlowLayout(spacing: 6) {
+                    // Never an arena among them: the series is all one
+                    // arena, so the server leaves it out of each game.
                     ForEach(tags, id: \.self) { TagChip(tag: $0) }
                 }
             }
@@ -776,7 +829,14 @@ struct ProgressChartView: View {
 
     private func load() async {
         do {
-            let fetched = try await APIClient.withRetry { try await APIClient.progress(tags: filterTags) }
+            guard let arena else {
+                series = ProgressSeries(arena: nil, filter: nil, games: [])
+                mistakes = [:]
+                return
+            }
+            let fetched = try await APIClient.withRetry {
+                try await APIClient.progress(arena: arena, filter: filter)
+            }
             // The scores this phone kept for whichever of these games it
             // measured. One small file a game, read here rather than in
             // `body`, which runs again on every redraw — and read in the
@@ -801,11 +861,18 @@ struct ProgressChartView: View {
     private func loadVocabulary() async {
         guard let tags = try? await APIClient.tagSuggestions() else {
             // Known to be nothing rather than unknown: the row still
-            // offers the preset's tags, and the chart still draws.
+            // offers the preset's arena, and the chart still draws.
             vocabulary = vocabulary ?? []
             return
         }
-        vocabulary = tags.map(\.tag)
+        vocabulary = tags
+    }
+
+    /// Both halves of what the server is asked for, so a change to either
+    /// starts a new request and a change to neither does not.
+    private struct SeriesKey: Hashable {
+        let arena: String?
+        let filter: String?
     }
 }
 

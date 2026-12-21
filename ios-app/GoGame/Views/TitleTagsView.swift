@@ -73,6 +73,9 @@ struct FlowLayout: Layout {
 // can be removed.
 struct TagChip: View {
     let tag: String
+    // The arena reads tinted, the same mark it carries in the picker and on
+    // the game's own sheet, so one colour means one thing everywhere.
+    var isArena = false
     var onRemove: (() -> Void)?
 
     var body: some View {
@@ -94,7 +97,11 @@ struct TagChip: View {
         .padding(.leading, 8)
         .padding(.trailing, onRemove == nil ? 8 : 5)
         .padding(.vertical, 3)
-        .background(Color.primary.opacity(0.08), in: Capsule())
+        .background(
+            isArena ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.08),
+            in: Capsule()
+        )
+        .accessibilityLabel(isArena ? Text("Arena \(tag)") : Text("Tag \(tag)"))
     }
 }
 
@@ -116,8 +123,8 @@ struct TitleTagsSheetView: View {
     let gameId: String
     let title: String?
     let tags: [String]
-    // Which of them are on the game for both players.
-    let publicTags: [String]
+    // Which of them says what family of games this one belongs to, if any.
+    let arena: String?
     let starred: Bool
     let canEdit: Bool
     let isOnDevice: Bool
@@ -163,9 +170,14 @@ struct TitleTagsSheetView: View {
                 }
             }
             if canEdit {
-                TagPicker(selected: tags, offersSharing: !isOnDevice, isBusy: isBusy, isOnDevice: isOnDevice) { tag, isPublic in
-                    await add(tag, isPublic: isPublic)
-                }
+                TagPicker(
+                    selected: tags,
+                    arena: arena,
+                    isBusy: isBusy,
+                    isOnDevice: isOnDevice,
+                    onAdd: { tag, kind in await add(tag, kind: kind) },
+                    onMove: { tag, kind in await move(tag, to: kind) }
+                )
             }
             if let errorMessage {
                 Text(errorMessage)
@@ -234,8 +246,8 @@ struct TitleTagsSheetView: View {
         .accessibilityLabel(starred ? "Remove from favourites" : "Add to favourites")
     }
 
-    private func isShared(_ tag: String) -> Bool {
-        publicTags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+    private func isArena(_ tag: String) -> Bool {
+        arena?.caseInsensitiveCompare(tag) == .orderedSame
     }
 
     @ViewBuilder
@@ -244,15 +256,6 @@ struct TitleTagsSheetView: View {
             Text(tag)
                 .font(.subheadline)
                 .lineLimit(1)
-            // The same glyph the suggestion row uses for a shared tag, so
-            // there is one thing to learn rather than two. The tint says
-            // it a second time for anyone scanning rather than reading,
-            // and the accessibility label says it in words.
-            if isShared(tag) {
-                Image(systemName: "person.2")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
             if canEdit {
                 Button {
                     Task { await remove(tag) }
@@ -269,12 +272,15 @@ struct TitleTagsSheetView: View {
         .padding(.leading, 12)
         .padding(.trailing, canEdit ? 8 : 12)
         .padding(.vertical, 6)
+        // The tint is the whole mark, as it is on a suggestion: no glyph
+        // beside the word, because the label below says it in words for
+        // anyone who is not scanning for a colour.
         .background(
-            isShared(tag) ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.08),
+            isArena(tag) ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.08),
             in: Capsule()
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(isShared(tag) ? Text("Shared tag \(tag)") : Text("Personal tag \(tag)"))
+        .accessibilityLabel(isArena(tag) ? Text("Arena \(tag)") : Text("Tag \(tag)"))
     }
 
     private func saveTitle() async {
@@ -312,15 +318,15 @@ struct TitleTagsSheetView: View {
         }
     }
 
-    private func add(_ tag: String, isPublic: Bool) async -> Bool {
+    private func add(_ tag: String, kind: TagKind) async -> Bool {
         guard !tag.isEmpty, !isBusy else { return false }
         isBusy = true
         defer { isBusy = false }
         do {
             if isOnDevice {
-                onTagsChange(GameTags(tags: try OfflineGameStore.shared.addTag(gameId, tag), publicTags: []))
+                onTagsChange(try OfflineGameStore.shared.addTag(gameId, tag, kind: kind))
             } else {
-                onTagsChange(try await APIClient.addTag(gameId: gameId, tag: tag, isPublic: isPublic))
+                onTagsChange(try await APIClient.addTag(gameId: gameId, tag: tag, kind: kind))
             }
             errorMessage = nil
             return true
@@ -330,13 +336,44 @@ struct TitleTagsSheetView: View {
         }
     }
 
+    // A change to the vocabulary, not to this game: every game carrying the
+    // word moves with it. The game's own tags are reread afterwards all the
+    // same, since which of them is the arena may have just changed.
+    private func move(_ tag: String, to kind: TagKind) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            if isOnDevice {
+                try OfflineGameStore.shared.setTagKind(tag, kind)
+                let record = try OfflineGameStore.shared.load(gameId)
+                onTagsChange(GameTags(tags: record.tagList, arena: record.arena))
+            } else {
+                try await APIClient.setTagKind(tag: tag, kind: kind)
+                // What the move did to this game is already known: the word
+                // is on it or it isn't, and the server was just told which
+                // sort it is. No endpoint answers "this game's tags" on its
+                // own, and refetching the whole game for one field is more
+                // than the question needs.
+                let carries = tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+                let moved = kind == .arena
+                    ? (carries ? tag : arena)
+                    : (isArena(tag) ? nil : arena)
+                onTagsChange(GameTags(tags: tags, arena: moved))
+            }
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func remove(_ tag: String) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
         do {
             if isOnDevice {
-                onTagsChange(GameTags(tags: try OfflineGameStore.shared.removeTag(gameId, tag), publicTags: []))
+                onTagsChange(try OfflineGameStore.shared.removeTag(gameId, tag))
             } else {
                 onTagsChange(try await APIClient.removeTag(gameId: gameId, tag: tag))
             }

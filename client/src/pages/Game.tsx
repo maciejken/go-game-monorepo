@@ -9,6 +9,7 @@ import {
   addGameTag,
   continueGame,
   listTagSuggestions,
+  setTagKind,
   deleteGame,
   recomputeAiMove,
   removeGameTag,
@@ -19,6 +20,7 @@ import {
   validateMoveRequest,
   type Captures,
   type HistoryEntry,
+  type TagKind,
   type TagSuggestion,
   type MyColor,
 } from '../services/api';
@@ -304,8 +306,8 @@ function GameView({ gameId }: GameViewProps) {
     setTitle,
     tags,
     setTags,
-    publicTags,
-    setPublicTags,
+    arena,
+    setArena,
     starred,
     setStarred,
     createdAt,
@@ -451,10 +453,10 @@ function GameView({ gameId }: GameViewProps) {
           starred={starred}
           canEdit={myColor !== null}
           onTitleChange={setTitle}
-          publicTags={publicTags}
-          onTagsChange={(updated, updatedPublic) => {
+          arena={arena}
+          onTagsChange={(updated, updatedArena) => {
             setTags(updated);
-            setPublicTags(updatedPublic);
+            setArena(updatedArena);
           }}
           onStarredChange={setStarred}
         />
@@ -1573,12 +1575,12 @@ interface TitleTagsEditorProps {
   gameId: string;
   title: string | null;
   tags: string[];
-  // Which of them are on the game for both players.
-  publicTags: string[];
+  // Which of them says what family of games this one belongs to, if any.
+  arena: string | null;
   starred: boolean;
   canEdit: boolean;
   onTitleChange: (title: string | null) => void;
-  onTagsChange: (tags: string[], publicTags: string[]) => void;
+  onTagsChange: (tags: string[], arena: string | null) => void;
   onStarredChange: (starred: boolean) => void;
 }
 
@@ -1586,7 +1588,7 @@ function TitleTagsEditor({
   gameId,
   title,
   tags,
-  publicTags,
+  arena,
   starred,
   canEdit,
   onTitleChange,
@@ -1621,6 +1623,11 @@ function TitleTagsEditor({
   const offered = suggestions.filter(
     (suggestion) => !tags.some((tag) => tag.toLowerCase() === suggestion.tag.toLowerCase()),
   );
+  // One row each, arenas above. A game is in one arena at a time, so once
+  // it has one there is nothing to offer on that row and no Arena button
+  // on the field: the way to another arena is to take this one off.
+  const offeredArenas = arena === null ? offered.filter((one) => one.kind === 'arena') : [];
+  const offeredOther = offered.filter((one) => one.kind === 'other');
 
   const saveTitle = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1649,14 +1656,14 @@ function TitleTagsEditor({
       .finally(() => setBusy(false));
   };
 
-  const add = (tag: string, isPublic: boolean) => {
+  const add = (tag: string, kind: TagKind) => {
     if (!tag || busy) {
       return;
     }
     setBusy(true);
-    addGameTag(gameId, tag, isPublic)
-      .then(({ tags: updated, publicTags: updatedPublic }) => {
-        onTagsChange(updated, updatedPublic ?? []);
+    addGameTag(gameId, tag, kind)
+      .then(({ tags: updated, arena: updatedArena }) => {
+        onTagsChange(updated, updatedArena ?? null);
         setDraft('');
         setAddingTag(false);
         setError(null);
@@ -1669,8 +1676,8 @@ function TitleTagsEditor({
   const remove = (tag: string) => {
     setBusy(true);
     removeGameTag(gameId, tag)
-      .then(({ tags: updated, publicTags: updatedPublic }) => {
-        onTagsChange(updated, updatedPublic ?? []);
+      .then(({ tags: updated, arena: updatedArena }) => {
+        onTagsChange(updated, updatedArena ?? null);
         setError(null);
         // The server may have forgotten the tag with its last game.
         loadSuggestions();
@@ -1678,6 +1685,59 @@ function TitleTagsEditor({
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(false));
   };
+
+  // Moves a word to the other row, for every game that carries it — which
+  // is why it is done from the vocabulary rows rather than from a chip on
+  // this game: it is not a change to this game.
+  const moveTo = (tag: string, kind: TagKind) => {
+    setBusy(true);
+    setTagKind(tag, kind)
+      .then(() => {
+        setError(null);
+        loadSuggestions();
+      })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(false));
+  };
+
+  // One row of the vocabulary. The arrow moves a word to the other row;
+  // the word itself puts it on this game.
+  const suggestionRow = (
+    shown: TagSuggestion[],
+    kind: TagKind,
+    rowLabel: string,
+    moveLabel: (tag: string) => string,
+  ) =>
+    shown.length === 0 ? null : (
+      <ul className="tag-suggestions" aria-label={rowLabel}>
+        {shown.map((suggestion) => (
+          <li key={suggestion.tag}>
+            <span className={`tag-chip tag-chip--suggestion${kind === 'arena' ? ' tag-chip--arena' : ''}`}>
+              <button
+                type="button"
+                className="tag-chip-add"
+                disabled={busy}
+                aria-label={t('Add tag %@', suggestion.tag)}
+                onClick={() => add(suggestion.tag, kind)}
+              >
+                {suggestion.tag}
+                <span aria-hidden="true">+</span>
+              </button>
+              <button
+                type="button"
+                className="tag-chip-move"
+                disabled={busy}
+                aria-label={moveLabel(suggestion.tag)}
+                title={moveLabel(suggestion.tag)}
+                onClick={() => moveTo(suggestion.tag, kind === 'arena' ? 'other' : 'arena')}
+              >
+                {kind === 'arena' ? '\u2193' : '\u2191'}
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <>
@@ -1737,21 +1797,14 @@ function TitleTagsEditor({
       {tags.length > 0 ? (
         <ul className="tag-chips">
           {tags.map((tag) => {
-            const shared = publicTags.some((other) => other.toLowerCase() === tag.toLowerCase());
+            const isArena = arena !== null && arena.toLowerCase() === tag.toLowerCase();
             return (
             <li
               key={tag}
-              className={`tag-chip${shared ? ' tag-chip--shared' : ''}`}
-              aria-label={shared ? t('Shared tag %@', tag) : t('Personal tag %@', tag)}
+              className={`tag-chip${isArena ? ' tag-chip--arena' : ''}`}
+              aria-label={isArena ? t('Arena %@', tag) : t('Tag %@', tag)}
             >
               {tag}
-              {/* The same mark the suggestion list uses for a shared tag,
-                  so there is one thing to learn rather than two. */}
-              {shared && (
-                <span className="tag-chip-shared" aria-hidden="true" title={t('Shared tag %@', tag)}>
-                  ⇄
-                </span>
-              )}
               {canEdit && (
                 <button type="button" aria-label={t('Remove tag %@', tag)} disabled={busy} onClick={() => remove(tag)}>
                   ×
@@ -1765,47 +1818,37 @@ function TitleTagsEditor({
         <p className="tag-empty">{t('No tags yet.')}</p>
       )}
       {canEdit && (
-        <ul className="tag-suggestions">
-          {offered.map((suggestion) => (
-            <li key={suggestion.tag}>
+        <>
+          {suggestionRow(offeredArenas, 'arena', t('Arenas'), (tag) =>
+            t('Move %@ down to the other tags', tag),
+          )}
+          {suggestionRow(offeredOther, 'other', t('Other tags'), (tag) =>
+            t('Move %@ up to the arenas', tag),
+          )}
+          <ul className="tag-suggestions">
+            <li>
               <button
                 type="button"
-                className={`tag-chip tag-chip--suggestion${suggestion.isPublic ? ' tag-chip--shared' : ''}`}
+                className="tag-chip tag-chip--new"
                 disabled={busy}
-                aria-label={
-                  suggestion.isPublic
-                    ? t('Add shared tag %@', suggestion.tag)
-                    : t('Add personal tag %@', suggestion.tag)
-                }
-                onClick={() => add(suggestion.tag, suggestion.isPublic)}
+                onClick={() => setAddingTag(true)}
               >
-                {suggestion.tag}
-                {suggestion.isPublic && <span className="tag-chip-shared" aria-hidden="true">👥</span>}
-                <span aria-hidden="true">+</span>
+                + {t('New tag')}
               </button>
             </li>
-          ))}
-          <li>
-            <button
-              type="button"
-              className="tag-chip tag-chip--new"
-              disabled={busy}
-              onClick={() => setAddingTag(true)}
-            >
-              + {t('New tag')}
-            </button>
-          </li>
-        </ul>
+          </ul>
+        </>
       )}
       {canEdit && addingTag && (
-        // Share puts the tag on the game for both players; Add keeps it to
-        // this user. Two buttons rather than a switch, so which one was
-        // pressed is the whole answer.
+        // Arena makes the word the family this game belongs to; Add makes it
+        // an ordinary label. Two buttons rather than a switch, so which one
+        // was pressed is the whole answer. Arena is absent once the game has
+        // one, for the same reason its row above is.
         <form
           className="tag-form tag-form--new"
           onSubmit={(e) => {
             e.preventDefault();
-            add(draft.trim(), false);
+            add(draft.trim(), 'other');
           }}
         >
           <input
@@ -1818,14 +1861,16 @@ function TitleTagsEditor({
             autoFocus
           />
           <div className="tag-form-actions">
-            <button
-              type="button"
-              className="modal-action"
-              disabled={busy || !draft.trim()}
-              onClick={() => add(draft.trim(), true)}
-            >
-              ⤴ {t('Share')}
-            </button>
+            {arena === null && (
+              <button
+                type="button"
+                className="modal-action"
+                disabled={busy || !draft.trim()}
+                onClick={() => add(draft.trim(), 'arena')}
+              >
+                {t('Arena')}
+              </button>
+            )}
             <button type="submit" className="modal-action" disabled={busy || !draft.trim()}>
               + {t('Add')}
             </button>

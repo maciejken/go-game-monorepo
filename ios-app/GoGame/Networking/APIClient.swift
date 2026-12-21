@@ -395,12 +395,22 @@ enum APIClient {
 
     // Both tag calls answer with the game's whole tag list, so the caller
     // replaces its copy rather than patching it.
-    // isPublic is the difference between Share and Add in the tags sheet:
-    // a public tag is visible to anyone who can see the game, a personal
-    // one only to whoever added it.
-    static func addTag(gameId: String, tag: String, isPublic: Bool) async throws -> GameTags {
-        struct Body: Encodable { let tag: String; let isPublic: Bool }
-        return try await post("api/games/\(gameId)/tags", body: Body(tag: tag, isPublic: isPublic))
+    //
+    // kind is which button was pressed, Arena or Add, and it only decides a
+    // word the vocabulary doesn't hold yet: one it already holds keeps the
+    // kind it has there, since a word is one sort of tag everywhere.
+    static func addTag(gameId: String, tag: String, kind: TagKind) async throws -> GameTags {
+        struct Body: Encodable { let tag: String; let kind: TagKind }
+        return try await post("api/games/\(gameId)/tags", body: Body(tag: tag, kind: kind))
+    }
+
+    // Moves a word between the picker's two rows, for every game carrying
+    // it at once. Refused when some game would then be in two arenas, and
+    // the refusal names the one standing in the way.
+    static func setTagKind(tag: String, kind: TagKind) async throws {
+        struct Body: Encodable { let kind: TagKind }
+        let path = "api/tags/\(tag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? tag)"
+        try await patch(path, body: Body(kind: kind))
     }
 
     // Every tag this user has used before, most-used first.
@@ -445,7 +455,12 @@ enum APIClient {
         opponentUsername: String?,
         // Applied by the create endpoint itself, so a preset's tags land
         // with the game rather than in a follow-up request per tag.
-        tags: [String] = []
+        tags: [String] = [],
+        // Which of those tags is the arena. Named separately because it may
+        // be a word the vocabulary has never seen — the new-game form is
+        // one of the places an arena gets written for the first time, and
+        // the server has no other way to know it is one.
+        arena: String? = nil
     ) async throws -> String {
         struct Body: Encodable {
             let size: Int
@@ -457,6 +472,7 @@ enum APIClient {
             let color: String?
             let opponentUsername: String?
             let tags: [String]
+            let arena: String?
         }
         struct CreatedGame: Decodable { let id: String }
         let created: CreatedGame = try await post(
@@ -465,7 +481,7 @@ enum APIClient {
                 size: size, handicap: handicap, komi: komi, title: title,
                 mode: mode, timeControl: timeControl,
                 color: color, opponentUsername: opponentUsername,
-                tags: tags
+                tags: tags, arena: arena
             )
         )
         return created.id
@@ -572,14 +588,16 @@ enum APIClient {
         }
     }
 
-    // Scored games carrying every one of these tags, oldest first. The
-    // filtering happens server-side, where the games are; with no tags
-    // the server has nothing to narrow by and answers with none.
-    static func progress(tags: [String]) async throws -> ProgressSeries {
-        let query = tags
-            .joined(separator: ",")
-            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        return try await get("api/progress?tags=\(query)")
+    // The scored games of one arena, oldest first, optionally narrowed to
+    // those that also carry some other tag. The narrowing happens
+    // server-side, where the games are; without an arena the server has no
+    // series to answer with and sends none.
+    static func progress(arena: String, filter: String?) async throws -> ProgressSeries {
+        func escaped(_ value: String) -> String {
+            value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        }
+        let narrowing = filter.map { "&filter=\(escaped($0))" } ?? ""
+        return try await get("api/progress?arena=\(escaped(arena))\(narrowing)")
     }
 
     // The shake-to-play configuration, shared across this user's devices.
@@ -604,7 +622,8 @@ enum APIClient {
             timeControl: preset.timeControlName,
             color: preset.mode == "local" ? nil : preset.color,
             opponentUsername: preset.mode == "remote" ? preset.opponentUsername : nil,
-            tags: preset.tags
+            tags: preset.arena.map { [$0] } ?? [],
+            arena: preset.arena
         )
     }
 

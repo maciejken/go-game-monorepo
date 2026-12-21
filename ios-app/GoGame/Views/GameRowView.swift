@@ -65,7 +65,7 @@ struct GameRowView: View {
                             .accessibilityLabel(Text("Only on this phone"))
                     }
                     ForEach(game.tagList, id: \.self) { tag in
-                        TagChip(tag: tag)
+                        TagChip(tag: tag, isArena: game.isArena(tag))
                     }
                 }
                 .padding(.top, 2)

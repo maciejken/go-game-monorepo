@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // The progress series, end to end against a running server. GET
-// /api/progress answers one question — "how have the games I marked been
-// going?" — and what makes the answer trustworthy is the person's own
+// /api/progress answers one question — "how have the games in this arena
+// been going?" — and what makes the answer trustworthy is the person's own
 // honesty, not a check on the settings: a game the phone plays itself is
 // configured on the phone and arrives here already finished, so its tags
 // are the only thing both sides agree on. What this checks, then, is that
-// the tags decide the series and nothing else does, and that a margin is
-// told from the side of whoever asked.
+// the arena decides the series and nothing else does, that another tag can
+// narrow it, and that a margin is told from the side of whoever asked.
 //
 //   node scripts/check-server-progress.mjs [baseUrl]
 //
@@ -84,10 +84,15 @@ const scoreOut = async (id) => {
   return finished.body?.result ?? '';
 };
 
-const tag = (as, id, name) => as('POST', `/api/games/${id}/tags`, { tag: name });
+const tag = (as, id, name, kind = 'other') => as('POST', `/api/games/${id}/tags`, { tag: name, kind });
 
-const progress = async (as, tags) =>
-  (await as('GET', tags === undefined ? '/api/progress' : `/api/progress?tags=${encodeURIComponent(tags)}`)).body;
+const progress = async (as, arena, filter) => {
+  if (arena === undefined) {
+    return (await as('GET', '/api/progress')).body;
+  }
+  const narrowing = filter === undefined ? '' : `&filter=${encodeURIComponent(filter)}`;
+  return (await as('GET', `/api/progress?arena=${encodeURIComponent(arena)}${narrowing}`)).body;
+};
 
 const ids = (series) => (series?.games ?? []).map((game) => game.gameId);
 
@@ -95,16 +100,23 @@ const ids = (series) => (series?.games ?? []).map((game) => game.gameId);
 const marked = await remoteGame();
 const result = await scoreOut(marked);
 expect(result.startsWith('White wins by 6.5'), `an empty 9x9 with komi 6.5 scored as "${result}"`);
-await tag(alice, marked, 'opening');
+await tag(alice, marked, 'opening', 'arena');
 
 // --- Nothing asked for, nothing counted --------------------------------
-// There is no unfiltered series any more. The chart is of the games the
-// person marked, so with no tags there is nothing to draw and the client
-// says so rather than showing everything.
+// There is no unfiltered series. The chart is of one arena, so without one
+// there is nothing to draw and the client says so rather than showing
+// everything.
 const unasked = await progress(alice);
-expect(unasked?.games?.length === 0, `no tags still answered with ${unasked?.games?.length} games`);
-expect(Array.isArray(unasked?.tags) && unasked.tags.length === 0, 'the empty series does not echo an empty tag list');
-expect((await progress(alice, ''))?.games?.length === 0, 'an empty tags parameter counted games');
+expect(unasked?.games?.length === 0, `no arena still answered with ${unasked?.games?.length} games`);
+expect(unasked?.arena === null, 'the empty series does not say it has no arena');
+expect((await progress(alice, ''))?.games?.length === 0, 'an empty arena parameter counted games');
+
+// A word that is an ordinary tag is not an arena, and selects no series at
+// all rather than quietly behaving like one.
+await tag(alice, marked, 'sharp');
+const notAnArena = await progress(alice, 'sharp');
+expect(notAnArena?.games?.length === 0, 'an ordinary tag drew a series');
+expect(notAnArena?.arena === null, 'an ordinary tag was echoed back as an arena');
 
 // --- The series itself --------------------------------------------------
 
@@ -116,20 +128,25 @@ expect(forAlice?.games?.[0]?.gameId === marked, 'the marked game is missing from
 expect(forAlice?.games?.[0]?.margin === -6.5, `Alice's margin is ${forAlice?.games?.[0]?.margin}, expected -6.5`);
 expect(forAlice?.games?.[0]?.opponent === nameB, `the opponent reads as ${forAlice?.games?.[0]?.opponent}`);
 expect(typeof forAlice?.games?.[0]?.finishedAt === 'number', 'the entry has no finishedAt');
-expect(forAlice?.games?.[0]?.tags?.includes('opening'), 'the tag did not come back with the game');
+// The arena is left out of each game's own tags: every game in the series
+// carries it, so it divides nothing, and leaving it out is what keeps it
+// from ever turning up as a comparison in the choice-tag analysis.
+expect(forAlice?.arena === 'opening', `the series echoes arena ${JSON.stringify(forAlice?.arena)}`);
+expect(!forAlice?.games?.[0]?.tags?.includes('opening'), 'the arena came back among the game\'s own tags');
+expect(forAlice?.games?.[0]?.tags?.includes('sharp'), 'another tag did not come back with the game');
 
 // The same spelling as the tag, whatever case it is asked in: a tag is
 // matched by its lowercase key everywhere else, and this is no different.
-expect(ids(await progress(alice, 'OPENING')).includes(marked), 'a tag asked for in capitals matched nothing');
-expect((await progress(alice, 'OPENING'))?.tags?.[0] === 'opening', 'the echoed tag is not the key it matched on');
+expect(ids(await progress(alice, 'OPENING')).includes(marked), 'an arena asked for in capitals matched nothing');
+expect((await progress(alice, 'OPENING'))?.arena === 'opening', 'the echoed arena is not the key it matched on');
 
-// A personal tag is no more visible here than anywhere else: Alice's own
-// label must not pull the game into Bob's chart, though the game is his too.
+// A tag is no more visible here than anywhere else: Alice's own arena must
+// not pull the game into Bob's chart, though the game is his too.
 const forBob = await progress(bob, 'opening');
-expect(forBob?.games?.length === 0, "another player's personal tag reached the series");
+expect(forBob?.games?.length === 0, "another player's arena reached the series");
 
 // The same game from the other side, once Bob marks it himself.
-await tag(bob, marked, 'opening');
+await tag(bob, marked, 'opening', 'arena');
 const bobsOwn = await progress(bob, 'opening');
 expect(bobsOwn?.games?.length === 1, `Bob's series has ${bobsOwn?.games?.length} games, expected 1`);
 expect(bobsOwn?.games?.[0]?.margin === 6.5, `Bob's margin is ${bobsOwn?.games?.[0]?.margin}, expected +6.5`);
@@ -142,26 +159,27 @@ const unmarked = await remoteGame();
 await scoreOut(unmarked);
 expect(!ids(await progress(alice, 'opening')).includes(unmarked), 'an untagged game reached a tagged series');
 
-// Marked, but with something else.
+// In another arena.
 const elsewhere = await remoteGame();
 await scoreOut(elsewhere);
-await tag(alice, elsewhere, 'endgame');
-expect(!ids(await progress(alice, 'opening')).includes(elsewhere), 'another tag reached this series');
-expect(ids(await progress(alice, 'endgame')).includes(elsewhere), 'a game is missing from its own tag');
+await tag(alice, elsewhere, 'endgame', 'arena');
+expect(!ids(await progress(alice, 'opening')).includes(elsewhere), 'another arena reached this series');
+expect(ids(await progress(alice, 'endgame')).includes(elsewhere), 'a game is missing from its own arena');
 
-// Every tag, not any of them: a second tag narrows the series.
+// --- Narrowing by another tag -------------------------------------------
+// The second choice cuts the arena down to the games that also carry some
+// other tag. The arena still decides which games are candidates at all.
 const both = await remoteGame();
 await scoreOut(both);
-await tag(alice, both, 'opening');
+await tag(alice, both, 'opening', 'arena');
 await tag(alice, both, 'shape');
-const narrowed = await progress(alice, 'opening,shape');
-expect(ids(narrowed).includes(both), 'the game carrying both tags is missing');
-expect(!ids(narrowed).includes(marked), 'a game carrying only one of the tags survived the narrowing');
-
-// Three at a time, as the chart offers; a fourth is dropped rather than
-// quietly turning the answer into something else.
-const capped = await progress(alice, 'opening,shape,joseki,ladder');
-expect(capped?.tags?.length === 3, `the server kept ${capped?.tags?.length} tags, expected 3`);
+const narrowed = await progress(alice, 'opening', 'shape');
+expect(ids(narrowed).includes(both), 'the game carrying the tag narrowed by is missing');
+expect(!ids(narrowed).includes(marked), 'a game without the tag survived the narrowing');
+expect(narrowed?.filter === 'shape', `the series echoes filter ${JSON.stringify(narrowed?.filter)}`);
+// Narrowing by a tag outside the arena leaves nothing, rather than
+// widening the series to wherever that tag is.
+expect((await progress(alice, 'opening', 'endgame'))?.games?.length === 0, 'narrowing reached outside the arena');
 
 // --- What has no number to plot -----------------------------------------
 
@@ -218,11 +236,11 @@ expect(!ids(await progress(alice, 'opening')).includes(branchId), 'a variation w
 // --- Logged out ---------------------------------------------------------
 
 const anonymous = session();
-const refused = await anonymous('GET', '/api/progress?tags=opening');
+const refused = await anonymous('GET', '/api/progress?arena=opening');
 expect(refused.status === 401, `GET /api/progress while logged out: got ${refused.status}`);
 
 if (failures.length === 0) {
-  console.log(`The progress series counts what the person marked (${checked} assertions).`);
+  console.log(`The progress series counts one arena of games (${checked} assertions).`);
   process.exit(0);
 }
 

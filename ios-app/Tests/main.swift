@@ -863,22 +863,48 @@ do {
     var sent = game
     sent.publishedGameId = "server-side-id"
     expect(sent.summary.isUnpublished == false, "publish: and not once it has been")
-    expect(try store.addTag(game.id, " Club  night ") == ["Club night"], "tags: add")
-    expect(try store.addTag(game.id, "club NIGHT") == ["Club night"], "tags: same tag in another case")
-    expect(try store.addTag(game.id, "blitz") == ["Club night", "blitz"], "tags: order kept")
+    expect(try store.addTag(game.id, " Club  night ").tags == ["Club night"], "tags: add")
+    expect(try store.addTag(game.id, "club NIGHT").tags == ["Club night"], "tags: same tag in another case")
+    expect(try store.addTag(game.id, "blitz").tags == ["Club night", "blitz"], "tags: order kept")
     expect((try? store.addTag(game.id, "bad!")) == nil, "tags: an invalid tag was added")
     expect(try store.load(game.id).tagList == ["Club night", "blitz"], "tags: not kept")
     expect(try store.load(game.id).summary.tagList == ["Club night", "blitz"], "tags: not in the summary")
     let tagged = try runBlocking { try await LocalTransport(store: store).state(gameId: game.id) }
     expect(tagged.tagList == ["Club night", "blitz"], "tags: not in the game state")
-    expect(try store.removeTag(game.id, "CLUB night") == ["blitz"], "tags: remove ignores case")
+    expect(try store.removeTag(game.id, "CLUB night").tags == ["blitz"], "tags: remove ignores case")
     let afterLast = try store.removeTag(game.id, "blitz")
     let storedAfterLast = try store.load(game.id)
-    expect(afterLast.isEmpty && storedAfterLast.tags == nil, "tags: last one removed")
+    expect(afterLast.tags.isEmpty && storedAfterLast.tags == nil, "tags: last one removed")
 
     for n in 1...12 { _ = try store.addTag(game.id, "tag\(n)") }
     expect((try? store.addTag(game.id, "one more")) == nil, "tags: a thirteenth was added")
-    expect(try store.addTag(game.id, "TAG3").count == 12, "tags: an existing tag at the cap is fine")
+    expect(try store.addTag(game.id, "TAG3").tags.count == 12, "tags: an existing tag at the cap is fine")
+
+    // One arena to a game. The second is refused rather than replacing the
+    // first, and taking the first off is what makes room.
+    let arenaGame = try store.create(size: 9, handicap: 0, komi: 6.5, title: nil, blackName: "Ada", whiteName: "Ada")
+    let firstArena = try store.addTag(arenaGame.id, "KataGo 18k", kind: .arena)
+    expect(firstArena.arena == "KataGo 18k", "arena: not recorded")
+    expect(firstArena.isArena("katago 18k"), "arena: not matched whatever its case")
+    expect((try? store.addTag(arenaGame.id, "KataGo 9k", kind: .arena)) == nil, "arena: a second was added")
+    // An ordinary tag is not refused by a game that has an arena.
+    expect(try store.addTag(arenaGame.id, "evening").arena == "KataGo 18k", "arena: lost to an ordinary tag")
+    expect(try store.removeTag(arenaGame.id, "KATAGO 18k").arena == nil, "arena: not given up")
+    expect(try store.addTag(arenaGame.id, "KataGo 9k", kind: .arena).arena == "KataGo 9k", "arena: no room after all")
+
+    // A word is one sort of tag everywhere: moving it moves it on every
+    // game that carries it, and promoting one is refused while another
+    // arena stands in its way.
+    expect(store.arenaWords().contains("katago 9k"), "arena: not in the vocabulary")
+    expect((try? store.setTagKind("evening", .arena)) == nil, "arena: promoted into a clash")
+    try store.setTagKind("KataGo 9k", .other)
+    expect(try store.load(arenaGame.id).arena == nil, "arena: demoting left it on the game")
+    try store.setTagKind("evening", .arena)
+    expect(try store.load(arenaGame.id).arena == "evening", "arena: promoting missed the game")
+    expect(
+        store.tagSuggestions().first { $0.tag == "evening" }?.kind == .arena,
+        "arena: the vocabulary disagrees with the games"
+    )
 
     // They go up with the game.
     let body = try store.load(game.id).publishedBody(tags: try store.load(game.id).tagList)
@@ -888,13 +914,15 @@ do {
     // what the games here already carry, most used first.
     var preset = QuickGamePreset.fallback
     preset.mode = "offline"
-    preset.tags = ["blitz", "club"]
+    // A preset carries one tag and it is an arena, so the game made from it
+    // joins that arena rather than merely being labelled.
+    preset.arena = "club"
     let fromPreset = try store.create(from: preset, myName: "Ada")
-    expect(fromPreset.tagList == ["blitz", "club"], "tags: not carried from the preset")
+    expect(fromPreset.tagList == ["club"], "tags: not carried from the preset")
+    expect(fromPreset.arena == "club", "arena: the preset's was not the game's")
     let vocabulary = store.tagSuggestions()
-    expect(vocabulary.count == 14, "tags: vocabulary has \(vocabulary.count)")
-    expect(vocabulary.prefix(2).map(\.tag) == ["blitz", "club"] || vocabulary.first?.count == 2, "tags: most used first")
-    expect(vocabulary.allSatisfy { !$0.isPublic }, "tags: device tags are not shared")
+    expect(vocabulary.contains { $0.tag == "club" && $0.kind == .arena }, "arena: the preset's is not offered as one")
+    expect(vocabulary.first?.count ?? 0 >= vocabulary.last?.count ?? 0, "tags: most used first")
 
     // The list's search finds a game by title or tag.
     var searchable = try store.create(size: 9, handicap: 0, komi: 6.5, title: "Sunday Ladder", blackName: "Ada", whiteName: "KataGo 5k")

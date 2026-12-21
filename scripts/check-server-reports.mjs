@@ -94,12 +94,24 @@ const invited = await third('POST', '/api/games', {
   color: 'black',
   timeControl: 'unlimited',
   opponentUsername: reporterName,
-  title: 'Rude title',
+  title: 'Their own title',
 });
 expect(typeof invited.body?.id === 'string', `couldn't create an invitation (${JSON.stringify(invited.body)})`);
-// A shared tag, which is the kind both players see — a personal one is
-// the creator's alone and could not have been what the reporter objected to.
-await third('POST', `/api/games/${invited.body?.id}/tags`, { tag: 'rudetag', isPublic: true });
+// Titles and tags are each player's own, so what the report captures is
+// what the reporter could see and nothing else. Both players write both
+// kinds here, and only the reporter's may reach the snapshot.
+await third('POST', `/api/games/${invited.body?.id}/tags`, { tag: 'unseentag', kind: 'other' });
+await reporter('POST', `/api/games/${invited.body?.id}/tags`, { tag: 'rudetag', kind: 'other' });
+await reporter('PATCH', `/api/games/${invited.body?.id}`, { title: 'Rude title' });
+// Neither sees the other's, which is the thing being relied on above.
+expect(
+  (await reporter('GET', `/api/games/${invited.body?.id}`)).body?.title === 'Rude title',
+  "the reporter's own title is not what they are served",
+);
+expect(
+  (await third('GET', `/api/games/${invited.body?.id}`)).body?.title === 'Their own title',
+  "the creator's own title was overwritten by the other player's",
+);
 // Reported from the invitation, where the offending text is seen: the
 // report names the game, and the block must leave it standing.
 await reporter('POST', '/api/reports', {
@@ -177,10 +189,17 @@ if (adminName) {
   // What was reported outlives the game it was on: rejecting it deleted
   // that game, and the report still says what the title and tags were.
   const aboutGame = mine.find((row) => row.reason === 'game_text');
-  expect(aboutGame?.game_title === 'Rude title', `the title was lost with the game: ${JSON.stringify(aboutGame?.game_title)}`);
+  // The reporter's own title, never the other player's: a title is not
+  // shown to anybody else, so it is not something anybody else can object
+  // to. The game's creator called it 'Their own title' and that must not
+  // be what the snapshot holds.
+  expect(
+    aboutGame?.game_title === 'Rude title',
+    `the snapshot should hold what the reporter saw: ${JSON.stringify(aboutGame?.game_title)}`,
+  );
   expect(
     JSON.stringify(aboutGame?.game_tags) === JSON.stringify(['rudetag']),
-    `the tags were lost with the game: ${JSON.stringify(aboutGame?.game_tags)}`,
+    `the snapshot should hold what the reporter saw and nothing else: ${JSON.stringify(aboutGame?.game_tags)}`,
   );
   expect(aboutGame?.target === thirdName, `the target is ${JSON.stringify(aboutGame?.target)}`);
   const noTitle = mine.find((row) => row.reason === 'username');

@@ -135,6 +135,11 @@ struct OfflineGameRecord: Codable {
     // Short labels the person put on the game, sent up with it when it is
     // published. Absent in games saved before tags were kept here.
     var tags: [String]?
+    // Which of those tags says what family of games this one belongs to.
+    // Its own field rather than a flag on the list, so a game cannot be in
+    // two arenas at once — there is nowhere to write a second. Absent in
+    // every game saved before arenas, and in any game that is in none.
+    var arena: String?
     // Only set once scoring has been finalised: a resignation's result is
     // derivable from the log, a counted one is not.
     var scoredResult: String?
@@ -157,6 +162,10 @@ struct OfflineGameRecord: Codable {
     }
 
     var tagList: [String] { tags ?? [] }
+
+    func isArena(_ tag: String) -> Bool {
+        arena?.caseInsensitiveCompare(tag) == .orderedSame
+    }
 
     /// What the person is called in their own seat: the one that is not the
     /// computer's, or either of the two when they hold both.
@@ -213,6 +222,7 @@ enum OfflineGameStoreError: LocalizedError {
     case notFound
     case invalidTag
     case tooManyTags
+    case alreadyInArena(String)
 
     // The same wording the server answers with for the same refusals, so a
     // tag is turned down in the same words wherever it is added.
@@ -230,6 +240,8 @@ enum OfflineGameStoreError: LocalizedError {
                 format: String(localized: "A game can have at most %@ tags"),
                 String(OfflineGameStore.maxTagsPerGame)
             )
+        case .alreadyInArena(let arena):
+            return String(format: String(localized: "This game is already in the arena %@"), arena)
         }
     }
 }
@@ -283,6 +295,7 @@ final class OfflineGameStore {
         hostColor: StoneColor? = nil,
         computer: ComputerSeat? = nil,
         tags: [String] = [],
+        arena: String? = nil,
         timeControl: String? = nil
     ) throws -> OfflineGameRecord {
         let configuration = GameConfiguration(size: size, handicap: handicap, komi: komi)
@@ -303,6 +316,7 @@ final class OfflineGameStore {
             hostColor: hostColor,
             computer: computer,
             tags: tags.isEmpty ? nil : tags,
+            arena: arena,
             scoredResult: nil,
             scoredBlack: nil,
             scoredWhite: nil,
@@ -350,7 +364,8 @@ final class OfflineGameStore {
                 blackName: mine == .black ? myName : computerName,
                 whiteName: mine == .white ? myName : computerName,
                 computer: ComputerSeat(rank: rank, colour: mine == .black ? .white : .black),
-                tags: preset.tags,
+                tags: preset.arena.map { [$0] } ?? [],
+                arena: preset.arena,
                 timeControl: preset.timeControl
             )
         case "nearby":
@@ -363,7 +378,8 @@ final class OfflineGameStore {
                 blackName: hostColor == .black ? myName : nil,
                 whiteName: hostColor == .white ? myName : nil,
                 hostColor: hostColor,
-                tags: preset.tags,
+                tags: preset.arena.map { [$0] } ?? [],
+                arena: preset.arena,
                 timeControl: preset.timeControl
             )
         default:
@@ -375,7 +391,8 @@ final class OfflineGameStore {
                 title: title,
                 blackName: myName,
                 whiteName: myName,
-                tags: preset.tags,
+                tags: preset.arena.map { [$0] } ?? [],
+                arena: preset.arena,
                 timeControl: preset.timeControl
             )
         }
@@ -458,42 +475,85 @@ final class OfflineGameStore {
         return tag
     }
 
-    /// Adds a tag and answers with all the game's tags. Adding one it
-    /// already has is not an error.
+    /// Adds a tag and answers with the game's tags and its arena. Adding
+    /// one it already has is not an error; adding a second arena is, and
+    /// the error names the one already there, since taking that one off is
+    /// the way through.
     @discardableResult
-    func addTag(_ id: String, _ raw: String) throws -> [String] {
+    func addTag(_ id: String, _ raw: String, kind: TagKind = .other) throws -> GameTags {
         var record = try load(id)
         guard let tag = Self.cleanTag(raw) else { throw OfflineGameStoreError.invalidTag }
+        // A word the games here already call an arena is one wherever it
+        // appears, whatever the caller asked for — the same rule the server
+        // keeps in its vocabulary, read off the games instead.
+        let known = arenaWords()
+        let settled: TagKind = known.contains(tag.lowercased()) ? .arena : kind
+        if settled == .arena, let arena = record.arena, arena.caseInsensitiveCompare(tag) != .orderedSame {
+            throw OfflineGameStoreError.alreadyInArena(arena)
+        }
         var tags = record.tagList
         if !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
             guard tags.count < Self.maxTagsPerGame else { throw OfflineGameStoreError.tooManyTags }
             tags.append(tag)
         }
         record.tags = tags
+        if settled == .arena {
+            record.arena = tag
+        }
         try save(record)
-        return tags
+        return GameTags(tags: tags, arena: record.arena)
     }
 
     @discardableResult
-    func removeTag(_ id: String, _ tag: String) throws -> [String] {
+    func removeTag(_ id: String, _ tag: String) throws -> GameTags {
         var record = try load(id)
         let tags = record.tagList.filter { $0.caseInsensitiveCompare(tag) != .orderedSame }
         record.tags = tags.isEmpty ? nil : tags
+        if record.isArena(tag) {
+            record.arena = nil
+        }
         try save(record)
-        return tags
+        return GameTags(tags: tags, arena: record.arena)
     }
 
-    /// The tags on the games kept here, most used first: what the picker
-    /// offers when there is no account to ask.
+    /// Every word the games kept here call an arena, lowercased.
+    func arenaWords() -> Set<String> {
+        Set(all().compactMap { $0.arena?.lowercased() })
+    }
+
+    /// Moves a word between the picker's two rows across every game kept
+    /// here, which is what makes it one sort of tag everywhere.
+    ///
+    /// Promoting is refused when some game would then be in two arenas, and
+    /// the refusal names the arena standing in the way; demoting never
+    /// clashes with anything.
+    func setTagKind(_ raw: String, _ kind: TagKind) throws {
+        guard let tag = Self.cleanTag(raw) else { throw OfflineGameStoreError.invalidTag }
+        let carrying = all().filter { record in
+            record.tagList.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+        }
+        if kind == .arena,
+           let clash = carrying.compactMap({ $0.arena }).first(where: { $0.caseInsensitiveCompare(tag) != .orderedSame }) {
+            throw OfflineGameStoreError.alreadyInArena(clash)
+        }
+        for var record in carrying {
+            record.arena = kind == .arena ? tag : (record.isArena(tag) ? nil : record.arena)
+            try save(record)
+        }
+    }
+
+    /// The tags on the games kept here, most used first, each with the sort
+    /// of tag it is: what the picker offers when there is no account to ask.
     func tagSuggestions() -> [TagSuggestion] {
         var counts: [String: (tag: String, count: Int)] = [:]
         for tag in all().flatMap(\.tagList) {
             let key = tag.lowercased()
             counts[key] = (counts[key]?.tag ?? tag, (counts[key]?.count ?? 0) + 1)
         }
+        let arenas = arenaWords()
         return counts.values
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag.localizedCaseInsensitiveCompare($1.tag) == .orderedAscending }
-            .map { TagSuggestion(tag: $0.tag, isPublic: false, count: $0.count) }
+            .map { TagSuggestion(tag: $0.tag, kind: arenas.contains($0.tag.lowercased()) ? .arena : .other, count: $0.count) }
     }
 
     func delete(_ id: String) throws {
@@ -545,6 +605,10 @@ struct PublishedGameBody: Encodable {
     let deadPoints: [Point]
     let sekiPoints: [Point]
     let tags: [String]
+    // Which of them is the arena, so a game published from this phone keeps
+    // the family it belonged to here. Without it the word would arrive as
+    // an ordinary tag unless the account already called it an arena.
+    let arena: String?
     let opponent: Opponent?
     // The game this one was continued from, if any.
     let continuedFrom: String?
@@ -564,6 +628,7 @@ extension OfflineGameRecord {
             deadPoints: deadPoints,
             sekiPoints: sekiPoints,
             tags: tags,
+            arena: arena,
             opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) },
             continuedFrom: continuedFrom
         )
@@ -597,6 +662,7 @@ extension OfflineGameRecord {
             timeControl: clock?.timeControl,
             starred: false,
             tags: tagList,
+            arena: arena,
             isUnpublished: publishedGameId == nil
         )
     }

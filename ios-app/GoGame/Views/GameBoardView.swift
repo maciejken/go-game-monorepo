@@ -717,7 +717,7 @@ struct GameBoardView: View {
                     gameId: gameId,
                     title: game.title,
                     tags: game.tagList,
-                    publicTags: game.publicTags ?? [],
+                    arena: game.arena,
                     starred: game.starred ?? false,
                     // A nearby guest's game is on the host, which is the
                     // only place its title can be changed.
@@ -726,7 +726,7 @@ struct GameBoardView: View {
                     onTitleChange: { title in self.game?.title = title },
                     onTagsChange: { updated in
                         self.game?.tags = updated.tags
-                        self.game?.publicTags = updated.publicTags
+                        self.game?.arena = updated.arena
                     },
                     onStarredChange: { starred in self.game?.starred = starred },
                     contentHeight: $tagsSheetHeight

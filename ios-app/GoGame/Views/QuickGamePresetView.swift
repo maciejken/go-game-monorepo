@@ -40,17 +40,23 @@ struct QuickGamePresetView: View {
             }
 
             Section {
-                if !preset.tags.isEmpty {
+                if let arena = preset.arena {
                     FlowLayout(spacing: 6) {
-                        ForEach(preset.tags, id: \.self) { tag in
-                            TagChip(tag: tag) { remove(tag: tag) }
-                        }
+                        TagChip(tag: arena, isArena: true) { remove() }
                     }
                 }
                 // The same picker the new-game form and a game's own
-                // Title & tags sheet use. Without Share: these tags are
-                // stamped on games that don't exist yet.
-                TagPicker(selected: preset.tags, isOnDevice: preset.isOnDevice) { tag, _ in addTag(tag) }
+                // Title & tags sheet use, offering only arenas: the preset
+                // already fixes the mode, the size, the opponent and the
+                // rank, so what it stamps on every game it starts is the
+                // family they belong to, and a label on all of them alike
+                // would say nothing that tells them apart.
+                TagPicker(
+                    selected: preset.arena.map { [$0] } ?? [],
+                    arena: preset.arena,
+                    isOnDevice: preset.isOnDevice,
+                    onAdd: { tag, _ in addArena(tag) }
+                )
                     // Without this the row separator is inset to wherever
                     // SwiftUI thinks the row's content starts, which
                     // leaves a stub of a line rather than a full-width
@@ -266,20 +272,19 @@ struct QuickGamePresetView: View {
     // The server applies the same rules it applies to a tag on a game —
     // charset, length, cap, case-insensitive dedupe — and answers with
     // what it stored, so a rejected tag simply doesn't come back.
-    private func addTag(_ raw: String) -> Bool {
+    private func addArena(_ raw: String) -> Bool {
         // On the phone nothing answers for the rules, so they are applied
         // here; the server's own are applied by the server.
         guard let tag = preset.isOnDevice ? OfflineGameStore.cleanTag(raw) : raw.trimmingCharacters(in: .whitespacesAndNewlines),
               !tag.isEmpty else { return false }
-        guard !preset.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) else { return true }
-        guard preset.tags.count < OfflineGameStore.maxTagsPerGame || !preset.isOnDevice else { return false }
-        preset.tags.append(tag)
+        guard preset.arena?.caseInsensitiveCompare(tag) != .orderedSame else { return true }
+        preset.arena = tag
         save()
         return true
     }
 
-    private func remove(tag: String) {
-        preset.tags.removeAll { $0 == tag }
+    private func remove() {
+        preset.arena = nil
         save()
     }
 

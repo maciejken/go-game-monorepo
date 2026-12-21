@@ -57,9 +57,10 @@ export interface GameResponse {
   handicap: number;
   title: string | null;
   tags: string[];
-  // The subset of `tags` that is on the game for both players; the rest
-  // are the viewer's own. Optional for a server that predates it.
-  publicTags?: string[];
+  // Which of `tags` says what family of games this one belongs to — one at
+  // most, and the viewer's own like the rest of them. Optional for a server
+  // that predates it.
+  arena?: string | null;
   starred: boolean;
   status: string;
   board: Board;
@@ -122,7 +123,7 @@ export interface GameSummary {
   komi: number;
   title: string | null;
   tags: string[];
-  publicTags?: string[];
+  arena?: string | null;
   status: string;
   result: string | null;
   shortResult: string | null;
@@ -385,26 +386,31 @@ export function updateGameTitle(id: string, title: string): Promise<{ title: str
   }).then((res) => handle<{ title: string | null }>(res));
 }
 
+// What sort of tag a word is: 'arena' names the family of games a game is
+// one of, and a game has at most one; 'other' is any other label.
+export type TagKind = 'arena' | 'other';
+
 // Both tag routes answer with the game's whole tag list, so the caller
 // replaces its copy rather than patching it.
-// isPublic is the difference between Share and Add: a public tag is
-// visible to anyone who can see the game, a personal one only to whoever
-// added it.
+//
+// kind is which button was pressed, Arena or Add, and it only decides a
+// word the vocabulary doesn't hold yet: one it does keeps the kind it has
+// there, since a word is one sort of tag everywhere.
 export function addGameTag(
   id: string,
   tag: string,
-  isPublic: boolean,
-): Promise<{ tags: string[]; publicTags?: string[] }> {
+  kind: TagKind,
+): Promise<{ tags: string[]; arena?: string | null }> {
   return fetch(`${API_BASE}/games/${id}/tags`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tag, isPublic }),
-  }).then((res) => handle<{ tags: string[]; publicTags?: string[] }>(res));
+    body: JSON.stringify({ tag, kind }),
+  }).then((res) => handle<{ tags: string[]; arena?: string | null }>(res));
 }
 
 export interface TagSuggestion {
   tag: string;
-  isPublic: boolean;
+  kind: TagKind;
   count: number;
 }
 
@@ -413,10 +419,20 @@ export function listTagSuggestions(): Promise<{ tags: TagSuggestion[] }> {
   return fetch(`${API_BASE}/tags`).then((res) => handle<{ tags: TagSuggestion[] }>(res));
 }
 
-export function removeGameTag(id: string, tag: string): Promise<{ tags: string[]; publicTags?: string[] }> {
+// Moves a word between the two rows, for every game that carries it at
+// once. Refused with 409 when some game would then be in two arenas.
+export function setTagKind(tag: string, kind: TagKind): Promise<{ tag: string; kind: TagKind }> {
+  return fetch(`${API_BASE}/tags/${encodeURIComponent(tag)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind }),
+  }).then((res) => handle<{ tag: string; kind: TagKind }>(res));
+}
+
+export function removeGameTag(id: string, tag: string): Promise<{ tags: string[]; arena?: string | null }> {
   return fetch(`${API_BASE}/games/${id}/tags/${encodeURIComponent(tag)}`, {
     method: 'DELETE',
-  }).then((res) => handle<{ tags: string[]; publicTags?: string[] }>(res));
+  }).then((res) => handle<{ tags: string[]; arena?: string | null }>(res));
 }
 
 // Asks the server to have the computer think again about the move it owes —

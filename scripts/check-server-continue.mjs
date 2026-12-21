@@ -92,6 +92,8 @@ expect(fromEnd.body?.id !== resigned, 'no new game was made');
 expect(resumed?.status === 'in_progress', `the new game is ${resumed?.status}`);
 expect(same(resumed?.board, original[3].board), 'the new board is not the one before the resignation');
 expect(resumed?.currentColor === 'white', `${resumed?.currentColor} to move after three moves`);
+// The title comes over too, and it is the continuer's own copy of it:
+// nobody else's name for the source could be read to copy.
 expect(resumed?.komi === 5.5 && resumed?.size === 9 && resumed?.title === 'Branch me', `settings: ${JSON.stringify([resumed?.komi, resumed?.size, resumed?.title])}`);
 expect(resumed?.myColor === 'both', `a local game came out as ${resumed?.myColor}`);
 expect(same(events(await history(player, fromEnd.body?.id)), events(original.slice(0, 4))), 'the moves carried over differ');

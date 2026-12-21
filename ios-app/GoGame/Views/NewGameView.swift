@@ -56,6 +56,9 @@ struct NewGameView: View {
     // decisions, and this sheet only makes the first.
     @State private var saveAsPreset = false
     @State private var tags: [String] = []
+    // Which of them is the arena. Its own field, as it is on a game: one at
+    // most, and a game cannot be in two.
+    @State private var arena: String?
     // Whether the preset's settings have been put into the form yet.
     @State private var seeded = false
     // Turned on to leave the one-switch form for the full one.
@@ -130,14 +133,22 @@ struct NewGameView: View {
                         if !tags.isEmpty {
                             FlowLayout(spacing: 6) {
                                 ForEach(tags, id: \.self) { tag in
-                                    TagChip(tag: tag) { tags.removeAll { $0 == tag } }
+                                    TagChip(tag: tag, isArena: arena?.caseInsensitiveCompare(tag) == .orderedSame) {
+                                        tags.removeAll { $0 == tag }
+                                        if arena?.caseInsensitiveCompare(tag) == .orderedSame { arena = nil }
+                                    }
                                 }
                             }
                         }
                         // The same picker the game's own Title & tags sheet
-                        // uses. Without Share: the game doesn't exist yet, and
-                        // its tags are the creator's own until it does.
-                        TagPicker(selected: tags, isOnDevice: QuickGamePreset.deviceModes.contains(mode)) { tag, _ in addTag(tag) }
+                        // uses. Without the move action: the vocabulary is
+                        // reachable from a game that exists, and a form that
+                        // may be cancelled is no place to change it.
+                        TagPicker(
+                            selected: tags,
+                            arena: arena,
+                            isOnDevice: QuickGamePreset.deviceModes.contains(mode)
+                        ) { tag, kind in addTag(tag, kind: kind) }
                             // Without this the row separator is inset to
                             // wherever SwiftUI thinks the row's content starts,
                             // which leaves a stub of a line rather than a
@@ -463,7 +474,7 @@ struct NewGameView: View {
             katagoRank: mode == "computer" ? computerRank : nil,
             color: color,
             opponentUsername: mode == "remote" ? opponent : nil,
-            tags: tags,
+            arena: arena,
             // Carried over rather than set: this sheet changes what the
             // quick game is, not whether a shake starts it.
             shakeToPlay: quickGame.inForce(signedIn: isSignedIn)?.shakeToPlay ?? false
@@ -475,15 +486,22 @@ struct NewGameView: View {
     // length, and quietly drops anything it won't store.
     // Kept here rather than sent anywhere: the game is created with these
     // in one request, so until then they are just a list.
-    private func addTag(_ raw: String) -> Bool {
+    private func addTag(_ raw: String, kind: TagKind) -> Bool {
         // A game kept on this phone has nobody to refuse a tag later, so
         // the server's rules are applied here.
         let tag = QuickGamePreset.deviceModes.contains(mode)
             ? (OfflineGameStore.cleanTag(raw) ?? "")
             : raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tag.isEmpty, tags.count < 12 else { return false }
-        guard !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) else { return true }
-        tags.append(tag)
+        // The picker offers no second arena while one is held, so this is
+        // the belt to that brace rather than a refusal anybody will meet.
+        guard kind != .arena || arena == nil else { return false }
+        if !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+            tags.append(tag)
+        }
+        if kind == .arena {
+            arena = tag
+        }
         return true
     }
 
@@ -517,7 +535,8 @@ struct NewGameView: View {
         color = preset.color
         computerRank = preset.katagoRank ?? KataGo.defaultRank
         opponentUsername = preset.opponentUsername ?? ""
-        tags = preset.tags
+        tags = preset.arena.map { [$0] } ?? []
+        arena = preset.arena
     }
 
     /// The preset's mode, or the nearest thing this phone can start right
@@ -600,6 +619,12 @@ struct NewGameView: View {
                     title: trimmedTitle.isEmpty ? nil : trimmedTitle,
                     myName: myName
                 )
+                // The preset carries only the arena, so the form's other
+                // tags go on afterwards — the same call the game's own
+                // sheet makes, and it applies the same rules.
+                for tag in tags where arena?.caseInsensitiveCompare(tag) != .orderedSame {
+                    try OfflineGameStore.shared.addTag(record.id, tag)
+                }
                 if mode == "nearby" {
                     NearbyHost().start(record: record, hostName: playerName)
                 }
@@ -618,7 +643,8 @@ struct NewGameView: View {
                 timeControl: timeControl,
                 color: mode == "remote" ? color : nil,
                 opponentUsername: mode == "remote" ? trimmedOpponent : nil,
-                tags: tags
+                tags: tags,
+                arena: arena
             )
             if saveAsPreset {
                 await saveQuickPreset(opponent: trimmedOpponent)
