@@ -105,6 +105,32 @@ struct GameBoardView: View {
     // on, a first tap on a valid point just marks it; tapping that same
     // point again is what actually submits the move.
     @AppStorage("go-confirm-moves") private var confirmMovesEnabled = false
+    // How long a marked move has to sit before it can be played, in
+    // seconds: 0, 15, 30 or 60. The point is patience — a move you have to
+    // wait out is a move you get a second look at — so it is deliberately a
+    // delay and not a confirmation dialog, which would only add a tap.
+    //
+    // Only ever in force with confirm-moves on (there is nothing to wait on
+    // otherwise) and only on an untimed game: on a clock, time spent
+    // waiting is time taken off the player, which turns patience into a
+    // penalty. Whether it belongs on timed games, and how, is a later
+    // question.
+    @AppStorage("go-think-seconds") private var thinkSeconds = 0
+    /// When the marked move becomes playable; nil once it is, or when
+    /// nothing is waiting. Being nil is what "ready" means, so there is one
+    /// thing to read rather than a date and a flag that can disagree.
+    @State private var thinkUntil: Date?
+    /// The turn the current wait belongs to. One wait per turn: moving the
+    /// mark to another point, or taking it off and marking again, goes on
+    /// waiting out the same clock rather than starting a new one — a player
+    /// comparing candidates is doing the thinking this is for, and should
+    /// not be charged for each one.
+    @State private var thinkTurn: TurnKey?
+    /// Drains from 1 to 0 across the wait, drawn as a ring round the turn
+    /// button. Animated once when the wait is armed rather than ticked by a
+    /// timer: one linear animation is smoother than any timer worth the
+    /// redraws, and it needs nothing running to keep it honest.
+    @State private var thinkRingProgress: CGFloat = 0
     // What a shake does here instead of starting a quick game, which is
     // what a shake does everywhere else. Device-local like the setting
     // above: it's about how this phone is held, not about the account.
@@ -495,6 +521,47 @@ struct GameBoardView: View {
                 guard !Task.isCancelled else { return }
                 try? local.saveClock(gameId: gameId)
             }
+        }
+        // Armed where the mark appears, whichever way it got there — a tap,
+        // a typed coordinate, or the crosshair's release all end here.
+        .onChange(of: pendingMove) { _, marked in
+            guard let game else { return }
+            if marked == nil {
+                // Nothing marked: the ring goes, but the wait does not —
+                // taking a mark off and putting it back is the same turn,
+                // and it goes on waiting out the same clock.
+                return
+            }
+            armThinkTime(game)
+        }
+        // Drains the ring across whatever is left of the wait. Set without
+        // animation first, or the refill from zero would be animated too
+        // and the ring would wind backwards before draining.
+        .onChange(of: thinkUntil) { _, until in
+            guard let until else {
+                thinkRingProgress = 0
+                return
+            }
+            let remaining = until.timeIntervalSinceNow
+            guard remaining > 0 else {
+                thinkRingProgress = 0
+                return
+            }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { thinkRingProgress = 1 }
+            withAnimation(.linear(duration: remaining)) { thinkRingProgress = 0 }
+        }
+        // Sleeping until the wait is over is what ends it: nil is "ready",
+        // so there is nothing to poll and nothing to keep in step.
+        .task(id: thinkUntil) {
+            guard let thinkUntil else { return }
+            let remaining = thinkUntil.timeIntervalSinceNow
+            if remaining > 0 {
+                try? await Task.sleep(for: .seconds(remaining))
+            }
+            guard !Task.isCancelled else { return }
+            self.thinkUntil = nil
         }
         .task(id: ownClockDeadline) {
             guard let ownClockDeadline else { return }
@@ -1143,6 +1210,18 @@ struct GameBoardView: View {
         }
     }
 
+    private var thinkSecondsChoice: Binding<Int> {
+        Binding(
+            get: { confirmMovesEnabled ? thinkSeconds : 0 },
+            set: { chosen in
+                thinkSeconds = chosen
+                // A wait is a wait on confirming, so asking for one asks for
+                // that too rather than quietly doing nothing.
+                if chosen > 0 { confirmMovesEnabled = true }
+            }
+        )
+    }
+
     private var shakeActionChoice: Binding<ShakeAction> {
         Binding(
             get: { shakeAction == .cancelMove && !confirmMovesEnabled ? .none : shakeAction },
@@ -1158,6 +1237,22 @@ struct GameBoardView: View {
                 .onChange(of: confirmMovesEnabled) { _, _ in pendingMove = nil }
             if confirmMovesEnabled {
                 Toggle("Cancel button on the left", isOn: $cancelButtonOnLeft)
+            }
+            // Label and menu on one line, like Shake action below. Choosing
+            // a wait turns confirming on, because a wait with nothing to
+            // confirm is nothing at all; turning confirming off shows Off
+            // here, and the choice is kept for when it comes back.
+            HStack {
+                Text("Time to think")
+                Spacer()
+                Picker("Time to think", selection: thinkSecondsChoice) {
+                    Text("Off").tag(0)
+                    ForEach([15, 30, 60], id: \.self) { seconds in
+                        Text(verbatim: String(format: String(localized: "%@ s"), String(seconds))).tag(seconds)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
             }
             // Label and menu on one line, like the toggles around it. Cancel
             // move is only offered while there are moves to confirm; if the
@@ -1629,6 +1724,10 @@ struct GameBoardView: View {
             let tick = Image(systemName: "checkmark")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(game.currentColor == .black ? Color.white : Color.black)
+                // Dimmed, not removed, and the button itself stays enabled:
+                // it is also the surface the crosshair is held on, and
+                // disabling it would take aiming away along with the tick.
+                .opacity(thinkUntil == nil ? 1 : Igo5.disabledOpacity)
             // Up while the thumb is still choosing, gone once the referee
             // has answered and the lines have turned green or red.
             let steering = aim != nil && aimAccepted == nil
@@ -1716,6 +1815,7 @@ struct GameBoardView: View {
                     .buttonStyle(.glassProminent)
                     .tint(tint)
                     .buttonBorderShape(.circle)
+                    .overlay { if confirming { thinkRing } }
                     .overlay { if steering { compass } }
                     .scaleEffect(spread)
                     .animation(.easeOut(duration: 0.12), value: aiming)
@@ -1733,6 +1833,7 @@ struct GameBoardView: View {
                             .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
                     }
                     .buttonStyle(.plain)
+                    .overlay { if confirming { thinkRing } }
                     .overlay { if steering { compass } }
                     .scaleEffect(spread)
                     .animation(.easeOut(duration: 0.12), value: aiming)
@@ -3849,12 +3950,66 @@ struct GameBoardView: View {
     // marks one either way, because lifting a thumb is not a decision.
     // With the setting off that left a stone on the board that the button
     // offered no way to play.
+    /// What makes one turn different from the next: whose turn it is, and
+    /// the move behind it. A move changes both; a pass changes the colour.
+    private struct TurnKey: Equatable {
+        let colour: StoneColor
+        let afterX: Int?
+        let afterY: Int?
+
+        init(_ game: GameState) {
+            colour = game.currentColor
+            afterX = game.lastMove?.x
+            afterY = game.lastMove?.y
+        }
+    }
+
+    /// The wait in force for this game, in seconds, or zero for none.
+    private func thinkDelay(_ game: GameState) -> Int {
+        guard confirmMovesEnabled, game.mainTimeSeconds == nil else { return 0 }
+        return thinkSeconds
+    }
+
+    /// Arms the wait when a point is first marked this turn, and leaves an
+    /// already-running one alone.
+    private func armThinkTime(_ game: GameState) {
+        guard pendingMove != nil else { return }
+        let key = TurnKey(game)
+        guard thinkTurn != key else { return }
+        thinkTurn = key
+        let delay = thinkDelay(game)
+        guard delay > 0 else {
+            thinkUntil = nil
+            return
+        }
+        thinkUntil = Date().addingTimeInterval(Double(delay))
+    }
+
+    /// The ring round the turn button: what is left of the wait, drawn as
+    /// an outline rather than a fill, because the button's own colour says
+    /// whose turn it is and must not be argued with.
+    @ViewBuilder
+    private var thinkRing: some View {
+        if thinkUntil != nil {
+            Circle()
+                .trim(from: 0, to: thinkRingProgress)
+                .stroke(Igo5.outline, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                // From the top, clockwise: a clock's own direction, which is
+                // what a draining ring is read as.
+                .rotationEffect(.degrees(-90))
+                .padding(-4)
+                .allowsHitTesting(false)
+        }
+    }
+
     private func isAwaitingConfirmation(_ game: GameState) -> Bool {
         pendingMove != nil && canAct(game)
     }
 
     private func confirmPendingMove() async {
-        guard let point = pendingMove else { return }
+        // Still waiting: every way of playing a marked move comes through
+        // here, so this one guard is the whole of it.
+        guard let point = pendingMove, thinkUntil == nil else { return }
         pendingMove = nil
         coordinateText = ""
         await makeMove(x: point.x, y: point.y)
@@ -3891,6 +4046,10 @@ struct GameBoardView: View {
             return
         }
         if let pendingMove, pendingMove.x == x, pendingMove.y == y {
+            // The second tap on a marked point plays it without going
+            // through the button, so the wait is checked here too — or it
+            // would be the one way around it.
+            guard thinkUntil == nil else { return }
             self.pendingMove = nil
             await makeMove(x: x, y: y)
             return
