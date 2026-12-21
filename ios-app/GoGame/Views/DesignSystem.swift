@@ -77,6 +77,11 @@ enum Igo5 {
     /// 80% of it.
     static let heroCircleDiameter: CGFloat = 58
     static let compactCircleDiameter: CGFloat = 46
+    /// A glyph button beside a text field, sized to the field rather than
+    /// to the two above: a rounded-border field is about 34pt tall, and a
+    /// 46pt circle next to one reads as the field's junior partner having
+    /// grown larger than the field.
+    static let fieldCircleDiameter: CGFloat = 34
 
     /// One radius for every button, so two sitting side by side are the
     /// same shape. Circular icon buttons are their own thing and keep

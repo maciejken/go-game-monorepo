@@ -1133,13 +1133,16 @@
   flex-shrink: 0;
 }
 
-/* The arena: the one tag that says which family of games this is one of,
-   tinted so it reads differently from the ordinary labels beside it. The
-   tint is the only mark it needs — it is always the first chip, and on its
-   own row in the picker. */
+/* The arena: the one tag that says which family of games this is one of.
+   It wears the brand yellow with an ink label — the one treatment that
+   says "this is the one that matters" (see the design system; ink on this
+   yellow reads at about 13:1, the yellow as a foreground at about 1.4:1,
+   so it is a fill and never a text colour). An accent tint was tried first
+   and could not be told from a plain chip at chip size. */
 .tag-chip--arena {
-  background: var(--accent-bg, rgba(9, 105, 218, 0.12));
-  border-color: var(--accent-border, rgba(9, 105, 218, 0.4));
+  background: #ffd43b;
+  border-color: #ffd43b;
+  color: #111111;
 }
 
 .capture-count {
@@ -1503,37 +1506,21 @@
 .tag-chip--suggestion,
 .tag-chip--new {
   appearance: none;
-  padding: 2px 4px 2px 10px;
+  padding: 2px 10px;
   font: inherit;
   font-size: 13px;
   color: inherit;
+  cursor: pointer;
   white-space: nowrap;
 }
 
-.tag-chip--new {
-  cursor: pointer;
-}
-
-/* A suggestion carries two actions, so the capsule is a container and the
-   word inside it is the button: pressing the word puts the tag on this
-   game, pressing the arrow moves the word to the other row for every game
-   at once. The word must not inherit the round 18px button above — it is
-   as wide as what it says. */
-.tag-chip-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  width: auto;
-  height: auto;
-  border-radius: 0;
+/* The star that names a game's arena, on the chip it is about. Flat rather
+   than the round filled button the × wears: it is a state being toggled,
+   not an action with consequences. */
+.tag-chip-arena {
   background: none;
-  cursor: pointer;
-}
-
-.tag-chip-move {
-  margin-left: 4px;
-  font-size: 11px;
-  opacity: 0.75;
+  width: auto;
+  font-size: 12px;
 }
 
 .tag-chip--new {
@@ -1541,7 +1528,7 @@
   color: var(--accent);
 }
 
-.tag-chip--suggestion button:disabled,
+.tag-chip--suggestion:disabled,
 .tag-chip--new:disabled {
   opacity: 0.5;
   cursor: default;

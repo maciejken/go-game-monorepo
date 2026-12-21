@@ -14,16 +14,23 @@ struct TagPicker: View {
     // one arena at a time, so with one in hand the arena row has nothing
     // left to offer and the Arena button is not drawn.
     var arena: String?
+    // For a quick game preset, which carries one arena and nothing else:
+    // the preset already fixes the mode, the size, the opponent and the
+    // rank, so a label on every game it starts alike would say nothing that
+    // tells them apart. Offering an ordinary tag there would also let a
+    // word the vocabulary calls ordinary be taken for an arena, which it
+    // would then not be on any game started from the preset.
+    var arenasOnly = false
     var isBusy = false
     // For a game, or a preset, kept on this phone: the vocabulary is the
     // tags on the games here, and there is no server to ask.
     var isOnDevice = false
     // Returns whether the tag was taken, which is what decides if the
     // field clears itself or stays put with what was typed.
+    // These rows only ever add. Which of a game's tags is its arena is
+    // asked and answered in the sheet's own Arena row, where the question
+    // is "which one" and the choices are the tags the game actually has.
     let onAdd: (String, TagKind) async -> Bool
-    // Moving a word to the other row, which is a change to the vocabulary
-    // rather than to this game: nil where the caller cannot make it.
-    var onMove: ((String, TagKind) async -> Void)?
 
     @State private var suggestions: [TagSuggestion] = []
     @State private var draft = ""
@@ -55,16 +62,26 @@ struct TagPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Two rows, so which sort a tag is can be read off where it
-            // sits rather than from a mark on it. The arena row is left
-            // out entirely when it would be empty: an empty row above a
-            // full one reads as something missing.
-            if !offeredArenas.isEmpty {
-                suggestionsRow(offeredArenas, kind: .arena)
-                    .accessibilityLabel(Text("Arenas"))
+            if arenasOnly {
+                // One arena and nothing else. With one in hand there is
+                // nothing left to offer and nothing to write, so the row
+                // goes entirely — the chip's × above is how it is changed.
+                if arena == nil {
+                    suggestionsRow(offeredArenas, kind: .arena, showsNewTag: true)
+                        .accessibilityLabel(Text("Arenas"))
+                }
+            } else {
+                // Two rows, so which sort a tag is can be read off where it
+                // sits rather than from a mark on it. The arena row is left
+                // out entirely when it would be empty: an empty row above a
+                // full one reads as something missing.
+                if !offeredArenas.isEmpty {
+                    suggestionsRow(offeredArenas, kind: .arena)
+                        .accessibilityLabel(Text("Arenas"))
+                }
+                suggestionsRow(offeredOther, kind: .other, showsNewTag: true)
+                    .accessibilityLabel(Text("Other tags"))
             }
-            suggestionsRow(offeredOther, kind: .other, showsNewTag: true)
-                .accessibilityLabel(Text("Other tags"))
             if isAddingTag {
                 newTagField
             }
@@ -90,35 +107,6 @@ struct TagPicker: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isBusy)
-                    // Moving a word to the other row is not a change to
-                    // this game, so it is not one of the taps: it is held
-                    // for, where a rename or a delete would be.
-                    .contextMenu {
-                        if let onMove {
-                            Button {
-                                Task {
-                                    await onMove(suggestion.tag, kind == .arena ? .other : .arena)
-                                    // The rows are drawn from the
-                                    // vocabulary, and it has just changed.
-                                    await loadSuggestions()
-                                }
-                            } label: {
-                                // The same words the web client puts on the
-                                // arrow beside a chip, naming the tag: the
-                                // menu is open over one chip, but a held
-                                // menu can be read apart from what opened it.
-                                Label(
-                                    String(
-                                        format: kind == .arena
-                                            ? String(localized: "Move %@ down to the other tags")
-                                            : String(localized: "Move %@ up to the arenas"),
-                                        suggestion.tag
-                                    ),
-                                    systemImage: kind == .arena ? "arrow.down" : "arrow.up"
-                                )
-                            }
-                        }
-                    }
                 }
                 if showsNewTag {
                     newTagButton
@@ -171,21 +159,25 @@ struct TagPicker: View {
     }
 
     private func suggestionChip(_ suggestion: TagSuggestion) -> some View {
-        HStack(spacing: 4) {
+        // Ink on the yellow, which does not flip between themes; the plain
+        // chips keep the label colour they have always had.
+        let label: Color = suggestion.kind == .arena ? Igo5.ink : .secondary
+        return HStack(spacing: 4) {
             Text(suggestion.tag)
                 .font(.subheadline)
+                .foregroundStyle(suggestion.kind == .arena ? Igo5.ink : .primary)
                 .lineLimit(1)
             Image(systemName: "plus")
                 .font(.caption)
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(label)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        // The tint is what an arena is marked by here, as it is on the
-        // chips of a game. No glyph beside the word: the row it sits on
-        // already says which sort it is, and the two together say it twice.
+        // The same yellow a chosen arena wears on the game itself, so one
+        // colour means one thing wherever a tag is drawn. No glyph beside
+        // the word: the row it sits on already says which sort it is.
         .background(
-            suggestion.kind == .arena ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.08),
+            suggestion.kind == .arena ? Igo5.yellow : Color.primary.opacity(0.08),
             in: Capsule()
         )
         .accessibilityLabel(Text("Add tag \(suggestion.tag)"))
@@ -195,22 +187,55 @@ struct TagPicker: View {
     // ordinary label. Two buttons rather than a switch, so which one was
     // pressed is the whole answer. Arena is absent once the game has one,
     // for the same reason its row above is.
-    private var newTagField: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Add a tag", text: $draft)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .submitLabel(.done)
-                .focused($fieldFocused)
-                .onSubmit { Task { _ = await add(trimmedDraft, kind: .other) } }
-                // Stops at the length the server accepts, rather than letting
-                // the player type past it and find out when Add is refused.
-                .onChange(of: draft) { _, typed in
-                    if typed.count > Self.maxTagLength {
-                        draft = String(typed.prefix(Self.maxTagLength))
-                    }
+    private var draftField: some View {
+        // The placeholder says which of the two is being written, since in
+        // the preset it is the only thing on screen that could.
+        TextField(
+            arenasOnly ? String(localized: "Add arena") : String(localized: "Add a tag"),
+            text: $draft
+        )
+            .textFieldStyle(.roundedBorder)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .submitLabel(.done)
+            .focused($fieldFocused)
+            .onSubmit { Task { _ = await add(trimmedDraft, kind: arenasOnly ? .arena : .other) } }
+            // Stops at the length the server accepts, rather than letting
+            // the player type past it and find out when Add is refused.
+            .onChange(of: draft) { _, typed in
+                if typed.count > Self.maxTagLength {
+                    draft = String(typed.prefix(Self.maxTagLength))
                 }
+            }
+    }
+
+    @ViewBuilder
+    private var newTagField: some View {
+        if arenasOnly {
+            // One line: with a single affirmative action there is nothing to
+            // put under the field, and a full-width button carrying one word
+            // is a lot of button for "take this". A glyph with no word
+            // beside it gets a circle, sized to the field it sits next to.
+            HStack(spacing: 8) {
+                draftField
+                Button {
+                    Task { _ = await add(trimmedDraft, kind: .arena) }
+                } label: {
+                    icon("plus")
+                        .frame(width: Igo5.fieldCircleDiameter, height: Igo5.fieldCircleDiameter)
+                }
+                .buttonStyle(.igo5PrimaryCircle)
+                .disabled(isBusy || trimmedDraft.isEmpty)
+                .accessibilityLabel(Text("Arena"))
+            }
+        } else {
+            twoButtonField
+        }
+    }
+
+    private var twoButtonField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            draftField
 
             // No Cancel here: the chip that opened this closes it again,
             // and a third button crowds the row enough to wrap the first

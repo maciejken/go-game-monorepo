@@ -590,7 +590,15 @@ function GameListItem({ game }: GameListItemProps) {
         <div className="game-card-row">{metaParts.join(' · ')}</div>
         {game.tags.length > 0 && (
           <ul className="tag-chips tag-chips--readonly">
-            {game.tags.map((tag) => (
+            {/* The arena leads: a card is scanned rather than read, and the
+                tag that says which family of games this is should be the
+                one the eye reaches first. */}
+            {[...game.tags]
+              .sort((a, b) =>
+                Number(game.arena?.toLowerCase() === b.toLowerCase())
+                - Number(game.arena?.toLowerCase() === a.toLowerCase()),
+              )
+              .map((tag) => (
               <li
                 key={tag}
                 className={`tag-chip${game.arena?.toLowerCase() === tag.toLowerCase() ? ' tag-chip--arena' : ''}`}

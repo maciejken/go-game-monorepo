@@ -1626,6 +1626,15 @@ function TitleTagsEditor({
   // One row each, arenas above. A game is in one arena at a time, so once
   // it has one there is nothing to offer on that row and no Arena button
   // on the field: the way to another arena is to take this one off.
+  // The arena leads, then the rest in the order they were added — the same
+  // order a game card uses, so the sheet and the card agree.
+  const orderedTags =
+    arena === null
+      ? tags
+      : [
+          ...tags.filter((tag) => tag.toLowerCase() === arena.toLowerCase()),
+          ...tags.filter((tag) => tag.toLowerCase() !== arena.toLowerCase()),
+        ];
   const offeredArenas = arena === null ? offered.filter((one) => one.kind === 'arena') : [];
   const offeredOther = offered.filter((one) => one.kind === 'other');
 
@@ -1686,54 +1695,59 @@ function TitleTagsEditor({
       .finally(() => setBusy(false));
   };
 
-  // Moves a word to the other row, for every game that carries it — which
-  // is why it is done from the vocabulary rows rather than from a chip on
-  // this game: it is not a change to this game.
-  const moveTo = (tag: string, kind: TagKind) => {
+  // Makes one of this game's tags its arena, or leaves it in none. The one
+  // in hand goes down before the new one comes up: a word cannot be
+  // promoted while this very game still holds another arena, which is
+  // exactly the clash the one-arena rule refuses. If the promotion is then
+  // refused anyway — some other game carrying the word has an arena of its
+  // own — the old one goes back up, so a refusal leaves the game as it was.
+  const chooseArena = async (next: string | null) => {
+    if (busy) {
+      return;
+    }
     setBusy(true);
-    setTagKind(tag, kind)
-      .then(() => {
-        setError(null);
-        loadSuggestions();
-      })
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setBusy(false));
+    const previous = arena;
+    try {
+      if (previous && previous.toLowerCase() !== next?.toLowerCase()) {
+        await setTagKind(previous, 'other');
+      }
+      if (next) {
+        try {
+          await setTagKind(next, 'arena');
+        } catch (err) {
+          if (previous) {
+            await setTagKind(previous, 'arena').catch(() => {});
+          }
+          throw err;
+        }
+      }
+      onTagsChange(tags, next);
+      setError(null);
+      loadSuggestions();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  // One row of the vocabulary. The arrow moves a word to the other row;
-  // the word itself puts it on this game.
-  const suggestionRow = (
-    shown: TagSuggestion[],
-    kind: TagKind,
-    rowLabel: string,
-    moveLabel: (tag: string) => string,
-  ) =>
+  // One row of the vocabulary. These only ever add: which of a game's tags
+  // is its arena is asked and answered by the Arena row above them.
+  const suggestionRow = (shown: TagSuggestion[], kind: TagKind, rowLabel: string) =>
     shown.length === 0 ? null : (
       <ul className="tag-suggestions" aria-label={rowLabel}>
         {shown.map((suggestion) => (
           <li key={suggestion.tag}>
-            <span className={`tag-chip tag-chip--suggestion${kind === 'arena' ? ' tag-chip--arena' : ''}`}>
-              <button
-                type="button"
-                className="tag-chip-add"
-                disabled={busy}
-                aria-label={t('Add tag %@', suggestion.tag)}
-                onClick={() => add(suggestion.tag, kind)}
-              >
-                {suggestion.tag}
-                <span aria-hidden="true">+</span>
-              </button>
-              <button
-                type="button"
-                className="tag-chip-move"
-                disabled={busy}
-                aria-label={moveLabel(suggestion.tag)}
-                title={moveLabel(suggestion.tag)}
-                onClick={() => moveTo(suggestion.tag, kind === 'arena' ? 'other' : 'arena')}
-              >
-                {kind === 'arena' ? '\u2193' : '\u2191'}
-              </button>
-            </span>
+            <button
+              type="button"
+              className={`tag-chip tag-chip--suggestion${kind === 'arena' ? ' tag-chip--arena' : ''}`}
+              disabled={busy}
+              aria-label={t('Add tag %@', suggestion.tag)}
+              onClick={() => add(suggestion.tag, kind)}
+            >
+              {suggestion.tag}
+              <span aria-hidden="true">+</span>
+            </button>
           </li>
         ))}
       </ul>
@@ -1796,7 +1810,7 @@ function TitleTagsEditor({
       )}
       {tags.length > 0 ? (
         <ul className="tag-chips">
-          {tags.map((tag) => {
+          {orderedTags.map((tag) => {
             const isArena = arena !== null && arena.toLowerCase() === tag.toLowerCase();
             return (
             <li
@@ -1805,6 +1819,19 @@ function TitleTagsEditor({
               aria-label={isArena ? t('Arena %@', tag) : t('Tag %@', tag)}
             >
               {tag}
+              {canEdit && (
+                <button
+                  type="button"
+                  className="tag-chip-arena"
+                  aria-label={isArena ? t('No arena') : t('Make this the arena')}
+                  title={isArena ? t('No arena') : t('Make this the arena')}
+                  aria-pressed={isArena}
+                  disabled={busy}
+                  onClick={() => chooseArena(isArena ? null : tag)}
+                >
+                  {isArena ? '\u2605' : '\u2606'}
+                </button>
+              )}
               {canEdit && (
                 <button type="button" aria-label={t('Remove tag %@', tag)} disabled={busy} onClick={() => remove(tag)}>
                   ×
@@ -1819,12 +1846,8 @@ function TitleTagsEditor({
       )}
       {canEdit && (
         <>
-          {suggestionRow(offeredArenas, 'arena', t('Arenas'), (tag) =>
-            t('Move %@ down to the other tags', tag),
-          )}
-          {suggestionRow(offeredOther, 'other', t('Other tags'), (tag) =>
-            t('Move %@ up to the arenas', tag),
-          )}
+          {suggestionRow(offeredArenas, 'arena', t('Arenas'))}
+          {suggestionRow(offeredOther, 'other', t('Other tags'))}
           <ul className="tag-suggestions">
             <li>
               <button

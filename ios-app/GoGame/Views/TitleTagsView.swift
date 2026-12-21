@@ -73,22 +73,28 @@ struct FlowLayout: Layout {
 // can be removed.
 struct TagChip: View {
     let tag: String
-    // The arena reads tinted, the same mark it carries in the picker and on
-    // the game's own sheet, so one colour means one thing everywhere.
+    // The arena wears the yellow with an ink label — the one treatment in
+    // this app that says "this is the one that matters", the same as the
+    // tab bar's pill and the primary button. An accent tint was tried
+    // first and could not be told from a plain chip at this size.
     var isArena = false
     var onRemove: (() -> Void)?
+
+    // Ink on the yellow in both themes, because the yellow does not flip:
+    // see the design system. Everything else stays secondary.
+    private var label: Color { isArena ? Igo5.ink : .secondary }
 
     var body: some View {
         HStack(spacing: 4) {
             Text(tag)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(label)
                 .lineLimit(1)
             if let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(label)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove tag \(tag)")
@@ -98,7 +104,7 @@ struct TagChip: View {
         .padding(.trailing, onRemove == nil ? 8 : 5)
         .padding(.vertical, 3)
         .background(
-            isArena ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.08),
+            isArena ? Igo5.yellow : Color.primary.opacity(0.08),
             in: Capsule()
         )
         .accessibilityLabel(isArena ? Text("Arena \(tag)") : Text("Tag \(tag)"))
@@ -164,7 +170,7 @@ struct TitleTagsSheetView: View {
                     .foregroundStyle(.secondary)
             } else {
                 FlowLayout(spacing: 8) {
-                    ForEach(tags, id: \.self) { tag in
+                    ForEach(orderedTags, id: \.self) { tag in
                         chip(tag)
                     }
                 }
@@ -175,8 +181,7 @@ struct TitleTagsSheetView: View {
                     arena: arena,
                     isBusy: isBusy,
                     isOnDevice: isOnDevice,
-                    onAdd: { tag, kind in await add(tag, kind: kind) },
-                    onMove: { tag, kind in await move(tag, to: kind) }
+                    onAdd: { tag, kind in await add(tag, kind: kind) }
                 )
             }
             if let errorMessage {
@@ -246,6 +251,16 @@ struct TitleTagsSheetView: View {
         .accessibilityLabel(starred ? "Remove from favourites" : "Add to favourites")
     }
 
+    /// The arena first, then the rest in the order they were added — the
+    /// same order a game card uses, so the sheet and the card agree about
+    /// which tag the eye should reach first.
+    private var orderedTags: [String] {
+        guard let arena, tags.contains(where: { $0.caseInsensitiveCompare(arena) == .orderedSame }) else {
+            return tags
+        }
+        return [arena] + tags.filter { $0.caseInsensitiveCompare(arena) != .orderedSame }
+    }
+
     private func isArena(_ tag: String) -> Bool {
         arena?.caseInsensitiveCompare(tag) == .orderedSame
     }
@@ -255,6 +270,7 @@ struct TitleTagsSheetView: View {
         HStack(spacing: 4) {
             Text(tag)
                 .font(.subheadline)
+                .foregroundStyle(isArena(tag) ? Igo5.ink : .primary)
                 .lineLimit(1)
             if canEdit {
                 Button {
@@ -262,7 +278,7 @@ struct TitleTagsSheetView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isArena(tag) ? Igo5.ink : .secondary)
                 }
                 .buttonStyle(.plain)
                 .disabled(isBusy)
@@ -272,15 +288,32 @@ struct TitleTagsSheetView: View {
         .padding(.leading, 12)
         .padding(.trailing, canEdit ? 8 : 12)
         .padding(.vertical, 6)
-        // The tint is the whole mark, as it is on a suggestion: no glyph
-        // beside the word, because the label below says it in words for
-        // anyone who is not scanning for a colour.
+        // The yellow is the whole mark: no glyph beside the word, because
+        // the label below says it in words for anyone who is not scanning
+        // for a colour.
         .background(
-            isArena(tag) ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.08),
+            isArena(tag) ? Igo5.yellow : Color.primary.opacity(0.08),
             in: Capsule()
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(isArena(tag) ? Text("Arena \(tag)") : Text("Tag \(tag)"))
+        // Held rather than tapped, because the tap on this chip is already
+        // spoken for by the × and because naming the family a game belongs
+        // to is not something to do by accident. On the tag itself: it is a
+        // question about that word, so it is asked where the word is.
+        .contextMenu {
+            if canEdit {
+                if isArena(tag) {
+                    Button { Task { await chooseArena(nil) } } label: {
+                        Label(String(localized: "No arena"), systemImage: "tag.slash")
+                    }
+                } else {
+                    Button { Task { await chooseArena(tag) } } label: {
+                        Label(String(localized: "Make this the arena"), systemImage: "tag")
+                    }
+                }
+            }
+        }
     }
 
     private func saveTitle() async {
@@ -339,28 +372,42 @@ struct TitleTagsSheetView: View {
     // A change to the vocabulary, not to this game: every game carrying the
     // word moves with it. The game's own tags are reread afterwards all the
     // same, since which of them is the arena may have just changed.
-    private func move(_ tag: String, to kind: TagKind) async {
-        guard !isBusy else { return }
+    /// Puts one word up or down, wherever it is kept.
+    private func setKind(_ tag: String, _ kind: TagKind) async throws {
+        if isOnDevice {
+            try OfflineGameStore.shared.setTagKind(tag, kind)
+        } else {
+            try await APIClient.setTagKind(tag: tag, kind: kind)
+        }
+    }
+
+    /// Makes one of this game's tags its arena, or leaves it in none.
+    ///
+    /// The one in hand goes down before the new one comes up, and that
+    /// order is the whole trick: a word cannot be promoted while this very
+    /// game still has another arena, since that is exactly the clash the
+    /// one-arena rule refuses. If the promotion is then refused anyway —
+    /// because some *other* game carrying the word has an arena of its own
+    /// — the old one goes back up, so a refusal leaves the game as it was
+    /// rather than with no arena at all.
+    private func chooseArena(_ tag: String?) async {
+        guard !isBusy, tag?.caseInsensitiveCompare(arena ?? "") != .orderedSame || tag == nil else { return }
         isBusy = true
         defer { isBusy = false }
+        let previous = arena
         do {
-            if isOnDevice {
-                try OfflineGameStore.shared.setTagKind(tag, kind)
-                let record = try OfflineGameStore.shared.load(gameId)
-                onTagsChange(GameTags(tags: record.tagList, arena: record.arena))
-            } else {
-                try await APIClient.setTagKind(tag: tag, kind: kind)
-                // What the move did to this game is already known: the word
-                // is on it or it isn't, and the server was just told which
-                // sort it is. No endpoint answers "this game's tags" on its
-                // own, and refetching the whole game for one field is more
-                // than the question needs.
-                let carries = tags.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
-                let moved = kind == .arena
-                    ? (carries ? tag : arena)
-                    : (isArena(tag) ? nil : arena)
-                onTagsChange(GameTags(tags: tags, arena: moved))
+            if let previous, tag?.caseInsensitiveCompare(previous) != .orderedSame {
+                try await setKind(previous, .other)
             }
+            if let tag {
+                do {
+                    try await setKind(tag, .arena)
+                } catch {
+                    if let previous { try? await setKind(previous, .arena) }
+                    throw error
+                }
+            }
+            onTagsChange(GameTags(tags: tags, arena: tag))
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription

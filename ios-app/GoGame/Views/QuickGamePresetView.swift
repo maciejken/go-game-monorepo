@@ -51,17 +51,24 @@ struct QuickGamePresetView: View {
                 // rank, so what it stamps on every game it starts is the
                 // family they belong to, and a label on all of them alike
                 // would say nothing that tells them apart.
-                TagPicker(
-                    selected: preset.arena.map { [$0] } ?? [],
-                    arena: preset.arena,
-                    isOnDevice: preset.isOnDevice,
-                    onAdd: { tag, _ in addArena(tag) }
-                )
-                    // Without this the row separator is inset to wherever
-                    // SwiftUI thinks the row's content starts, which
-                    // leaves a stub of a line rather than a full-width
-                    // rule like every other row.
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                //
+                // Only while there is one to choose. With an arena in hand
+                // the picker has nothing to draw, and a view that draws
+                // nothing is still a row in a List: an empty line under a
+                // separator, which is what it left behind.
+                if preset.arena == nil {
+                    TagPicker(
+                        selected: [],
+                        arenasOnly: true,
+                        isOnDevice: preset.isOnDevice,
+                        onAdd: { tag, _ in addArena(tag) }
+                    )
+                        // Without this the row separator is inset to
+                        // wherever SwiftUI thinks the row's content starts,
+                        // which leaves a stub of a line rather than a
+                        // full-width rule like every other row.
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                }
             } footer: {
                 // A section of their own so the explanation sits under the
                 // picker rather than under the mode and everything that

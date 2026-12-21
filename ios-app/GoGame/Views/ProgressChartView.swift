@@ -288,17 +288,12 @@ struct ProgressChartView: View {
         return List {
             Section {
                 arenaRow
-                // Only where there is something to narrow. With no arena
-                // picked there are no games, and a row offering to cut
-                // nothing down says only that the screen has two menus.
-                if arena != nil {
-                    filterRow(games)
-                }
 
                 if points.isEmpty {
                     // In place of the chart rather than instead of the
-                    // screen: the rows above are what decide the series,
-                    // and they have to stay reachable to be changed.
+                    // screen: the arena above and the narrowing below are
+                    // what decide the series, and both have to stay
+                    // reachable to be changed.
                     Text(arena == nil
                         ? String(localized: "Pick an arena to see how those games have gone.")
                         : filter == nil
@@ -359,6 +354,20 @@ struct ProgressChartView: View {
                         SplitsDetailsView(splits: splits)
                     }
                 }
+
+                // Last in the section, under the comparison it belongs
+                // with. At the top it read as a second thing the series was
+                // selected by, narrowing the arena the way the old three
+                // tags narrowed each other; down here it reads as what it
+                // is — a way of cutting down the games the line above has
+                // just said something about.
+                //
+                // Only where there is something to narrow: with no arena
+                // picked there are no games, and a row offering to cut
+                // nothing down says only that the screen has two menus.
+                if arena != nil {
+                    filterRow(games)
+                }
             } footer: {
                 // How the games went, next to the chart of them rather
                 // than under the list, which would be a scroll away from
@@ -368,9 +377,10 @@ struct ProgressChartView: View {
                         .animation(nil, value: selected)
                 }
             }
-            // The filter, the chart and the verdict are one thing in three
-            // rows, not three things in a list, so the hairlines a List
-            // draws between its rows read as divisions that aren't there.
+            // The arena, the chart, the verdict and the narrowing under it
+            // are one thing in four rows, not four things in a list, so the
+            // hairlines a List draws between its rows read as divisions
+            // that aren't there.
             .listRowSeparator(.hidden)
 
             // A section of its own, and not a second line on the chart
@@ -427,7 +437,7 @@ struct ProgressChartView: View {
                     NavigationLink {
                         GameBoardView(gameId: point.game.gameId)
                     } label: {
-                        row(point.game)
+                        row(point.game, arena: series.arena)
                     }
                 }
             }
@@ -737,11 +747,14 @@ struct ProgressChartView: View {
         )
     }
 
-    private func row(_ game: ProgressGame) -> some View {
-        // The arena is not among these — the series is all one arena, so
-        // naming it on every row would say nothing. Three is what the row
-        // has space for before the chips wrap under the title.
-        let tags = Array((game.tags ?? []).prefix(Self.maxRowTags))
+    /// The arena is not in a game's own tags here — the server leaves it
+    /// out, which is what keeps it out of the choice-tag analysis — so it is
+    /// put back for display, at the front. It is the same word on every row
+    /// by construction; it leads them anyway, so a row reads the same here
+    /// as it does on the home list.
+    private func row(_ game: ProgressGame, arena: String?) -> some View {
+        let others = Array((game.tags ?? []).prefix(Self.maxRowTags))
+        let tags = (arena.map { [$0] } ?? []) + others
         return VStack(alignment: .leading, spacing: 4) {
             // The two things that identify the game, on one line and at its
             // two ends: when it was played and what it came to.
@@ -771,9 +784,9 @@ struct ProgressChartView: View {
             // the margin have their own line above.
             if !tags.isEmpty {
                 FlowLayout(spacing: 6) {
-                    // Never an arena among them: the series is all one
-                    // arena, so the server leaves it out of each game.
-                    ForEach(tags, id: \.self) { TagChip(tag: $0) }
+                    ForEach(tags, id: \.self) { tag in
+                        TagChip(tag: tag, isArena: tag == arena)
+                    }
                 }
             }
             // Only a title. Who was on the other side is already the series'

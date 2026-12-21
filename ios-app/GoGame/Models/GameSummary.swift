@@ -79,4 +79,14 @@ struct GameSummary: Codable, Identifiable {
     func isArena(_ tag: String) -> Bool {
         arena?.caseInsensitiveCompare(tag) == .orderedSame
     }
+
+    /// The arena first, then the rest in the order they were added. A card
+    /// is scanned rather than read, and the one tag that says which family
+    /// of games this is should be the one the eye reaches first.
+    var orderedTags: [String] {
+        guard let arena, tagList.contains(where: { $0.caseInsensitiveCompare(arena) == .orderedSame }) else {
+            return tagList
+        }
+        return [arena] + tagList.filter { $0.caseInsensitiveCompare(arena) != .orderedSame }
+    }
 }
