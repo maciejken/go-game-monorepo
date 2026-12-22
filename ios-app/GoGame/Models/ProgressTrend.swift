@@ -158,8 +158,8 @@ struct GameSplit: Identifiable {
     let count: Int
     let otherCount: Int
     /// How much better the games that carry it went than the games that
-    /// don't, in points, measured against the trend rather than zero.
-    /// Negative means worse.
+    /// don't, in points, with the run they sit in held still rather than
+    /// measured from zero. Negative means worse.
     let difference: Double
     /// The error on that difference, from how widely the games scatter
     /// about their own averages.
@@ -240,33 +240,51 @@ enum ProgressSplits {
         }
     }
 
-    /// The difference between the two sides and the error on it. Nil when
-    /// either side is too small to say anything, which is also how a tag
-    /// every game carries, or none does, drops out: one of its sides is
-    /// empty.
+    /// What carrying it is worth on its own, with the run held still, and
+    /// the error on that. Nil when either side is too small to say
+    /// anything, which is also how a tag every game carries, or none does,
+    /// drops out: one of its sides is empty.
     ///
-    /// The pooled scatter is taken from the residuals as they are, without
-    /// deducting a second time the two degrees of freedom the fitted line
-    /// spent. At a few dozen games the threshold is a rule of thumb either
-    /// way, which is why the wording it drives hedges.
+    /// Averaging each side's residuals and subtracting is not this, and it
+    /// goes wrong in the very case the detrending above exists for. Taking
+    /// the trend out of the margins leaves it in the question: a habit
+    /// taken up partway and kept is mostly a statement about how late a
+    /// game was played, so the line already passes through the games that
+    /// carry it and there is next to nothing left over for the tag to be
+    /// credited with. The tag has to be put through the same sieve —
+    /// reduced to the part of it the run does not predict — before the two
+    /// can be compared. Skipping that shrinks a real effect by the share
+    /// of the tag the run explains, which for four tagged games at the end
+    /// of ten is three quarters of it.
+    ///
+    /// Three things have been fitted once this returns — the line's slope,
+    /// its height, and the tag — so three degrees of freedom are gone. At a
+    /// few dozen games the threshold is a rule of thumb anyway, which is
+    /// why the wording it drives hedges.
     private static func compare(_ subject: SplitSubject, inside: [Int], residuals: [Double]) -> GameSplit? {
         let carrying = Set(inside)
         let others = residuals.indices.filter { !carrying.contains($0) }
         guard inside.count >= minimumEachSide, others.count >= minimumEachSide else { return nil }
-        let ours = inside.map { residuals[$0] }
-        let theirs = others.map { residuals[$0] }
-        let meanOurs = ours.reduce(0, +) / Double(ours.count)
-        let meanTheirs = theirs.reduce(0, +) / Double(theirs.count)
-        let spread = ours.reduce(0.0) { $0 + ($1 - meanOurs) * ($1 - meanOurs) }
-            + theirs.reduce(0.0) { $0 + ($1 - meanTheirs) * ($1 - meanTheirs) }
-        let variance = spread / Double(ours.count + theirs.count - 2)
-        let error = (variance * (1 / Double(ours.count) + 1 / Double(theirs.count))).squareRoot()
+        // The tag as a column of ones and zeros, detrended exactly as the
+        // margins were, so that like is compared with like.
+        let membership = Trend.residuals(residuals.indices.map { carrying.contains($0) ? 1.0 : 0.0 })
+        let spread = membership.reduce(0.0) { $0 + $1 * $1 }
+        // Nothing left of the tag once the run has had it. Four games a
+        // side keeps a 0/1 column off any straight line, so this is the
+        // impossible case rather than a real series.
+        guard spread > 0 else { return nil }
+        let difference = zip(membership, residuals).reduce(0.0) { $0 + $1.0 * $1.1 } / spread
+        let leftOver = zip(residuals, membership).reduce(0.0) { sum, pair in
+            let remainder = pair.0 - difference * pair.1
+            return sum + remainder * remainder
+        }
+        let variance = leftOver / Double(residuals.count - 3)
         return GameSplit(
             subject: subject,
-            count: ours.count,
-            otherCount: theirs.count,
-            difference: meanOurs - meanTheirs,
-            standardError: error
+            count: inside.count,
+            otherCount: others.count,
+            difference: difference,
+            standardError: (variance / spread).squareRoot()
         )
     }
 }

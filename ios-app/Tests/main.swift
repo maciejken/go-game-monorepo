@@ -1541,7 +1541,7 @@ do {
     // scatter, and clear of twice its own error.
     let better = series([0, 8, 2, 10, -2, 6, 1, 9, -1, 7, 0, 8], tagging: [1, 3, 5, 7, 9, 11], as: "counted")
     if let counted = split(better, "tag:counted") {
-        expect(abs(counted.difference - 7.92) < 0.01,
+        expect(abs(counted.difference - 8.09) < 0.01,
                "splits: a tag that really marks the better games shows it (\(counted.difference))")
         expect(counted.isClear, "splits: and clears twice its own error")
     } else {
@@ -1552,6 +1552,39 @@ do {
     if let rushed = split(worse, "tag:rushed") {
         expect(rushed.difference < 0 && rushed.isClear,
                "splits: a tag on the worse games is negative, not just large (\(rushed.difference))")
+    }
+
+    // A planted effect, to be sure the arithmetic gives back what was put
+    // in: two points a game of improvement, twenty more for carrying the
+    // tag, and a little wobble so there is a real error to clear. Where in
+    // the run the tag sits must not change what it is worth — only how
+    // surely it can be told apart from the run.
+    //
+    // This is what the comparison used to get wrong. With the tag on the
+    // last five games it reported 5.5 against a threshold of 5.9, and so
+    // found nothing at all in a twenty-point effect, because the margins
+    // were detrended and the tag was not.
+    let wobble: [Double] = [0, 1, -1, 0, 1, -1, 0, 1, -1, 0, 1, -1]
+    func planted(_ inside: Set<Int>) -> [ProgressGame] {
+        series(
+            wobble.indices.map { 2 * Double($0 + 1) + (inside.contains($0) ? 20 : 0) + wobble[$0] },
+            tagging: inside,
+            as: "planted"
+        )
+    }
+    if let late = split(planted([7, 8, 9, 10, 11]), "tag:planted"),
+       let interleaved = split(planted([1, 3, 5, 7, 9, 11]), "tag:planted") {
+        expect(abs(late.difference - 20.63) < 0.01,
+               "splits: a tag taken up late is worth what it is worth (\(late.difference))")
+        expect(abs(interleaved.difference - 20.03) < 0.01,
+               "splits: and the same twenty points when interleaved (\(interleaved.difference))")
+        expect(late.isClear && interleaved.isClear,
+               "splits: twenty points planted is found either way, not shrunk past the threshold")
+        expect(interleaved.standardError < late.standardError / 1.5,
+               "splits: a tag spread through the run is told from it far more surely "
+               + "(\(interleaved.standardError) against \(late.standardError))")
+    } else {
+        expect(false, "splits: the planted tag is compared wherever it sits")
     }
 
     // What is not compared. A tag every game carries divides nothing, a tag
@@ -1579,7 +1612,7 @@ do {
     let hours = ProgressSplits.all(games: nightly, selected: [], calendar: utc)
     expect(hours.count == 2, "splits: only the bands with games on both sides (\(hours.map(\.id)))")
     if let night = hours.first(where: { $0.id == "hours:night" }) {
-        expect(abs(night.difference - 7.92) < 0.01,
+        expect(abs(night.difference - 8.09) < 0.01,
                "splits: the hour a game was played at divides it like a tag (\(night.difference))")
     } else {
         expect(false, "splits: the hours are compared")
