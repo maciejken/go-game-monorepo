@@ -3380,8 +3380,8 @@ struct GameBoardView: View {
                     // move, be beaten by a move assessed a moment later, and
                     // move — which reads as the review changing its mind
                     // rather than as it still working. The curve is drawn
-                    // throughout, and the bar underneath says why the rest
-                    // is not there yet.
+                    // throughout, and the bar along its top edge says why
+                    // the rest is not there yet.
                     let marked = measuring == nil
                     GameGraphView(
                         leads: game.myColor == .white ? gameReview.leads.map(-) : gameReview.leads,
@@ -3392,15 +3392,19 @@ struct GameBoardView: View {
                         praise: showsPraise && praisedMove != nil
                             ? String(localized: "Good move: stronger players choose it")
                             : nil,
+                        measuring: measuring,
                         onRecompute: measuring == nil ? { Task { await remeasureGame(game) } } : nil,
                         onSelect: { goToMove($0) }
                     )
-                }
-                if let measuring {
+                } else if let measuring {
+                    // Before the first point of the curve there is no graph
+                    // to carry the bar along its top edge, so for that
+                    // moment it stands where the button that started it was.
                     ProgressView(value: measuring)
                         .progressViewStyle(.linear)
-                        .tint(Igo5.yellow)
-                } else if gameReview.leads.isEmpty {
+                        // The same colour the graph's own bar wears.
+                        .tint(Igo5.outline)
+                } else {
                     Button("See how the game went") { Task { await measureGame(game) } }
                         .buttonStyle(.igo5Secondary)
                 }

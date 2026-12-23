@@ -54,6 +54,11 @@ struct GameGraphView: View {
         static let defaultValue: CGFloat = 0
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
     }
+    /// How far a measurement has got, from 0 to 1, and nil when none is
+    /// running. Drawn along the top edge of the plot rather than under the
+    /// graph, where it was only reached by scrolling.
+    let measuring: Double?
+
     /// Measures the game again from nothing. nil while a measurement is
     /// running, which takes the button away rather than offering to start
     /// what is already going.
@@ -80,6 +85,13 @@ struct GameGraphView: View {
     /// buttons.
     private static let height: CGFloat = 140
     private static let controlsHeight: CGFloat = 26
+
+    /// What a finger needs, and so how wide each of the buttons is.
+    private static let tapTarget: CGFloat = 44
+
+    /// Two points: enough to be noticed without being read as part of the
+    /// chart, and little enough that the strip it sits in keeps its blank.
+    private static let measuringBarHeight: CGFloat = 2
 
     /// How far the strip is lifted into the space that was above the chart
     /// anyway — the column's own spacing between the move's description and
@@ -185,7 +197,7 @@ struct GameGraphView: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44, alignment: .leading)
+                        .frame(width: Self.tapTarget, height: Self.tapTarget, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -196,7 +208,7 @@ struct GameGraphView: View {
                 Image(systemName: zoomedIn ? "minus.magnifyingglass" : "plus.magnifyingglass")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44, alignment: .trailing)
+                    .frame(width: Self.tapTarget, height: Self.tapTarget, alignment: .trailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -206,7 +218,46 @@ struct GameGraphView: View {
         // button lines up with the plot's own edge.
         .padding(.trailing, Self.axisLabelWidth)
         .frame(height: Self.controlsHeight)
+        // Along the bottom of the strip, which is the plot's own top edge.
+        .overlay(alignment: .bottomLeading) { measuringBar }
         .padding(.top, -Self.controlsLift)
+    }
+
+    /// How far the measuring has got, drawn in the blank the strip holds
+    /// while it runs: the button that would measure the game again is taken
+    /// away for the duration, so the left of the strip is free and the bar
+    /// can start at the graph's own top-left corner. It runs the whole
+    /// width of the plot, corner to corner, passing under the magnifying
+    /// glass on its way.
+    @ViewBuilder
+    private var measuringBar: some View {
+        if let measuring {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.12))
+                    // Ink on a light ground, the yellow on a dark one. Two
+                    // points of yellow on white is about 1.1:1 against the
+                    // track behind it, which is the case the design system
+                    // keeps the yellow out of; outline is the token that
+                    // already makes that swap.
+                    Capsule()
+                        .fill(Igo5.outline)
+                        .frame(width: geometry.size.width * min(max(measuring, 0), 1))
+                }
+            }
+            .frame(height: Self.measuringBarHeight)
+            // The numbers down the right-hand side that the strip is padded
+            // clear of, and nothing more: the overlay sits on the padded
+            // strip, so it has to give those back, and what is left is the
+            // plot's own width corner to corner. It runs under the
+            // magnifying glass rather than stopping short of it — the glyph
+            // is centred in the strip and the bar is along the bottom of it,
+            // so they do not touch.
+            .padding(.trailing, Self.axisLabelWidth)
+            .accessibilityElement()
+            .accessibilityLabel(Text("Measuring the game"))
+            .accessibilityValue(Text(measuring.formatted(.percent.precision(.fractionLength(0)))))
+        }
     }
 
     private var chart: some View {
