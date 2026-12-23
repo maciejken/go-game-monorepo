@@ -19,6 +19,9 @@ struct MainTabView: View {
     // tab's own (self) profile root via the same item-based navigation
     // pattern GameListView uses for game ids.
     @State private var linkedProfileId: String?
+    // Pushed by the icon's Progress quick action. The chart is otherwise a
+    // row in this tab's own profile, two taps in.
+    @State private var showsProgress = false
     @State private var quickGame = QuickGameStore()
     @State private var quickGameError: String?
     @State private var isCreatingQuickGame = false
@@ -64,6 +67,9 @@ struct MainTabView: View {
                 .navigationDestination(item: $linkedProfileId) { id in
                     ProfileView(userId: id)
                 }
+                .navigationDestination(isPresented: $showsProgress) {
+                    ProgressChartView()
+                }
             }
             .tabItem { accountTabImage }
             .tag(AppTab.account)
@@ -106,16 +112,26 @@ struct MainTabView: View {
         }
         // Same job for a quick action: GameListView acts on it, but only
         // while it is the tab on screen.
-        .onChange(of: deepLinkRouter.pendingAction) { _, newValue in
-            if newValue != nil {
-                selectedTab = .home
-            }
+        .onChange(of: deepLinkRouter.pendingAction) { _, _ in consumeQuickAction() }
+        .task { consumeQuickAction() }
+    }
+
+    /// Which tab a quick action belongs to, and — for the one that is this
+    /// tab's — the push itself. New game and Quick game are the list's, so
+    /// they are only brought to the front here and consumed there; Progress
+    /// lives behind the Account tab's profile, whose stack this view owns.
+    private func consumeQuickAction() {
+        guard let action = deepLinkRouter.pendingAction else { return }
+        guard action == .progress else {
+            selectedTab = .home
+            return
         }
-        .task {
-            if deepLinkRouter.pendingAction != nil {
-                selectedTab = .home
-            }
-        }
+        deepLinkRouter.pendingAction = nil
+        selectedTab = .account
+        // Signed out there is no progress to show and this tab is the way
+        // to sign in, so standing on it is as far as the action goes.
+        guard session.currentUser != nil else { return }
+        showsProgress = true
     }
 
     // The one-open-short-game limits, the opponent's availability and whether

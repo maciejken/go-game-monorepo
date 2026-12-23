@@ -68,10 +68,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 icon: UIApplicationShortcutIcon(systemImageName: "plus")
             ),
             UIApplicationShortcutItem(
-                type: DeepLinkRouter.QuickAction.favourites.rawValue,
-                localizedTitle: String(localized: "Favourites"),
+                type: DeepLinkRouter.QuickAction.progress.rawValue,
+                localizedTitle: String(localized: "Progress"),
                 localizedSubtitle: nil,
-                icon: UIApplicationShortcutIcon(systemImageName: "star.fill")
+                icon: UIApplicationShortcutIcon(systemImageName: "chart.line.uptrend.xyaxis")
             ),
         ]
         return true

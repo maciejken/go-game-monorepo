@@ -30,6 +30,10 @@ struct GameListView: View {
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
     @State private var showNewGame = false
+    // Whether the sheet about to open should skip the one-switch form. Set
+    // at each of the two places that open it, so neither inherits the
+    // other's answer.
+    @State private var newGameCustomised = false
     @State private var selectedGameId: String?
     @State private var pendingGameId: String?
     @State private var searchText = ""
@@ -140,6 +144,7 @@ struct GameListView: View {
                     // themes with no color of its own beyond what shows
                     // through it.
                     Button {
+                        newGameCustomised = false
                         showNewGame = true
                     } label: {
                         Image(systemName: "plus")
@@ -279,7 +284,7 @@ struct GameListView: View {
                     self.pendingGameId = nil
                 }
             }) {
-                NewGameView { gameId in
+                NewGameView(startsCustomised: newGameCustomised) { gameId in
                     pendingGameId = gameId
                     showNewGame = false
                 }
@@ -428,15 +433,24 @@ struct GameListView: View {
     // stack pop has no equivalent callback for.
     private func consumeQuickAction() {
         guard let action = deepLinkRouter.pendingAction else { return }
+        // Progress opens on the Account tab, and MainTabView consumes it
+        // there. Returning before the line that clears it matters: this
+        // list is still the tab on screen at the moment the action
+        // arrives, and clearing it here would leave nothing to act on.
+        guard action != .progress else { return }
         // Unlike a game link, neither action cares which way the list is
         // filtered — only that this tab is the one on screen to show the
         // sheet or the new game on.
         guard isActiveTab else { return }
         deepLinkRouter.pendingAction = nil
         switch action {
-        case .favourites:
-            scope = "starred"
+        case .progress:
+            break // Returned above; the switch has to name it all the same.
         case .newGame:
+            // Expanded, unlike the + button's: the menu it comes from
+            // offers the quick game on the line above, so whoever picked
+            // this line picked the settings.
+            newGameCustomised = true
             showNewGame = true
         case .quickGame:
             // The same call the lightning button makes, errors and all:

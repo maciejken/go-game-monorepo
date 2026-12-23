@@ -10,6 +10,11 @@ private struct ExplainerHeightKey: PreferenceKey {
 }
 
 struct NewGameView: View {
+    /// Opens with the full form rather than the one switch, even when a
+    /// quick game is saved. What the icon's New game action asks for: the
+    /// quick game has an action of its own right above it in that menu, so
+    /// reaching for this one is reaching for the settings.
+    var startsCustomised = false
     var onCreated: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -520,6 +525,10 @@ struct NewGameView: View {
     private func seedFromPreset() {
         guard !seeded, let preset = quickGame.inForce(signedIn: isSignedIn) else { return }
         seeded = true
+        // Before the fields, so that what follows fills a form that is
+        // already open. The settings are seeded either way: they are the
+        // starting point for customising, not just what a quick game runs.
+        customising = startsCustomised
         mode = startableMode(preset.mode)
         // In this order on purpose: the board's size caps the handicap,
         // and the handicap decides which komi are offered, so each of the
