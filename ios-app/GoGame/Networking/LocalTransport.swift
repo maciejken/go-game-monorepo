@@ -487,6 +487,12 @@ struct LocalTransport: GameTransport {
             komi: record.komi,
             createdAt: record.createdAt,
             tags: record.tagList,
+            // Which of them is the arena. Easy to leave out and silent when
+            // it is: an optional var defaults to nil in the memberwise
+            // initializer, so the game simply reported no arena and every
+            // tag on it was drawn as an ordinary one — however plainly the
+            // record said otherwise.
+            arena: record.arena,
             starred: false,
             // The same shape a server game reports, so the footer draws
             // these clocks without knowing whose they are. A game with no

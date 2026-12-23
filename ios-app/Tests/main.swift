@@ -690,6 +690,18 @@ do {
     let nearby = try store.create(from: preset, myName: "Ada")
     expect(nearby.hostColor == .white && nearby.whiteName == "Ada" && nearby.blackName == nil, "preset nearby: the host's seat")
     expect(nearby.handicap == 2 && nearby.computer == nil, "preset nearby: handicap or computer")
+
+    // The arena the preset stamps on every game it starts has to still be
+    // an arena once the game is read back, and not merely sit in the
+    // record: the chip is drawn from what the transport answers.
+    preset.arena = "KataGo 18k"
+    let stamped = try store.create(from: preset, myName: "Ada")
+    expect(stamped.tagList == ["KataGo 18k"] && stamped.arena == "KataGo 18k",
+           "preset: the arena is stamped on the game it starts")
+    let reread = try runBlocking { try await LocalTransport(store: store).state(gameId: stamped.id) }
+    expect(reread.arena == "KataGo 18k" && reread.isArena("katago 18k"),
+           "preset: and reaches the game's own view as an arena, not an ordinary tag")
+    expect(reread.tagList == ["KataGo 18k"], "preset: the arena is among the tags too")
 }
 
 // A clock on a game this phone keeps: it starts full and parked, runs only
@@ -871,6 +883,7 @@ do {
     expect(try store.load(game.id).summary.tagList == ["Club night", "blitz"], "tags: not in the summary")
     let tagged = try runBlocking { try await LocalTransport(store: store).state(gameId: game.id) }
     expect(tagged.tagList == ["Club night", "blitz"], "tags: not in the game state")
+    expect(tagged.arena == nil, "tags: a game in no arena says so")
     expect(try store.removeTag(game.id, "CLUB night").tags == ["blitz"], "tags: remove ignores case")
     let afterLast = try store.removeTag(game.id, "blitz")
     let storedAfterLast = try store.load(game.id)
