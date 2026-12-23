@@ -353,14 +353,16 @@ struct GameBoardView: View {
     // closely. Read from GameReviewStore when the history arrives and written
     // back as it fills, so a game looked at once stays looked at. Whether the
     // better move is drawn on the board is the person's choice, move by move.
-    @State private var gameReview = GameReview()
+    /// What has been measured about this game, and how far a measurement
+    /// of it has got. A reference type held apart from the rest of this
+    /// screen's state on purpose — see ReviewState — so that drawing the
+    /// curve rebuilds the curve rather than the whole board.
+    @State private var reviewState = ReviewState()
     @State private var showsBetterMove = false
     /// Whether the praise for a good move is up. The star in the footer puts
     /// it up and takes it down, exactly as the points-lost disc does with
     /// the better move it suggests.
     @State private var showsPraise = false
-    /// How far through measuring the game, and nil when that is not running.
-    @State private var measuring: Double?
     // Bumped on every return from the background to restart the live
     // socket — see the .task(id:) below.
     @Environment(\.scenePhase) private var scenePhase
@@ -436,7 +438,7 @@ struct GameBoardView: View {
         // A game nobody has measured still asks first. That one is the whole
         // curve as well as the moves, and the asking is the button.
         .task(id: measurementHasBegun) {
-            guard measurementHasBegun, measuring == nil, let game else { return }
+            guard measurementHasBegun, !reviewState.isMeasuring, let game else { return }
             await measureGame(game)
         }
         // A move landing in a game kept on this phone saves it, which is
@@ -449,13 +451,13 @@ struct GameBoardView: View {
         // and only once the moves are known: the store checks them against
         // what it kept, so a game with a move taken back starts again.
         .onChange(of: historyIsLoaded, initial: true) { _, loaded in
-            guard loaded, gameReview.leads.isEmpty, let game, let history else { return }
-            gameReview = GameReviewStore.shared.review(
+            guard loaded, !reviewState.hasCurve, let game, let history else { return }
+            reviewState.set(review: GameReviewStore.shared.review(
                 for: game.id, matching: wholeGame(game, history: history).events
-            )
+            ))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            if isComputerGame || !gameReview.leads.isEmpty { Task { await ComputerOpponent.shared.unload() } }
+            if isComputerGame || reviewState.hasCurve { Task { await ComputerOpponent.shared.unload() } }
         }
         // Keyed on socketGeneration so coming back from the background
         // tears the old socket down and starts a fresh one: a connection
@@ -725,6 +727,24 @@ struct GameBoardView: View {
                         Label("Settings", systemImage: "gearshape")
                     }
                 } label: {
+                    // A spinner while the game is being measured, and the
+                    // menu shut for the duration.
+                    //
+                    // Not a choice about what the menu should offer: it
+                    // cannot work at all just then. The curve is published
+                    // to this view's own state once per position evaluated,
+                    // a few times a second, and each of those rebuilds the
+                    // whole body — the toolbar with it. An open menu reads
+                    // that as being taken away and put back: it flickers,
+                    // and a tap lands on an item that is no longer there.
+                    // Offering a control that cannot answer is worse than
+                    // saying the screen is busy.
+                    //
+                    // The proper fix is to take the review's state out of
+                    // this view, so that drawing the curve stops rebuilding
+                    // everything around it. Until then the shake gesture
+                    // still opens Title & tags, and a measurement can be
+                    // waited out.
                     Image(systemName: "ellipsis")
                         .rotationEffect(.degrees(90))
                 }
@@ -1003,7 +1023,7 @@ struct GameBoardView: View {
                     // Extra breathing room beyond the VStack's own 12pt
                     // spacing, so the move list doesn't crowd right up
                     // against the description line above it.
-                    if !measurementHasBegun, measuring == nil {
+                    if !measurementHasBegun, !reviewState.isMeasuring {
                         ScrollViewReader { proxy in
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
@@ -2630,13 +2650,23 @@ struct GameBoardView: View {
     /// drawn from the front, so one lead is enough to say so.
     private var measurementHasBegun: Bool {
         guard let game, canAssessMoves(game), let history, !history.moves.isEmpty else { return false }
-        return !gameReview.leads.isEmpty
+        return reviewState.hasCurve
     }
 
     /// The verdict for one of the person's moves, from what has been measured
     /// so far. nil when nothing has been worked out about it yet.
+    ///
+    /// Nothing at all while a measurement is running — not because the
+    /// answer would be wrong, but because reading the review is what ties
+    /// this screen to it. The measurement writes a few times a second, and
+    /// a screen that reads a verdict here is rebuilt on every one of them,
+    /// which is what made the toolbar menu flicker and drop taps. The star
+    /// and the hint come back the moment the measuring stops; the graph
+    /// has its own section, and it is the one thing meant to be redrawn
+    /// while the curve grows.
     private func verdict(_ moveNumber: Int, in game: GameState) -> MoveVerdict? {
-        gameReview.move(moveNumber)?.verdict(size: game.size, reference: referenceRank)
+        guard !reviewState.isMeasuring else { return nil }
+        return reviewState.verdict(moveNumber, size: game.size, reference: referenceRank)
     }
 
     private func assess(
@@ -2733,7 +2763,7 @@ struct GameBoardView: View {
         GameReviewStore.shared.save(review, for: gameId)
         // Only when it is further on than what the screen has: a pass of the
         // review's own may be ahead of this one.
-        if gameReview.leads.count < review.leads.count { gameReview = review }
+        if reviewState.review.leads.count < review.leads.count { reviewState.set(review: review) }
     }
 
     /// Each of the person's own moves: its number, where the position
@@ -2764,18 +2794,18 @@ struct GameBoardView: View {
     /// before the engine or the rules that read it changed, is exactly what
     /// `measureGame` would otherwise carry on from.
     private func remeasureGame(_ game: GameState) async {
-        guard measuring == nil else { return }
+        guard !reviewState.isMeasuring else { return }
         GameReviewStore.shared.delete(game.id)
-        gameReview = GameReview()
+        reviewState.set(review: GameReview())
         await measureGame(game)
     }
 
     private func measureGame(_ game: GameState) async {
-        guard let history, measuring == nil, !history.moves.isEmpty else { return }
+        guard let history, !reviewState.isMeasuring, !history.moves.isEmpty else { return }
         let configuration = GameConfiguration(size: game.size, handicap: game.handicap, komi: game.komi)
         let (events, positions) = wholeGame(game, history: history)
-        measuring = 0
-        defer { measuring = nil }
+        reviewState.set(progress: 0)
+        defer { reviewState.set(progress: nil) }
 
         // How the bar below is split between the two halves of the work.
         // The curve is one evaluation a position; assessing a move is about
@@ -2786,12 +2816,12 @@ struct GameBoardView: View {
         let mineCount = history.moves.filter { isMine($0, in: game) }.count
         let leadShare = Double(positions.count) / Double(positions.count + 10 * mineCount)
 
-        var review = gameReview
+        var review = reviewState.review
         var leads = review.leads
         // Starts where the leads already reach, so a game measured as it was
         // played shows the bar moving through what is left rather than from
         // nothing.
-        measuring = Double(leads.count) / Double(positions.count) * leadShare
+        reviewState.set(progress: Double(leads.count) / Double(positions.count) * leadShare)
         for position in positions.dropFirst(leads.count) {
             guard !Task.isCancelled else { return }
             // Kept from Black's side, which is the one side that does not
@@ -2805,8 +2835,8 @@ struct GameBoardView: View {
             review.leads = leads
             review.fingerprint = GameReview.fingerprint(Array(events.prefix(position)))
             review.eventsCovered = position
-            gameReview = review
-            measuring = Double(leads.count) / Double(positions.count) * leadShare
+            reviewState.set(review: review)
+            reviewState.set(progress: Double(leads.count) / Double(positions.count) * leadShare)
         }
 
         // What each of the person's own moves gave away. The game's own
@@ -2814,7 +2844,7 @@ struct GameBoardView: View {
         // at properly.
         let mine = myLosses(game, history: history, positions: positions, review: review)
         review.losses = mine.map(\.lost)
-        gameReview = review
+        reviewState.set(review: review)
         // All of them, not the fifteen that lost most. The graph marks good
         // moves as well as mistakes, and a good move gave away half a point
         // at most (KataReview.verdict) — so the worst fifteen is precisely
@@ -2833,9 +2863,9 @@ struct GameBoardView: View {
             if review.move(move.number) != nil { continue }
             if let assessed = try? await assess(events: events, at: move.before, configuration: configuration) {
                 review.setMove(assessed, at: move.number)
-                gameReview = review
+                reviewState.set(review: review)
             }
-            measuring = (measuring ?? 0) + (1 - leadShare) / Double(max(shortlist.count, 1))
+            reviewState.set(progress: (reviewState.progress ?? 0) + (1 - leadShare) / Double(max(shortlist.count, 1)))
         }
         save(review, for: game)
     }
@@ -3289,40 +3319,6 @@ struct GameBoardView: View {
     // Under the move's description: what the computer makes of the move,
     // when it is one of the person's own. The row keeps its height whatever
     // it says, so the move list below it does not jump from move to move.
-    @ViewBuilder
-    /// What the graph writes beside the move being looked at: what it cost.
-    /// Short enough to sit on the move it belongs to, which is the whole
-    /// reason it is written there and not in a row of its own — a row that
-    /// is empty, then one line, then two, moves everything under it on
-    /// every step through the game.
-    ///
-    /// Praise is not here. It is a sentence, and a sentence pinned to a
-    /// move near either end of the chart ran off it; it is asked for with
-    /// the star in the footer and drawn across the middle instead.
-    private func graphNote(_ game: GameState) -> GameGraphView.Note? {
-        guard canAssessMoves(game), let moveNumber = assessmentKey,
-              let verdict = verdict(moveNumber, in: game)
-        else { return nil }
-        switch verdict {
-        case .good:
-            return nil
-        case let .mistake(points, better):
-            let lost = Int(points.rounded())
-            if case .pass = better {
-                return GameGraphView.Note(
-                    text: String(localized: "~%lld points lost: pass was better",
-                                 defaultValue: "~\(lost) points lost: pass was better")
-                )
-            }
-            // The middle button shows the number; this says what it means.
-            return GameGraphView.Note(
-                text: String(localized: "~%lld points lost", defaultValue: "~\(lost) points lost")
-            )
-        case .ordinary:
-            return nil
-        }
-    }
-
     // The game this one was continued from, and the ones continued from it.
     // Shown whether or not the game is over: a variation is most worth
     // leaving while you are in the middle of one, wondering what it came
@@ -3369,47 +3365,25 @@ struct GameBoardView: View {
     // How the game went, once it has been measured, and the button that
     // measures it when it has not. Only for a game of the person's own that
     // this build can look at — a spectator gets the moves list and no more.
+    //
+    // A view of its own, because everything it reads is rewritten a few
+    // times a second while a game is being measured. Only the object is
+    // handed over here, never anything inside it, so this screen is not
+    // rebuilt when the curve grows — see ReviewState.
     @ViewBuilder
     private func gameGraphRow(_ game: GameState) -> some View {
         if canAssessMoves(game) {
-            VStack(spacing: 8) {
-                if !gameReview.leads.isEmpty {
-                    // The marks only once the measuring has stopped. Both
-                    // kinds are the best three of what has been assessed so
-                    // far, so while a pass is running a mark can land on one
-                    // move, be beaten by a move assessed a moment later, and
-                    // move — which reads as the review changing its mind
-                    // rather than as it still working. The curve is drawn
-                    // throughout, and the bar along its top edge says why
-                    // the rest is not there yet.
-                    let marked = measuring == nil
-                    GameGraphView(
-                        leads: game.myColor == .white ? gameReview.leads.map(-) : gameReview.leads,
-                        mistakes: marked ? gameReview.biggestMistakes(size: game.size, reference: referenceRank) : [],
-                        goodMoves: marked ? gameReview.goodMoves(size: game.size, reference: referenceRank) : [],
-                        selected: reviewMoveNumber,
-                        selectedNote: graphNote(game),
-                        praise: showsPraise && praisedMove != nil
-                            ? String(localized: "Good move: stronger players choose it")
-                            : nil,
-                        measuring: measuring,
-                        onRecompute: measuring == nil ? { Task { await remeasureGame(game) } } : nil,
-                        onSelect: { goToMove($0) }
-                    )
-                } else if let measuring {
-                    // Before the first point of the curve there is no graph
-                    // to carry the bar along its top edge, so for that
-                    // moment it stands where the button that started it was.
-                    ProgressView(value: measuring)
-                        .progressViewStyle(.linear)
-                        // The same colour the graph's own bar wears.
-                        .tint(Igo5.outline)
-                } else {
-                    Button("See how the game went") { Task { await measureGame(game) } }
-                        .buttonStyle(.igo5Secondary)
-                }
-            }
-            .padding(.horizontal)
+            GameReviewSection(
+                state: reviewState,
+                game: game,
+                assessmentKey: assessmentKey,
+                referenceRank: referenceRank,
+                showsPraise: showsPraise,
+                selected: reviewMoveNumber,
+                onSelect: { goToMove($0) },
+                onMeasure: { Task { await measureGame(game) } },
+                onRemeasure: { Task { await remeasureGame(game) } }
+            )
         }
     }
 
