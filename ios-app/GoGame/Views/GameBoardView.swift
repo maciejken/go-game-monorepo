@@ -924,7 +924,7 @@ struct GameBoardView: View {
                 // it: a game that cannot proceed should say so before you
                 // study the position wondering whose move it is.
                 aiStalledNotice(game)
-                computerNotice
+                computerFailureNotice
                 BoardGridView(
                     board: displayedBoard(game),
                     size: game.size,
@@ -1002,6 +1002,8 @@ struct GameBoardView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                 }
+
+                computerWarmUpNotice
 
                 if coordinateEntryEnabled, isInteractive(game) {
                     coordinateEntry(game)
@@ -1132,6 +1134,20 @@ struct GameBoardView: View {
                 // leaves a visible gap above/below it, instead of nearly
                 // touching the glass edge.
                 .padding(.vertical, 14)
+                // While the game is on, the only thing between the move
+                // description and the footer is blank — the board ends
+                // halfway up the screen and nothing follows it. So the row
+                // stands higher than the bottom edge alone would put it:
+                // over half an hour of play the turn marker and the clocks
+                // are what the thumb keeps returning to, and down by the
+                // home indicator it has to fold back to reach them. The
+                // graph that arrives when the game ends wants that height
+                // back, so the lift is given up then rather than pushing
+                // the x-axis under the footer again.
+                .padding(.bottom, footerLift(game))
+                // The game can end under the finger — a resignation, a
+                // second pass — so the row travels rather than jumps.
+                .animation(.easeInOut(duration: 0.3), value: footerLift(game))
                 .background {
                     if #available(iOS 26.0, *) {
                         Rectangle()
@@ -1585,6 +1601,37 @@ struct GameBoardView: View {
     // own layer rather than between two Spacers: unequal side widths (e.g.
     // one side growing byoyomi segments) would shift how much space each
     // Spacer gets, drifting the "centered" item off true center.
+    /// How far the footer row stands above where its own padding would
+    /// leave it, while the game is still being played. 60pt puts the turn
+    /// marker about 158pt above the bottom edge, well inside the arc a
+    /// thumb covers without folding; the blank it leaves below the clocks
+    /// is blank that was above the footer a moment ago, and a game in
+    /// progress still has about 105pt of it between the move description
+    /// and the footer's top edge.
+    private static let inProgressFooterLift: CGFloat = 60
+
+    /// And how far it stands below, once the game is over. The other
+    /// direction, because the screen's problem is the other way round then:
+    /// the graph has arrived and the x-axis under it was 16pt short of
+    /// clearing the footer. Those 16pt come out of the blank below the
+    /// footer's last line, so the row ends up 16pt nearer the bottom edge
+    /// than its own padding would put it — the result button's 4pt overflow
+    /// then reaches 6pt into the home-indicator strip, which the glass
+    /// covers anyway and which still leaves it clear of the indicator. The
+    /// thumb pays nothing for it: by then the game is read, not played.
+    private static let finishedFooterTrim: CGFloat = 16
+
+    private func footerLift(_ game: GameState) -> CGFloat {
+        switch game.status {
+        case "in_progress": return Self.inProgressFooterLift
+        case "finished": return -Self.finishedFooterTrim
+        // Scoring keeps the footer exactly where its padding puts it: the
+        // marking picker and the estimate are below the board, so that
+        // phase has the least room to spare of the three.
+        default: return 0
+        }
+    }
+
     private func footerRow(_ game: GameState) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let nowMs = context.date.timeIntervalSince1970 * 1000
@@ -2530,8 +2577,11 @@ struct GameBoardView: View {
         }
     }
 
+    /// The computer could not move at all, which stops the game until it
+    /// is dealt with — so it sits above the board, where the position
+    /// can't be studied without seeing it, and carries the way out.
     @ViewBuilder
-    private var computerNotice: some View {
+    private var computerFailureNotice: some View {
         if let computerFailure, game?.status == "in_progress" {
             VStack(spacing: 8) {
                 Text("The computer couldn't play its move.")
@@ -2546,7 +2596,19 @@ struct GameBoardView: View {
             .padding(.vertical, 10)
             .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal)
-        } else if computerIsSlow {
+        }
+    }
+
+    /// The network being read off disk for the first time after an install.
+    /// Below the board, unlike the failure above: nothing is wrong here, the
+    /// game is simply slow to answer once, and above the board this pushed
+    /// the whole position down as it appeared and let it drop back as it
+    /// went — the jump the scoring picker was moved below the board to
+    /// avoid. Under the move description it lands in the blank that a game
+    /// in progress has there anyway, and nothing on the screen moves.
+    @ViewBuilder
+    private var computerWarmUpNotice: some View {
+        if computerIsSlow, computerFailure == nil {
             HStack(spacing: 10) {
                 ProgressView()
                 Text("Getting the computer ready. This only takes a moment the first time.")
