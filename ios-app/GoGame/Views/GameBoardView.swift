@@ -384,6 +384,14 @@ struct GameBoardView: View {
         // hide it here specifically, same as the pre-tab-bar layout.
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle(navigationTitle)
+        // Inline, which is about fifty points of height given back to the
+        // board and what is under it. A large title would spend them on a
+        // row that is blank for every game that has not been given a name,
+        // and this is the one screen where the column already runs past the
+        // bottom of the phone: with the graph at the end of it, those fifty
+        // points are the difference between the move numbers along the
+        // x-axis being read and being scrolled to.
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             startHostingIfShared()
             // Before the first read, not alongside it. Reading the game is
@@ -1069,8 +1077,14 @@ struct GameBoardView: View {
                     }
                 }
             }
-            .padding(.top)
-            .padding(.bottom)
+            // No blank of our own at either end. Measured on an iPhone 14:
+            // the column runs about 36pt past the bottom of the viewport,
+            // which is why the move numbers along the graph's x-axis sat
+            // under the footer and had to be scrolled to. The system's own
+            // 47pt of status bar and 54pt of navigation bar are not ours to
+            // take, so the 16pt under the bar and the 16pt above the footer
+            // are, and the board now starts directly under the two glass
+            // buttons — which is the same full-bleed the sides already have.
         }
         // ...and so does dragging the board, the other way a keyboard goes
         // away by itself on iOS.
@@ -3392,7 +3406,6 @@ struct GameBoardView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.top, 4)
         }
     }
 
