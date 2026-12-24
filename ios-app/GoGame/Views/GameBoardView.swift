@@ -1129,6 +1129,12 @@ struct GameBoardView: View {
             // the system draws that on top of app content regardless of
             // what's underneath, on every app, glass or not.
             footerRow(game)
+                // One rigid body. Without this each piece of the row
+                // interpolates its own frame through the move below, which
+                // reads as the texts lagging behind the panel and fading
+                // rather than as the panel carrying them — the one thing
+                // the move is supposed to look like.
+                .geometryGroup()
                 // 14pt rather than 10pt so the short-result button's 4pt
                 // overflow past its pinned 44pt row (see footerRow) still
                 // leaves a visible gap above/below it, instead of nearly
@@ -1145,9 +1151,6 @@ struct GameBoardView: View {
                 // back, so the lift is given up then rather than pushing
                 // the x-axis under the footer again.
                 .padding(.bottom, footerLift(game))
-                // The game can end under the finger — a resignation, a
-                // second pass — so the row travels rather than jumps.
-                .animation(.easeInOut(duration: 0.3), value: footerLift(game))
                 .background {
                     if #available(iOS 26.0, *) {
                         Rectangle()
@@ -1175,6 +1178,21 @@ struct GameBoardView: View {
                             .ignoresSafeArea(edges: .bottom)
                     }
                 }
+                // The game can end under the finger — a resignation, a
+                // second pass — so the panel slides rather than jumps, the
+                // way a sheet slides off the bottom of the screen. A spring
+                // without bounce: it is a panel settling, not a thing
+                // thrown.
+                //
+                // Below the background on purpose, which is the whole of
+                // why the row used to come away from its own glass on the
+                // way down. .animation(_:value:) covers what it wraps —
+                // everything applied before it — and nothing applied after.
+                // Above the background it animated the row and its padding
+                // while the glass behind them, applied later, resized with
+                // no animation at all: the panel's edge arrived first and
+                // the contents sprang after it. Here it wraps both.
+                .animation(.smooth(duration: 0.4), value: footerLift(game))
             }
         }
         // Arrow keys aim, for whoever has a keyboard attached. Both the
@@ -1610,26 +1628,24 @@ struct GameBoardView: View {
     /// and the footer's top edge.
     private static let inProgressFooterLift: CGFloat = 60
 
-    /// And how far it stands below, once the game is over. The other
-    /// direction, because the screen's problem is the other way round then:
-    /// the graph has arrived and the x-axis under it was 16pt short of
-    /// clearing the footer. Those 16pt come out of the blank below the
-    /// footer's last line, so the row ends up 16pt nearer the bottom edge
-    /// than its own padding would put it — the result button's 4pt overflow
-    /// then reaches 6pt into the home-indicator strip, which the glass
-    /// covers anyway and which still leaves it clear of the indicator. The
-    /// thumb pays nothing for it: by then the game is read, not played.
-    private static let finishedFooterTrim: CGFloat = 16
+    /// And how far it stands below, once the game is no longer being
+    /// played. The other direction, because the screen's problem is the
+    /// other way round then: the graph has arrived and the x-axis under it
+    /// was 16pt short of clearing the footer. Those 16pt come out of the
+    /// blank below the footer's last line, so the row ends up 16pt nearer
+    /// the bottom edge than its own padding would put it — the result
+    /// button's 4pt overflow then reaches 6pt into the home-indicator
+    /// strip, which the glass covers anyway and which still leaves it clear
+    /// of the indicator. The thumb pays nothing for it: by then the game is
+    /// read, not played.
+    private static let settledFooterTrim: CGFloat = 16
 
+    /// Two heights and no more: one for a game being played, one for a game
+    /// that isn't. Scoring is the second of those — it is read as much as
+    /// it is acted on, and a third height would be a third thing for the
+    /// panel to slide between for no gain.
     private func footerLift(_ game: GameState) -> CGFloat {
-        switch game.status {
-        case "in_progress": return Self.inProgressFooterLift
-        case "finished": return -Self.finishedFooterTrim
-        // Scoring keeps the footer exactly where its padding puts it: the
-        // marking picker and the estimate are below the board, so that
-        // phase has the least room to spare of the three.
-        default: return 0
-        }
+        game.status == "in_progress" ? Self.inProgressFooterLift : -Self.settledFooterTrim
     }
 
     private func footerRow(_ game: GameState) -> some View {
