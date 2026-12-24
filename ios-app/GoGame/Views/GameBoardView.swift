@@ -1707,6 +1707,23 @@ struct GameBoardView: View {
                     Text(winner)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                } else if game.status == "scoring", game.myColor != .both {
+                    // The line's height held before there is a line. The
+                    // panel's bottom edge is pinned, so content arriving at
+                    // the foot of this stack grows it upwards: without this
+                    // the whole footer stepped up by a caption's height the
+                    // moment the result landed, and unanimated, since the
+                    // two heights it slides between hadn't changed.
+                    //
+                    // Scoring only. During play the footer is lifted clear
+                    // of the bottom edge anyway, and reserving it there
+                    // would spend a line of the lift on blank. The same
+                    // guard winnerLine uses for whose game it is, so a game
+                    // played from both seats — which never gets the line —
+                    // doesn't reserve a space that then has to collapse.
+                    Text(verbatim: " ")
+                        .font(.caption)
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 16)
