@@ -84,6 +84,7 @@
   "24h/move": "24 Std./Zug",
   "A code that sets a new password when you've forgotten yours. A new one replaces the last.": "Ein Code, mit dem du ein neues Passwort setzt, wenn du deines vergessen hast. Ein neuer ersetzt den letzten.",
   "A game can have at most %@ tags": "Eine Partie kann höchstens %@ Tags haben",
+  "A game carried on this way isn't counted in Progress.": "Eine so fortgesetzte Partie zählt nicht zum Fortschritt.",
   "A published game needs its moves": "Eine veröffentlichte Partie braucht ihre Züge",
   "A tag must be 1-%@ characters of letters, numbers, spaces, - or _": "Ein Tag muss 1-%@ Zeichen lang sein: Buchstaben, Ziffern, Leerzeichen, - oder _",
   "A username can use a-z, 0-9 and _": "Ein Benutzername darf a-z, 0-9 und _ enthalten",

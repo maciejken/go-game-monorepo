@@ -84,6 +84,7 @@
   "24h/move": "24 h/coup",
   "A code that sets a new password when you've forgotten yours. A new one replaces the last.": "Un code qui définit un nouveau mot de passe quand vous avez oublié le vôtre. Un nouveau remplace le précédent.",
   "A game can have at most %@ tags": "Une partie peut avoir au plus %@ tags",
+  "A game carried on this way isn't counted in Progress.": "Une partie poursuivie ainsi n'est pas comptée dans la progression.",
   "A published game needs its moves": "Une partie publiée doit contenir ses coups",
   "A tag must be 1-%@ characters of letters, numbers, spaces, - or _": "Un tag doit comporter 1 à %@ caractères : lettres, chiffres, espaces, - ou _",
   "A username can use a-z, 0-9 and _": "Un nom d'utilisateur peut contenir a-z, 0-9 et _",

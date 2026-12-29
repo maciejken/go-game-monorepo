@@ -84,6 +84,7 @@
   "24h/move": "24 ч/ход",
   "A code that sets a new password when you've forgotten yours. A new one replaces the last.": "Код, которым можно задать новый пароль, если вы забыли свой. Новый код заменяет прежний.",
   "A game can have at most %@ tags": "У партии может быть не более %@ тегов",
+  "A game carried on this way isn't counted in Progress.": "Партия, продолженная так, в прогресс не засчитывается.",
   "A published game needs its moves": "Публикуемая партия должна содержать ходы",
   "A tag must be 1-%@ characters of letters, numbers, spaces, - or _": "Тег должен содержать от 1 до %@ символов: буквы, цифры, пробелы, - или _",
   "A username can use a-z, 0-9 and _": "Имя пользователя может содержать a-z, 0-9 и _",

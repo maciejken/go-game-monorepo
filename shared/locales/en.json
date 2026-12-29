@@ -84,6 +84,7 @@
   "24h/move": "24h/move",
   "A code that sets a new password when you've forgotten yours. A new one replaces the last.": "A code that sets a new password when you've forgotten yours. A new one replaces the last.",
   "A game can have at most %@ tags": "A game can have at most %@ tags",
+  "A game carried on this way isn't counted in Progress.": "A game carried on this way isn't counted in Progress.",
   "A published game needs its moves": "A published game needs its moves",
   "A tag must be 1-%@ characters of letters, numbers, spaces, - or _": "A tag must be 1-%@ characters of letters, numbers, spaces, - or _",
   "A username can use a-z, 0-9 and _": "A username can use a-z, 0-9 and _",

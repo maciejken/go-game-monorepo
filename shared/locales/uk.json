@@ -84,6 +84,7 @@
   "24h/move": "24 год/хід",
   "A code that sets a new password when you've forgotten yours. A new one replaces the last.": "Код, яким ви встановите новий пароль, якщо забудете свій. Новий код замінює попередній.",
   "A game can have at most %@ tags": "Гра може мати щонайбільше %@ тегів",
+  "A game carried on this way isn't counted in Progress.": "Партія, продовжена так, не зараховується до прогресу.",
   "A published game needs its moves": "Опублікована партія має містити ходи",
   "A tag must be 1-%@ characters of letters, numbers, spaces, - or _": "Тег має містити від 1 до %@ символів: літери, цифри, пробіли, - або _",
   "A username can use a-z, 0-9 and _": "Ім'я користувача може містити a-z, 0-9 та _",

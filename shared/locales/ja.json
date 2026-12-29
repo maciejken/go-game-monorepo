@@ -84,6 +84,7 @@
   "24h/move": "24時間/手",
   "A code that sets a new password when you've forgotten yours. A new one replaces the last.": "パスワードを忘れたときに、新しいパスワードを設定するためのコードです。新しいコードは前のものを置き換えます。",
   "A game can have at most %@ tags": "1局につきタグは%@個までです",
+  "A game carried on this way isn't counted in Progress.": "この形で続けた対局は上達の記録には数えません。",
   "A published game needs its moves": "公開する対局には手順が必要です",
   "A tag must be 1-%@ characters of letters, numbers, spaces, - or _": "タグは1〜%@文字で、英数字・スペース・-・_ のみ使えます",
   "A username can use a-z, 0-9 and _": "ユーザー名には a-z、0-9、_ を使えます",

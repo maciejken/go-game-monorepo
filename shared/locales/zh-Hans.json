@@ -84,6 +84,7 @@
   "24h/move": "24 小时/手",
   "A code that sets a new password when you've forgotten yours. A new one replaces the last.": "忘记密码时，用这个码设置新密码。新的恢复码会替换旧的。",
   "A game can have at most %@ tags": "一盘棋最多只能有 %@ 个标签",
+  "A game carried on this way isn't counted in Progress.": "以这种方式续下的对局不计入进步数据。",
   "A published game needs its moves": "发布的对局需要包含着手记录",
   "A tag must be 1-%@ characters of letters, numbers, spaces, - or _": "标签长度需为 1-%@ 个字符，只能包含字母、数字、空格、- 或 _",
   "A username can use a-z, 0-9 and _": "用户名可包含 a-z、0-9 和 _",

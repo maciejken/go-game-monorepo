@@ -2318,6 +2318,15 @@ struct GameBoardView: View {
                         : "Starts a new game from the selected move, with the same players and settings, and no clock. This game stays as it is.")
                         .font(.caption)
                         .igo5Explainer()
+                    // Its own line rather than a clause on the two above:
+                    // it is true of both, and it is the one thing about
+                    // carrying a game on that nothing else on the screen
+                    // says. A position retried is not another game played,
+                    // which is why the series leaves it out — but that is
+                    // only obvious once you know the series exists.
+                    Text("A game carried on this way isn't counted in Progress.")
+                        .font(.caption)
+                        .igo5Explainer()
                 }
             }
         }
