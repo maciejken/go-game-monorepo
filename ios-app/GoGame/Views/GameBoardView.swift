@@ -348,6 +348,13 @@ struct GameBoardView: View {
     // never changes.
     @State private var history: GameHistoryResponse?
     @State private var reviewMoveNumber: Int?
+    // The move a link asked this game to open at, kept for as long as the
+    // person has not stepped anywhere themselves. Reading the router once
+    // was not enough: the first load and the live socket's own refetch can
+    // both be in flight before either has assigned `game`, so both take the
+    // first-load path, and the second one found the target already spent
+    // and went to the last move — the move appeared and then jumped away.
+    @State private var linkedMove: Int?
     // What the computer has made of this game (KataReview): the lead after
     // every position, and the moves of the person's own it has looked at
     // closely. Read from GameReviewStore when the history arrives and written
@@ -3448,6 +3455,13 @@ struct GameBoardView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let parent = game.continuedFrom {
                     Button {
+                        // Straight to the move it says, not merely to the
+                        // game: the number is the whole of what the link
+                        // tells you, and arriving at the end of the parent
+                        // leaves you to find the position by hand.
+                        if let moveNumber = game.continuedFromMove {
+                            deepLinkRouter.targetMove = .init(gameId: parent, moveNumber: moveNumber)
+                        }
                         deepLinkRouter.targetGameId = parent
                     } label: {
                         Label(parentLinkName(game), systemImage: "arrow.turn.up.left")
@@ -3455,6 +3469,16 @@ struct GameBoardView: View {
                 }
                 ForEach(continuations) { continuation in
                     Button {
+                        // The same move, read the other way round. Going
+                        // down, the number is a move of this game — but a
+                        // continuation keeps the moves before the branch,
+                        // so that move is the same position in the game it
+                        // leads to, and landing there is landing where the
+                        // two games part. Step forward from it and you are
+                        // watching the variation.
+                        if let moveNumber = continuation.continuedFromMove {
+                            deepLinkRouter.targetMove = .init(gameId: continuation.id, moveNumber: moveNumber)
+                        }
                         deepLinkRouter.targetGameId = continuation.id
                     } label: {
                         Label(linkName(continuation), systemImage: "arrow.turn.down.right")
@@ -3565,8 +3589,30 @@ struct GameBoardView: View {
         return game.captures
     }
 
+    /// Which move a freshly loaded game opens at: the one a link asked
+    /// for, when it asked for one of this game's, and the last move
+    /// otherwise — which is where review has always begun.
+    ///
+    /// Clamped like any other move, since a link outlives the game it
+    /// names: one pointing past the end opens the end rather than nothing.
+    /// Taken off the router once and held here after that, so however
+    /// many loads land, they all land on the same move; the router's copy
+    /// is cleared at the first read so the move cannot follow some later
+    /// game it was never meant for.
+    private func openingMoveNumber(_ moves: Int) -> Int {
+        if let target = deepLinkRouter.targetMove, target.gameId == gameId {
+            deepLinkRouter.targetMove = nil
+            linkedMove = target.moveNumber
+        }
+        guard let linkedMove else { return moves - 1 }
+        return min(max(linkedMove, 0), moves - 1)
+    }
+
     private func goToMove(_ n: Int) {
         guard let history else { return }
+        // Wherever the link pointed, the person has now pointed somewhere
+        // else, and a reload after this should stay where they left it.
+        linkedMove = nil
         reviewMoveNumber = min(max(n, 0), history.moves.count - 1)
     }
 
@@ -4026,7 +4072,7 @@ struct GameBoardView: View {
                     game = fetchedGame
                     if let fetchedHistory {
                         history = fetchedHistory
-                        reviewMoveNumber = fetchedHistory.moves.count - 1
+                        reviewMoveNumber = openingMoveNumber(fetchedHistory.moves.count)
                     }
                 } else {
                     historyTask.cancel()
@@ -4047,7 +4093,7 @@ struct GameBoardView: View {
             reconcileHosting()
             if game?.status == "finished", history == nil, let fetched = try? await transport.history(gameId: gameId) {
                 history = fetched
-                reviewMoveNumber = fetched.moves.count - 1
+                reviewMoveNumber = openingMoveNumber(fetched.moves.count)
             }
         } catch {
             // isDeleted only gates load() calls made *after* it flips true —
@@ -4622,7 +4668,19 @@ struct GameBoardView: View {
     // Universal Link and the web client serves as a page, so a shared link
     // works for whoever receives it either way.
     private var gameLink: URL? {
-        URL(string: "\(Config.baseURL.absoluteString)/games/\(gameId)")
+        guard var components = URLComponents(string: "\(Config.baseURL.absoluteString)/games/\(gameId)") else {
+            return nil
+        }
+        // The position being looked at, when it is not simply the end.
+        // Both clients open ?move= where it says, so a link sent from a
+        // review arrives at the move that prompted sending it rather than
+        // at the finish, and whoever receives it sees what was meant.
+        // The last move needs no parameter: it is where a finished game
+        // opens of its own accord.
+        if let reviewMoveNumber, let moves = history?.moves.count, reviewMoveNumber < moves - 1 {
+            components.queryItems = [URLQueryItem(name: "move", value: String(reviewMoveNumber))]
+        }
+        return components.url
     }
 
     // What a shared note or mail is called: the game's own title when it
