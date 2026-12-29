@@ -1278,9 +1278,23 @@ struct GameBoardView: View {
         }
     }
 
+    /// The waits offered, shortest first. 60 was dropped — a minute to
+    /// reconsider one stone is longer than anyone sits there — and 5 and 10
+    /// added at the other end, where a wait is a moment to notice the stone
+    /// has landed somewhere you did not mean rather than a pause for
+    /// thought.
+    private static let thinkOptions = [5, 10, 15, 30]
+
+    /// The wait in force: the stored number folded onto the options above,
+    /// so a phone that still remembers the retired 60 waits 30 rather than
+    /// showing an empty menu and waiting a minute.
+    private var thinkWait: Int {
+        Self.thinkOptions.last { $0 <= thinkSeconds } ?? 0
+    }
+
     private var thinkSecondsChoice: Binding<Int> {
         Binding(
-            get: { confirmMovesEnabled ? thinkSeconds : 0 },
+            get: { confirmMovesEnabled ? thinkWait : 0 },
             set: { chosen in
                 thinkSeconds = chosen
                 // A wait is a wait on confirming, so asking for one asks for
@@ -1315,7 +1329,7 @@ struct GameBoardView: View {
                 Spacer()
                 Picker("Time to think", selection: thinkSecondsChoice) {
                     Text("Off").tag(0)
-                    ForEach([15, 30, 60], id: \.self) { seconds in
+                    ForEach(Self.thinkOptions, id: \.self) { seconds in
                         Text(verbatim: String(format: String(localized: "%@ s"), String(seconds))).tag(seconds)
                     }
                 }
@@ -4053,7 +4067,7 @@ struct GameBoardView: View {
     /// The wait in force for this game, in seconds, or zero for none.
     private func thinkDelay(_ game: GameState) -> Int {
         guard confirmMovesEnabled, game.mainTimeSeconds == nil else { return 0 }
-        return thinkSeconds
+        return thinkWait
     }
 
     /// Arms the wait when a point is first marked this turn, and leaves an
