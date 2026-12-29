@@ -96,11 +96,24 @@ expect(resumed?.currentColor === 'white', `${resumed?.currentColor} to move afte
 // nobody else's name for the source could be read to copy.
 expect(resumed?.komi === 5.5 && resumed?.size === 9 && resumed?.title === 'Branch me', `settings: ${JSON.stringify([resumed?.komi, resumed?.size, resumed?.title])}`);
 expect(resumed?.myColor === 'both', `a local game came out as ${resumed?.myColor}`);
+// Where it branched, not only that it did: with the move recorded the two
+// games can say how they are related, and a link can name the move instead
+// of repeating a title.
+expect(resumed?.continuedFrom === resigned, `the new game says it came from ${resumed?.continuedFrom}`);
+expect(resumed?.continuedFromMove === 4, `it says it branches at ${resumed?.continuedFromMove}`);
 expect(same(events(await history(player, fromEnd.body?.id)), events(original.slice(0, 4))), 'the moves carried over differ');
 await move(player, fromEnd.body?.id, 1, 1, 'white');
 
 const untouched = await state(player, resigned);
 expect(untouched?.status === 'finished' && same(events(await history(player, resigned)), events(original)), 'the original game changed');
+
+// And the source lists the branch the same way round, so the link down to
+// it can be named without opening it.
+const branches = untouched?.continuations ?? [];
+expect(
+  branches.some((branch) => branch.id === fromEnd.body?.id && branch.continuedFromMove === 4),
+  `the source lists its branches as ${JSON.stringify(branches)}`,
+);
 
 const middle = await carryOn(player, resigned, 1);
 const midway = await state(player, middle.body?.id);
@@ -109,6 +122,9 @@ expect(same(midway?.board, original[1].board) && midway?.currentColor === 'white
 const blank = await carryOn(player, resigned, 0);
 const empty = await state(player, blank.body?.id);
 expect(empty?.board?.flat().every((point) => point === null) && empty?.currentColor === 'black', 'continuing from the start');
+// Move 0 is a real branch point and not "no branch point": the one a
+// falsy check would quietly turn into null on the way out.
+expect(empty?.continuedFromMove === 0, `continuing from the start says ${empty?.continuedFromMove}`);
 
 for (const bad of [-1, 5, 1.5, 'x', null, undefined]) {
   const refused = await carryOn(player, resigned, bad);

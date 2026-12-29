@@ -256,6 +256,7 @@ interface GameRow {
   invited_user_id: string | null;
   invite_status: string | null;
   continued_from: string | null;
+  continued_from_move: number | null;
 }
 
 // Every error the clients put in front of a user goes out through here.
@@ -281,7 +282,7 @@ function getGameRow(id: string): GameRow | undefined {
            scoring_marks, scoring_confirmed_by,
            time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
            black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-           katago_rank, komi, invited_user_id, invite_status, continued_from
+           katago_rank, komi, invited_user_id, invite_status, continued_from, continued_from_move
     FROM games WHERE id = ?
   `).get(id) as GameRow | undefined;
 }
@@ -3139,9 +3140,9 @@ app.post('/api/games/:id/continue', async (req, res) => {
         id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
         time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
         black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-        katago_rank, komi, invited_user_id, invite_status, continued_from
+        katago_rank, komi, invited_user_id, invite_status, continued_from, continued_from_move
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, source.size, source.handicap, null, now, now, 'in_progress', source.black_user_id, source.white_user_id,
       // No clock, whatever the game it comes from had. A continuation is a
@@ -3156,6 +3157,10 @@ app.post('/api/games/:id/continue', async (req, res) => {
       invitedOpponentId,
       invitedOpponentId ? 'pending' : null,
       source.id,
+      // The move it branches at, so the two games can say how they are
+      // related rather than only that they are. Already validated above
+      // against the source's own last move.
+      moveNumber,
     );
 
     const insertEvent = db.prepare(
@@ -3468,9 +3473,9 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
     db.prepare(`
       INSERT INTO games (
         id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
-        komi, result, end_reason, katago_rank, continued_from
+        komi, result, end_reason, katago_rank, continued_from, continued_from_move
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       // Dated when it was played, and updated when it arrived: the one is
       // the game's own time, the other this server's record of being told
@@ -3480,7 +3485,15 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
       // again is not counted as a game. The id is the device's own and need
       // not name a game this server holds; what it marks is that this one
       // was continued from something.
-      typeof req.body?.continuedFrom === 'string' ? req.body.continuedFrom.slice(0, 64) : null);
+      typeof req.body?.continuedFrom === 'string' ? req.body.continuedFrom.slice(0, 64) : null,
+      // And where it branched, when the device knows. Not checked against
+      // anything here: the parent is the device's own game and this server
+      // has never seen it, so there is no move count to check against. It
+      // is only ever shown.
+      typeof req.body?.continuedFromMove === 'number' && Number.isInteger(req.body.continuedFromMove)
+        && req.body.continuedFromMove >= 0
+        ? req.body.continuedFromMove
+        : null);
 
     if (handicapPoints.length > 0) {
       const placed = createEmptyBoard(size);
@@ -3588,12 +3601,27 @@ app.get('/api/games/:id', (req, res) => {
     // it: a position tried again is a game of its own, and these lead back
     // and forth between them.
     continuedFrom: game.continued_from,
+    continuedFromMove: game.continued_from_move,
     continuations: db
-      .prepare('SELECT id, title, created_at FROM games WHERE continued_from = ? ORDER BY created_at')
+      .prepare(
+        'SELECT id, title, created_at, continued_from_move FROM games WHERE continued_from = ? ORDER BY created_at',
+      )
       .all(game.id)
       .map((row) => {
-        const made = row as { id: string; title: string | null; created_at: number };
-        return { id: made.id, title: getGameTitle(made.id, currentUser?.id ?? null), createdAt: made.created_at };
+        const made = row as {
+          id: string;
+          title: string | null;
+          created_at: number;
+          continued_from_move: number | null;
+        };
+        return {
+          id: made.id,
+          title: getGameTitle(made.id, currentUser?.id ?? null),
+          createdAt: made.created_at,
+          // Which move of *this* game that one branches at, so the link can
+          // name the move rather than repeat a title.
+          continuedFromMove: made.continued_from_move,
+        };
       }),
     katagoRank: game.katago_rank,
     // The engine didn't answer in time for this game. Shown to the player so

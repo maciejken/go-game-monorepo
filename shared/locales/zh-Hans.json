@@ -56,6 +56,7 @@
   "Checking this move…": "正在分析这手棋…",
   "Continued elsewhere": "在别处续弈",
   "Continued from another game": "续自另一局",
+  "Continued from move %@": "从第 %@ 手继续",
   "Continued on %@": "%@ 的续局",
   "Continued: %@": "续局：%@",
   "Couldn't suggest dead stones.": "无法建议死子。",

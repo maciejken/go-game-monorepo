@@ -199,6 +199,7 @@ struct LocalTransport: GameTransport {
         )
         next.events = GameFlow.continuationEvents(record.gameEvents, upTo: moveNumber).map(StoredGameEvent.init)
         next.continuedFrom = record.id
+        next.continuedFromMove = moveNumber
         try store.save(next)
         return next.id
     }
@@ -259,6 +260,7 @@ struct LocalTransport: GameTransport {
         )
         next.events += GameFlow.continuationEvents(played, upTo: moveNumber).map(StoredGameEvent.init)
         next.continuedFrom = game.id
+        next.continuedFromMove = moveNumber
         try store.save(next)
         return next.id
     }
@@ -479,11 +481,17 @@ struct LocalTransport: GameTransport {
             aiStalled: nil,
             katagoRank: record.computer?.rank,
             continuedFrom: record.continuedFrom,
+            continuedFromMove: record.continuedFromMove,
             // Scanned rather than kept: a phone holds tens of games, not
             // thousands, and an index would be another thing to keep true.
             continuations: store.all()
                 .filter { $0.continuedFrom == record.id }
-                .map { GameLink(id: $0.id, title: $0.title, createdAt: $0.createdAt) },
+                .map {
+                    GameLink(
+                        id: $0.id, title: $0.title, createdAt: $0.createdAt,
+                        continuedFromMove: $0.continuedFromMove
+                    )
+                },
             komi: record.komi,
             createdAt: record.createdAt,
             tags: record.tagList,

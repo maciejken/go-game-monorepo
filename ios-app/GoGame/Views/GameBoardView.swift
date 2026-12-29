@@ -3441,7 +3441,7 @@ struct GameBoardView: View {
                     Button {
                         deepLinkRouter.targetGameId = parent
                     } label: {
-                        Label("Continued from another game", systemImage: "arrow.turn.up.left")
+                        Label(parentLinkName(game), systemImage: "arrow.turn.up.left")
                     }
                 }
                 ForEach(continuations) { continuation in
@@ -3459,9 +3459,35 @@ struct GameBoardView: View {
         }
     }
 
-    /// What to call a game continued from this one: its own title when it
-    /// has been given one, and the day it was started otherwise.
+    /// Where a variation branches, when the branch was written down. One
+    /// sentence serves both directions: the arrow beside it says which way
+    /// the link points, and the number is always a move of the other game —
+    /// of the parent on the way up, of this game on the way down.
+    ///
+    /// A move number says what a title cannot. Two variations of the same
+    /// game are told apart by where they leave it, and that is the only
+    /// thing about a variation worth saying in one line; a title is
+    /// whatever was typed, and most of them never get one.
+    private func branchName(_ moveNumber: Int) -> String {
+        String(localized: "Continued from move %@", defaultValue: "Continued from move \(String(moveNumber))")
+    }
+
+    /// The game this one came out of. Older variations never recorded the
+    /// move, so they still say only that there is one.
+    private func parentLinkName(_ game: GameState) -> String {
+        guard let moveNumber = game.continuedFromMove else {
+            return String(localized: "Continued from another game")
+        }
+        return branchName(moveNumber)
+    }
+
+    /// What to call a game continued from this one: the move it leaves at,
+    /// or — for one made before that was kept — its own title when it has
+    /// been given one, and the day it was started otherwise.
     private func linkName(_ link: GameLink) -> String {
+        if let moveNumber = link.continuedFromMove {
+            return branchName(moveNumber)
+        }
         if let title = link.title, !title.trimmingCharacters(in: .whitespaces).isEmpty {
             return String(localized: "Continued: %@", defaultValue: "Continued: \(title)")
         }

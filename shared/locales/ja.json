@@ -56,6 +56,7 @@
   "Checking this move…": "この手を検討中…",
   "Continued elsewhere": "別の場所で続行",
   "Continued from another game": "別の対局の続き",
+  "Continued from move %@": "%@手目から継続",
   "Continued on %@": "%@の続き",
   "Continued: %@": "続き：%@",
   "Couldn't suggest dead stones.": "死に石を提案できませんでした。",

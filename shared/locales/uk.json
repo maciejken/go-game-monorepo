@@ -56,6 +56,7 @@
   "Checking this move…": "Перевірка цього ходу…",
   "Continued elsewhere": "Продовжена в іншому місці",
   "Continued from another game": "Продовження іншої партії",
+  "Continued from move %@": "Продовження з ходу %@",
   "Continued on %@": "Продовження від %@",
   "Continued: %@": "Продовження: %@",
   "Couldn't suggest dead stones.": "Не вдалося запропонувати мертві камені.",

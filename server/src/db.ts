@@ -576,6 +576,15 @@ if (!gamesColumns.has('continued_from')) {
   db.exec('ALTER TABLE games ADD COLUMN continued_from TEXT');
 }
 
+// Which move of that game it was continued from, counting the way the
+// review does. NULL for a game with no parent, and also for every variation
+// made before this column existed — the branch point was not written down
+// then and cannot be worked out afterwards once the new game has moves of
+// its own, so those keep saying only that they came from somewhere.
+if (!gamesColumns.has('continued_from_move')) {
+  db.exec('ALTER TABLE games ADD COLUMN continued_from_move INTEGER');
+}
+
 // Taking back a move, keeping games on a device as they go and the record of
 // what that deleted are all gone, so what they left behind goes with them.
 // Dropped rather than left in place: a column nobody reads is a question

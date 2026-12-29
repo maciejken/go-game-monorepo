@@ -7,6 +7,10 @@ struct GameLink: Codable, Identifiable, Equatable {
     let title: String?
     /// Epoch milliseconds, for naming a game that was never given a title.
     let createdAt: Int?
+    /// Which move of the game being looked at this one branches at. nil for
+    /// a variation made before the branch point was written down, and from
+    /// a server that predates the field.
+    var continuedFromMove: Int?
 }
 
 // Mirrors client/src/services/api.ts's resultBreakdown shape.
@@ -75,6 +79,11 @@ struct GameState: Codable {
     // a position tried again is a game of its own, and these are what lead
     // back and forth between them. Both nil from a server that predates them.
     var continuedFrom: String?
+    /// Which move of that game this one carries on from. nil for a game
+    /// continued before the branch point was written down, and from a
+    /// server that predates it — a variation then says only that it came
+    /// from somewhere, which is what it used to say about every one.
+    var continuedFromMove: Int?
     var continuations: [GameLink]?
     let komi: Double
     // Epoch milliseconds. Optional so the app still decodes against a

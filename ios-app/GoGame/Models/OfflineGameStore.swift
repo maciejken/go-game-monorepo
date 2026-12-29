@@ -125,6 +125,11 @@ struct OfflineGameRecord: Codable {
     // published so the progress series can leave variations out of the
     // results. nil for a game begun from an empty board.
     var continuedFrom: String?
+    // Which move of that game it carries on from. Absent in variations made
+    // before this was kept, where the branch point cannot be recovered: the
+    // new game's own moves have been added to the ones it inherited and
+    // nothing marks where one ends.
+    var continuedFromMove: Int?
     // Set only for a game shared with a nearby device: the colour this
     // device plays, the guest taking the other. nil means nobody else is
     // playing and both colours are this player's.
@@ -610,8 +615,9 @@ struct PublishedGameBody: Encodable {
     // an ordinary tag unless the account already called it an arena.
     let arena: String?
     let opponent: Opponent?
-    // The game this one was continued from, if any.
+    // The game this one was continued from, if any, and where it branched.
     let continuedFrom: String?
+    let continuedFromMove: Int?
 }
 
 extension OfflineGameRecord {
@@ -630,7 +636,8 @@ extension OfflineGameRecord {
             tags: tags,
             arena: arena,
             opponent: computer.map { PublishedGameBody.Opponent(engine: "katago", rank: $0.rank, colour: $0.colour.rawValue) },
-            continuedFrom: continuedFrom
+            continuedFrom: continuedFrom,
+            continuedFromMove: continuedFromMove
         )
     }
 }
