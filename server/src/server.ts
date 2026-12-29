@@ -1391,25 +1391,41 @@ function applyMoveToGame(
   const capturedPoints = validation.capturedPoints!;
   const now = Date.now();
 
-  // Every SNAPSHOT_INTERVAL moves, not every move. What a stored board
-  // buys is a shorter replay for getCurrentBoard; what it costs is a few
-  // kilobytes on every move of every game forever, which is what made
-  // this table the whole database.
-  if (moveNumber % SNAPSHOT_INTERVAL === 0) {
+  // One move is one transaction. Three of these writes have to land
+  // together or not at all, and the snapshot is why: a stored board is a
+  // cache of the log (getCurrentBoard replays forward from the latest one),
+  // so a snapshot written without its event leaves a board holding a move
+  // the log does not have — permanently, silently, with every later move
+  // built on top of it. The clock is the other one: an event written
+  // without advanceClock leaves turn_started_at pointing at the previous
+  // turn, so the next timeout check measures from the wrong moment and can
+  // end a game on time for somebody who still had time.
+  //
+  // The broadcasts and the notification stay outside: they announce work
+  // that would otherwise still be able to roll back, and a better-sqlite3
+  // transaction is synchronous, so nothing awaitable could live in one
+  // anyway.
+  db.transaction(() => {
+    // Every SNAPSHOT_INTERVAL moves, not every move. What a stored board
+    // buys is a shorter replay for getCurrentBoard; what it costs is a few
+    // kilobytes on every move of every game forever, which is what made
+    // this table the whole database.
+    if (moveNumber % SNAPSHOT_INTERVAL === 0) {
+      db.prepare(`
+        INSERT INTO snapshots (game_id, move_number, state, hash, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(game.id, moveNumber, JSON.stringify(newBoard), validation.hash!, now);
+    }
+
     db.prepare(`
-      INSERT INTO snapshots (game_id, move_number, state, hash, created_at)
+      INSERT INTO events (game_id, move_number, event_type, payload, created_at)
       VALUES (?, ?, ?, ?, ?)
-    `).run(game.id, moveNumber, JSON.stringify(newBoard), validation.hash!, now);
-  }
+    `).run(game.id, moveNumber, 'MOVE', JSON.stringify({ x, y, color, capturedPoints }), now);
 
-  db.prepare(`
-    INSERT INTO events (game_id, move_number, event_type, payload, created_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(game.id, moveNumber, 'MOVE', JSON.stringify({ x, y, color, capturedPoints }), now);
+    advanceClock(game, color, now);
 
-  advanceClock(game, color, now);
-
-  db.prepare('UPDATE games SET updated_at = ? WHERE id = ?').run(now, game.id);
+    db.prepare('UPDATE games SET updated_at = ? WHERE id = ?').run(now, game.id);
+  })();
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -1433,23 +1449,32 @@ function applyPassToGame(game: GameRow, color: Color): { status: string; nextCol
   const moveNumber = getNextMoveNumber(game.id);
   const now = Date.now();
 
-  db.prepare(`
-    INSERT INTO events (game_id, move_number, event_type, payload, created_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(game.id, moveNumber, 'PASS', JSON.stringify({ color }), now);
-
-  advanceClock(game, color, now);
-
   // Two consecutive passes end play and move into the scoring phase, where
   // dead stones get marked before the final result is computed — see
   // POST /api/games/:id/finalize-scoring.
+  //
+  // Read before the pass is written, so that "the one before this" is the
+  // move before the pass rather than the pass itself.
   const previousEventType = getLastEventType(game.id, moveNumber - 1);
   const status = previousEventType === 'PASS' ? 'scoring' : 'in_progress';
 
-  // Scoring starts from nothing marked and nobody having agreed, whatever an
-  // earlier round of it left behind (a game resumed after two passes).
-  db.prepare('UPDATE games SET status = ?, result = ?, scoring_marks = NULL, scoring_confirmed_by = NULL, updated_at = ? WHERE id = ?')
-    .run(status, null, now, game.id);
+  // One pass, one transaction, for the same reasons as a move: the event,
+  // the clock and the phase this pass puts the game into belong together.
+  // A pass recorded without the status beside it is the second pass of a
+  // game that never reaches scoring.
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO events (game_id, move_number, event_type, payload, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(game.id, moveNumber, 'PASS', JSON.stringify({ color }), now);
+
+    advanceClock(game, color, now);
+
+    // Scoring starts from nothing marked and nobody having agreed, whatever
+    // an earlier round of it left behind (a game resumed after two passes).
+    db.prepare('UPDATE games SET status = ?, result = ?, scoring_marks = NULL, scoring_confirmed_by = NULL, updated_at = ? WHERE id = ?')
+      .run(status, null, now, game.id);
+  })();
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
