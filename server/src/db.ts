@@ -34,6 +34,22 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 
+  -- The log is the source of truth: a board is replayed from it rather than
+  -- read from a stored position, so every game opened and every move played
+  -- asks this table for one game's rows. The primary key above is the rowid
+  -- and indexes nothing else, so each of those asks was a scan of every
+  -- event of every game, plus a temporary sort for the ORDER BY. With the
+  -- index they are a seek: SCAN becomes SEARCH, the sort goes (the index is
+  -- already in move order), and MAX(move_number) — asked on every move, to
+  -- number the next one — is answered from the index without reading the
+  -- table at all.
+  --
+  -- The cost is one more B-tree insert per event written, against a read on
+  -- every board, and the first start after this ships builds it over the
+  -- events already there. Nothing depends on it being present: it changes
+  -- how the same rows are found, and DROP INDEX puts things back.
+  CREATE INDEX IF NOT EXISTS events_game_move ON events(game_id, move_number);
+
   CREATE TABLE IF NOT EXISTS snapshots (
     game_id TEXT NOT NULL,
     move_number INTEGER NOT NULL,
@@ -705,3 +721,33 @@ if (taggedFavourites.length > 0) {
   });
   convert();
 }
+
+// Indexes on the games table, last: every column below was added by one of
+// the ALTER TABLE migrations above, so an index named here cannot be part
+// of the CREATE TABLE block — on a fresh database those columns do not
+// exist yet when that block runs.
+//
+// The list of games is read far more than anything else on this server, and
+// it is read by who is in the game and shown newest first. Without these,
+// both of those were a scan of every game.
+//
+//   black_user_id, white_user_id — separately, not as a pair: the filter is
+//     "black is me OR white is me", and an OR across two columns cannot use
+//     one index on both. Two single-column indexes let SQLite take each
+//     side and union them (its MULTI-INDEX OR), which is what the query
+//     plan shows it doing.
+//   created_at — the order the list is in. For the unfiltered list this
+//     turns the whole thing into an index scan that stops at the page's
+//     last row instead of sorting every game. (With the OR above a sort
+//     remains, since the rows arrive from two index searches — but it is a
+//     sort of one person's games rather than a scan of everyone's.)
+//
+// updated_at deliberately has none: nothing orders games by it. The list is
+// ordered by created_at on purpose, so that a correspondence game answered
+// after a week does not jump to the top and turn the order into a record of
+// activity rather than of games.
+db.exec(`
+  CREATE INDEX IF NOT EXISTS games_black_user ON games(black_user_id);
+  CREATE INDEX IF NOT EXISTS games_white_user ON games(white_user_id);
+  CREATE INDEX IF NOT EXISTS games_created_at ON games(created_at);
+`);
