@@ -39,6 +39,11 @@ struct ProgressChartView: View {
     /// series: a game played on the server has no leads until somebody
     /// opens its review.
     @State private var mistakes: [String: Float] = [:]
+    /// Whether what is on screen was built from this phone's own games
+    /// because the server could not be reached. Said above the chart: it
+    /// is the same arena read from fewer games, and a trend drawn through
+    /// a different set of games is a different claim.
+    @State private var isLocal = false
     // Which arena has been picked here, if any. Nil is the untouched
     // state, and it means the preset's own — the lasting choice is made
     // where the games are made, and picking here overrides it for the
@@ -288,6 +293,12 @@ struct ProgressChartView: View {
         return List {
             Section {
                 arenaRow
+
+                if isLocal {
+                    Text("Offline — showing games saved on this device")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
 
                 if points.isEmpty {
                     // In place of the chart rather than instead of the
@@ -862,9 +873,27 @@ struct ProgressChartView: View {
             }
             series = fetched
             mistakes = found
+            isLocal = false
         } catch {
             guard !APIClient.isCancellation(error) else { return }
-            errorMessage = error.localizedDescription
+            // Unreachable is an absence here too, and this is the one
+            // screen that can answer it by itself: the games this phone
+            // played are on it, with every field the series is made of. So
+            // the chart is drawn from those rather than replaced by an
+            // error. Anything else the server says is still a fault.
+            guard APIClient.isUnreachable(error), let arena else {
+                errorMessage = error.localizedDescription
+                return
+            }
+            session.isOffline = true
+            let local = LocalProgress.series(arena: arena, filter: filter)
+            var found: [String: Float] = [:]
+            for game in local.games {
+                found[game.gameId] = GameReviewStore.shared.bigMistakes(for: game.gameId)
+            }
+            series = local
+            mistakes = found
+            isLocal = true
         }
     }
 

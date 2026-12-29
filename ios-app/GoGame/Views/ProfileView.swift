@@ -8,6 +8,11 @@ struct ProfileView: View {
     // Whether finished games played on this phone go up by themselves.
     @State private var profile: UserProfile?
     @State private var errorMessage: String?
+    // The server couldn't be reached, which is not a fault to report: the
+    // device still knows who this is and still holds the preset, the games
+    // and their reviews. Told apart from errorMessage so one shows what is
+    // here and the other says what went wrong.
+    @State private var unreachable = false
     @State private var passwordChanged = false
     @State private var acceptsInvitations = false
     @State private var acceptsInvitationsError: String?
@@ -26,6 +31,83 @@ struct ProfileView: View {
     // no reason to expose a way to change their password.
     private var isOwnProfile: Bool {
         session.currentUser?.id == userId
+    }
+
+    // The two rows that need nothing from the server: the preset is kept on
+    // the phone, and the chart can be drawn from the games on it. Shared by
+    // the full profile and the offline one, so the pair cannot drift apart.
+    @ViewBuilder
+    private var deviceSections: some View {
+        Section {
+            NavigationLink {
+                QuickGamePresetView()
+            } label: {
+                Text("Quick game preset")
+            }
+            // Sits with the preset because it is a chart of games played
+            // under it — change one and the other shows a different set.
+            NavigationLink {
+                ProgressChartView()
+            } label: {
+                Text("Progress")
+            }
+        }
+    }
+
+    // Published here as well as on the support page, so a problem — or a
+    // report nobody has answered — has somewhere to go that doesn't depend
+    // on the app being able to send it. Which is exactly why it is on the
+    // offline profile too.
+    @ViewBuilder
+    private var supportSection: some View {
+        Section {
+            Link(
+                "Contact support",
+                destination: URL(string: "mailto:\(Config.supportEmail)")!
+            )
+        } footer: {
+            Text(verbatim: Config.supportEmail)
+        }
+    }
+
+    // Your own profile with the server out of reach. Who you are is
+    // remembered on the device, and so are the preset, the games and their
+    // reviews — so this is the profile minus the parts that are the
+    // account's: the invitation switch, the blocked list, the password, the
+    // recovery code, logging out and deleting it. Every one of those is a
+    // request, and none of them can be made. They come back by themselves,
+    // on the next load that the server answers.
+    private var offlineProfile: some View {
+        List {
+            Section {
+                if let username = session.currentUser?.username {
+                    LabeledContent("Username", value: username)
+                }
+            } footer: {
+                Text("Offline — the rest of this profile is on the server")
+            }
+            deviceSections
+            supportSection
+        }
+        .refreshable { await load() }
+    }
+
+    // Somebody else's profile, or a fault rather than an absence: either
+    // way this device holds none of it, so there is nothing to show but
+    // what happened and a way to ask again. A spinner here would be a lie —
+    // nothing is still loading.
+    private var unavailable: some View {
+        VStack(spacing: 16) {
+            Text(errorMessage ?? String(localized: "Couldn't reach the server"))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Try again") {
+                Task { await load() }
+            }
+            .buttonStyle(.igo5Secondary)
+            .fixedSize()
+        }
+        .padding()
     }
 
     var body: some View {
@@ -88,21 +170,7 @@ struct ProfileView: View {
                         }
                     }
                     if isOwnProfile {
-                        Section {
-                            NavigationLink {
-                                QuickGamePresetView()
-                            } label: {
-                                Text("Quick game preset")
-                            }
-                            // Sits with the preset because it is a chart
-                            // of games played under it — change one and
-                            // the other shows a different set.
-                            NavigationLink {
-                                ProgressChartView()
-                            } label: {
-                                Text("Progress")
-                            }
-                        }
+                        deviceSections
                         // Optimistic — flips immediately, reverts with an
                         // error message if the request fails, rather than
                         // waiting on a round-trip for a single boolean.
@@ -170,18 +238,7 @@ struct ProfileView: View {
                         } footer: {
                             Text("A code that sets a new password when you've forgotten yours. A new one replaces the last.")
                         }
-                        // Published here as well as on the support page, so a
-                        // problem — or a report nobody has answered — has
-                        // somewhere to go that doesn't depend on the app
-                        // being able to send it.
-                        Section {
-                            Link(
-                                "Contact support",
-                                destination: URL(string: "mailto:\(Config.supportEmail)")!
-                            )
-                        } footer: {
-                            Text(verbatim: Config.supportEmail)
-                        }
+                        supportSection
                         Section {
                             Button("Log out", role: .destructive) {
                                 Task { await session.logout() }
@@ -201,6 +258,10 @@ struct ProfileView: View {
                         }
                     }
                 }
+            } else if unreachable, isOwnProfile {
+                offlineProfile
+            } else if unreachable || errorMessage != nil {
+                unavailable
             } else {
                 ProgressView()
             }
@@ -295,12 +356,22 @@ struct ProfileView: View {
         do {
             profile = try await APIClient.withRetry { try await APIClient.getUser(id: userId) }
             acceptsInvitations = profile?.acceptsInvitations ?? false
+            unreachable = false
         } catch {
             // Navigating back out of a still-loading profile cancels this
             // task, and the cancelled request would otherwise surface as an
             // "Error — cancelled" alert on the way out.
             guard !APIClient.isCancellation(error) else { return }
-            errorMessage = error.localizedDescription
+            // Unreachable is an absence, not a failure to report: no alert,
+            // and the offline profile rather than a spinner that never
+            // ends. Said to the session as well, so the games list's banner
+            // and the quick game's fallback agree with this screen.
+            if APIClient.isUnreachable(error) {
+                unreachable = true
+                session.isOffline = true
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 

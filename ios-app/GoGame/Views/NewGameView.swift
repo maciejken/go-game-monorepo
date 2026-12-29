@@ -77,6 +77,13 @@ struct NewGameView: View {
 
     private var isSignedIn: Bool { session.currentUser != nil }
 
+    /// Whether a game the server keeps can be started at all right now. An
+    /// unreachable server counts as much as no account: the remembered
+    /// session is still here, so isSignedIn stays true, but nothing can be
+    /// asked of it. Offering those modes anyway only gets as far as the
+    /// Create button and a network error.
+    private var canPlayOnServer: Bool { isSignedIn && !session.isOffline }
+
     // Whether there is a quick game that can be started right now. Not
     // whether a shake would start one: that switch is the gesture's, and
     // turning the gesture off is no reason to stop offering the settings
@@ -94,7 +101,7 @@ struct NewGameView: View {
         }
         // A game the server plays needs the server, and somebody signed in
         // to play it as.
-        return isSignedIn && !session.isOffline
+        return canPlayOnServer
     }
     private var fromPreset: Bool { canUsePreset && !customising }
 
@@ -163,7 +170,7 @@ struct NewGameView: View {
                             // The first two are games the server keeps: a
                             // local game belongs to an account, and a remote
                             // one needs somebody to invite.
-                            if session.currentUser != nil {
+                            if canPlayOnServer {
                                 Text("Local").tag("local")
                                 Text("Remote").tag("remote")
                             }
@@ -564,7 +571,7 @@ struct NewGameView: View {
 
     private func startableMode(_ mode: String) -> String {
         guard QuickGamePreset.deviceModes.contains(mode) else {
-            return isSignedIn ? mode : "offline"
+            return canPlayOnServer ? mode : "offline"
         }
         return mode == "computer" && !ComputerOpponent.isAvailable ? "offline" : mode
     }

@@ -46,8 +46,12 @@ final class QuickGameStore {
     /// ask, so the phone's default stands in.
     func inForce(signedIn: Bool) -> QuickGamePreset? {
         if let devicePreset { return devicePreset }
-        guard signedIn else { return QuickGamePreset.deviceFallback }
-        guard let preset else { return nil }
+        // Signed out, and signed in with a server that never answered, come
+        // to the same thing here: there is no account preset to read, and a
+        // game this phone plays itself needs neither. Without this an
+        // unreachable server took the quick game away from somebody who had
+        // one, which is the moment it is most worth having.
+        guard signedIn, let preset else { return QuickGamePreset.deviceFallback }
         // The account's, unless nobody ever saved one: the server's answer
         // is then its own default, a game it can play itself, and this app
         // has a better one to offer — the computer on the phone. The rest

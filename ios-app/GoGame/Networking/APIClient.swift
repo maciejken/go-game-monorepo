@@ -113,11 +113,26 @@ enum APIClient {
     // The server couldn't be reached at all. That's the offline case, which
     // the app carries on through on what the device already holds, rather
     // than an error worth interrupting anyone with.
+    //
+    // The TLS failures count too, and that is the case this list was
+    // missing: when the test server's certificate expired, every refresh
+    // raised serverCertificateHasBadDate, which fell through to "anything
+    // else the server says" — an alert each time, no offline banner, and
+    // published device games hidden, since the list only shows those while
+    // offline. A certificate the phone won't accept is a server it cannot
+    // talk to, which is what this question asks.
+    //
+    // Nothing here weakens TLS: URLSession still refuses the connection and
+    // the app still never sees the data. This only decides whether the
+    // refusal is reported as a fault or carried through as absence.
     static func isUnreachable(_ error: Error) -> Bool {
         switch (error as? URLError)?.code {
         case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
              .cannotFindHost, .dnsLookupFailed, .timedOut, .internationalRoamingOff,
-             .dataNotAllowed:
+             .dataNotAllowed,
+             .secureConnectionFailed, .serverCertificateHasBadDate,
+             .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid:
             return true
         default:
             return false
