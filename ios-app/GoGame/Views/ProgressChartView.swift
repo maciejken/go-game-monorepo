@@ -448,7 +448,7 @@ struct ProgressChartView: View {
                     NavigationLink {
                         GameBoardView(gameId: point.game.gameId)
                     } label: {
-                        row(point.game, arena: series.arena)
+                        row(point.game, arena: arenaLabel(series))
                     }
                 }
             }
@@ -763,6 +763,18 @@ struct ProgressChartView: View {
     /// put back for display, at the front. It is the same word on every row
     /// by construction; it leads them anyway, so a row reads the same here
     /// as it does on the home list.
+    /// The arena as it is written, not as the series keys it. The server
+    /// reads the arena lowercased and answers with that key, while each
+    /// game's own tags come back as they were written — so an arena chip
+    /// taken straight from the series was the one chip on a card in the
+    /// wrong case, beside tags in theirs. Read back off the vocabulary,
+    /// which is where the written form lives; the key stands in if the word
+    /// isn't in it, which beats showing no arena at all.
+    private func arenaLabel(_ series: ProgressSeries) -> String? {
+        guard let keyed = series.arena else { return nil }
+        return arenaChoices.first { $0.caseInsensitiveCompare(keyed) == .orderedSame } ?? keyed
+    }
+
     private func row(_ game: ProgressGame, arena: String?) -> some View {
         let others = Array((game.tags ?? []).prefix(Self.maxRowTags))
         let tags = (arena.map { [$0] } ?? []) + others
