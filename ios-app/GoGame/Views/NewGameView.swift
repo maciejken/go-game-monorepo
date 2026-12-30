@@ -19,6 +19,7 @@ struct NewGameView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
+    @Environment(Connectivity.self) private var network
     @Environment(QuickGameStore.self) private var quickGame
 
     @State private var title = ""
@@ -82,7 +83,7 @@ struct NewGameView: View {
     /// session is still here, so isSignedIn stays true, but nothing can be
     /// asked of it. Offering those modes anyway only gets as far as the
     /// Create button and a network error.
-    private var canPlayOnServer: Bool { isSignedIn && !session.isOffline }
+    private var canPlayOnServer: Bool { isSignedIn && !network.isOffline }
 
     // Whether there is a quick game that can be started right now. Not
     // whether a shake would start one: that switch is the gesture's, and

@@ -58,6 +58,13 @@ enum APIClient {
             if isCancellation(error) {
                 throw error
             }
+            // Nothing to wait for: the pause is there to let a waking radio
+            // catch up, and a phone with no path at all has nothing to
+            // catch up to. The screen falls back now rather than in two
+            // seconds' time.
+            if await !Connectivity.shared.hasNetwork {
+                throw error
+            }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             return try await operation()
         }
@@ -93,6 +100,9 @@ enum APIClient {
                 // failed attempt, and trying again would only be cancelled too.
                 if Task.isCancelled || isCancellation(error) { throw error }
                 lastError = error
+                // As above: with no path, further attempts are the same
+                // refusal three times over.
+                if await !Connectivity.shared.hasNetwork { throw error }
                 if attempt < attempts { try? await Task.sleep(nanoseconds: 500_000_000) }
             }
         }
@@ -139,13 +149,34 @@ enum APIClient {
         }
     }
 
+    // Every request this client makes goes through here, which is what
+    // lets one request's answer serve the whole app: the screens no longer
+    // each discover the server's absence for themselves, they read what
+    // was discovered here. See Connectivity.
+    private static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await Connectivity.shared.checkBeforeRequest()
+        do {
+            let result = try await session.data(for: request)
+            await Connectivity.shared.noteReachable()
+            return result
+        } catch {
+            // A cancelled request says nothing about the server — whatever
+            // owned it went away, which is this app's doing, not the
+            // network's.
+            if isUnreachable(error), !isCancellation(error) {
+                await Connectivity.shared.noteUnreachable()
+            }
+            throw error
+        }
+    }
+
     private static func send(_ request: URLRequest) async throws {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await data(for: request)
         try checkStatus(data: data, response: response)
     }
 
     private static func send<Response: Decodable>(_ request: URLRequest) async throws -> Response {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await data(for: request)
         try checkStatus(data: data, response: response)
         return try JSONDecoder().decode(Response.self, from: data)
     }
@@ -179,7 +210,7 @@ enum APIClient {
     // (the SGF export) — reuses checkStatus for the same error handling,
     // decoding the success body as UTF-8 text instead of JSON.
     private static func getText(_ path: String) async throws -> String {
-        let (data, response) = try await session.data(for: URLRequest(url: url(path)))
+        let (data, response) = try await data(for: URLRequest(url: url(path)))
         try checkStatus(data: data, response: response)
         guard let text = String(data: data, encoding: .utf8) else {
             throw APIError(message: "Invalid response", status: 0)

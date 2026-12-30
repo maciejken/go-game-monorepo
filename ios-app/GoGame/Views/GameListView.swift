@@ -21,6 +21,7 @@ struct GameListView: View {
     @State private var scope: String = "mine"
     @Environment(DeepLinkRouter.self) private var deepLinkRouter
     @Environment(SessionStore.self) private var session
+    @Environment(Connectivity.self) private var network
     // Holding Home's new-game button starts a game from the shake-to-play
     // preset, whether or not the gesture itself is switched on — a press is
     // an explicit ask, where a shake is one you might not have meant.
@@ -81,10 +82,8 @@ struct GameListView: View {
                     Text("Playing without an account — these games are saved on this device")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } else if session.isOffline {
-                    Text("Offline — showing games saved on this device")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                } else if network.isOffline {
+                    OfflineNotice(message: String(localized: "Offline — showing games saved on this device"))
                 }
                 ForEach(games) { game in
                     Button {
@@ -171,14 +170,18 @@ struct GameListView: View {
             // task(id:) already runs once on appear and again whenever the
             // scope changes, so a plain .task beside it would just fetch
             // the same list twice every time this view appeared.
-            .task(id: scope) { await loadGames() }
+            // network.attempt rides along so the list reloads when the
+            // path returns or Try again is pressed. Folded into this id
+            // rather than given a .task of its own, which would fetch the
+            // same list twice on every appearance.
+            .task(id: ListLoad(scope: scope, attempt: network.attempt)) { await loadGames() }
             // Players are only searched on the server: a game kept on this
             // device has just the person and the computer. So the hint says
             // so wherever only those are listed: with nobody signed in, or
             // with the server out of reach.
             .searchable(
                 text: $searchText,
-                prompt: session.currentUser == nil || session.isOffline
+                prompt: session.currentUser == nil || network.isOffline
                     ? LocalizedStringKey("Search titles, tags")
                     : LocalizedStringKey("Search titles, players, tags")
             )
@@ -350,6 +353,15 @@ struct GameListView: View {
             errorMessage = nil
             return
         }
+        // The server is known to be away — by this screen or by another
+        // one. The device's games are the list until that changes, and it
+        // changing is what raises network.attempt and brings us back here.
+        guard !network.isOffline else {
+            games = merged(serverGames: [])
+            hasMore = false
+            errorMessage = nil
+            return
+        }
         do {
             // withRetry absorbs a transient failure (e.g. the network still
             // recovering right after resuming from background, which a
@@ -362,7 +374,6 @@ struct GameListView: View {
             games = merged(serverGames: page.games)
             hasMore = page.hasMore
             errorMessage = nil
-            session.isOffline = false
         } catch {
             // Leaving this screen mid-load cancels the task; the cancelled
             // request isn't something to alert anyone about.
@@ -376,7 +387,6 @@ struct GameListView: View {
             // rest of the list is missing, without an alert on every
             // refresh. Anything else the server says still gets one.
             if APIClient.isUnreachable(error) {
-                session.isOffline = true
                 errorMessage = nil
             } else {
                 errorMessage = error.localizedDescription
@@ -394,7 +404,7 @@ struct GameListView: View {
             // A published game is in the list twice otherwise. The device's
             // copy is what's left when the server can't be reached, so it
             // is hidden rather than dropped.
-            .filter { session.isOffline || session.currentUser == nil || $0.publishedGameId == nil }
+            .filter { network.isOffline || session.currentUser == nil || $0.publishedGameId == nil }
             .filter { deviceSearch.isEmpty || $0.matches(deviceSearch) }
             .map(\.summary)
         // By when each game started, matching the order the server pages
@@ -404,7 +414,11 @@ struct GameListView: View {
     }
 
     private func loadMore() async {
-        guard hasMore, !isLoadingMore else { return }
+        // Scrolling to the bottom is a request like any other, so it asks
+        // nothing of a server already known to be away. hasMore is false
+        // while offline anyway — this is for the server faulting after a
+        // page had already been read.
+        guard hasMore, !isLoadingMore, !network.isOffline else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
@@ -415,6 +429,13 @@ struct GameListView: View {
             hasMore = page.hasMore
         } catch {
             guard !APIClient.isCancellation(error) else { return }
+            // The banner above says the rest of the list is missing, so an
+            // alert saying it again is one too many — the same reading of
+            // unreachable that the first page takes.
+            guard !APIClient.isUnreachable(error) else {
+                hasMore = false
+                return
+            }
             errorMessage = error.localizedDescription
         }
     }
@@ -484,6 +505,13 @@ struct GameListView: View {
             selectedGameId = id
         }
     }
+}
+
+// What a fresh page of the list depends on: which scope is shown, and
+// whether the server has become worth asking since the last one.
+private struct ListLoad: Equatable {
+    let scope: String
+    let attempt: Int
 }
 
 // searchToolbarBehavior is iOS 26+, and there's no pre-26 equivalent —

@@ -1,10 +1,18 @@
 import SwiftUI
 
+// What this screen's load depends on: whose profile, and whether the
+// server has become worth asking since the last attempt.
+private struct ProfileLoad: Equatable {
+    let userId: String
+    let attempt: Int
+}
+
 // A user's public profile by id — used both for the Account tab's own
 // (self) profile and for a /profile/<id> universal link to someone else's.
 struct ProfileView: View {
     let userId: String
     @Environment(SessionStore.self) private var session
+    @Environment(Connectivity.self) private var network
     // Whether finished games played on this phone go up by themselves.
     @State private var profile: UserProfile?
     @State private var errorMessage: String?
@@ -83,8 +91,9 @@ struct ProfileView: View {
                 if let username = session.currentUser?.username {
                     LabeledContent("Username", value: username)
                 }
-            } footer: {
-                Text("Offline — the rest of this profile is on the server")
+                OfflineNotice(
+                    message: String(localized: "Offline — the rest of this profile is on the server")
+                )
             }
             deviceSections
             supportSection
@@ -112,7 +121,15 @@ struct ProfileView: View {
 
     var body: some View {
         Group {
-            if let profile {
+            if network.isOffline, isOwnProfile {
+                // Before `profile`, deliberately. A profile read before the
+                // server went away is still in hand, and showing it would
+                // offer the password, the recovery code, the blocked list
+                // and deleting the account — every one of them a request
+                // that cannot be made. Home says the app is offline; this
+                // screen now says the same thing.
+                offlineProfile
+            } else if let profile {
                 List {
                     Section {
                         LabeledContent("Username", value: profile.username)
@@ -129,7 +146,10 @@ struct ProfileView: View {
                     // it by the server, it writes nothing, and blocking a
                     // computer opponent that never invites anybody would
                     // do nothing at all.
-                    if !isOwnProfile && !profile.isComputer {
+                    // And not with the phone off the network: blocking
+                    // and reporting are both requests, so with no path they
+                    // are offers that cannot be kept.
+                    if !isOwnProfile, !profile.isComputer, network.hasNetwork {
                         Section {
                             // Spelled out as two buttons rather than one
                             // with a conditional title: a literal is what
@@ -258,8 +278,6 @@ struct ProfileView: View {
                         }
                     }
                 }
-            } else if unreachable, isOwnProfile {
-                offlineProfile
             } else if unreachable || errorMessage != nil {
                 unavailable
             } else {
@@ -269,7 +287,9 @@ struct ProfileView: View {
         .scrollDismissesKeyboard(.interactively)
         .keyboardDoneButton()
         .navigationTitle("Profile")
-        .task(id: userId) { await load() }
+        // Asked again when the server becomes worth asking: the path
+        // returned, another screen got an answer, or Try again was pressed.
+        .task(id: ProfileLoad(userId: userId, attempt: network.attempt)) { await load() }
         // Said, then gone: a confirmation that stays until the screen is
         // closed stops being about what just happened.
         .task(id: passwordChanged) {
@@ -353,6 +373,14 @@ struct ProfileView: View {
     }
 
     private func load() async {
+        // Known to be away: the offline profile is what this screen shows,
+        // and it shows it now rather than after a request that cannot
+        // arrive. `unreachable` still carries the case of somebody else's
+        // profile, which the device holds nothing of.
+        guard !network.isOffline else {
+            unreachable = true
+            return
+        }
         do {
             profile = try await APIClient.withRetry { try await APIClient.getUser(id: userId) }
             acceptsInvitations = profile?.acceptsInvitations ?? false
@@ -368,7 +396,6 @@ struct ProfileView: View {
             // and the quick game's fallback agree with this screen.
             if APIClient.isUnreachable(error) {
                 unreachable = true
-                session.isOffline = true
             } else {
                 errorMessage = error.localizedDescription
             }

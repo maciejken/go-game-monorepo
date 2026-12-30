@@ -22,6 +22,7 @@ private let lostColor = Igo5.seriesBehind
 struct ProgressChartView: View {
     @Environment(QuickGameStore.self) private var quickGame
     @Environment(SessionStore.self) private var session
+    @Environment(Connectivity.self) private var network
     @State private var series: ProgressSeries?
     @State private var errorMessage: String?
     @State private var showTrendDetails = false
@@ -253,11 +254,11 @@ struct ProgressChartView: View {
         // rather than on either of them, where it would fire twice. Only a
         // tap ever changes it, so there is no quiet change to tick for.
         .sensoryFeedback(trigger: selected) { _, _ in hapticsEnabled ? .selection : nil }
-        .task { await loadVocabulary() }
+        .task(id: network.attempt) { await loadVocabulary() }
         // Keyed on both choices: the narrowing is the server's, so every
         // change to either is a new series rather than a filter applied
         // here.
-        .task(id: SeriesKey(arena: arena, filter: filter)) { await load() }
+        .task(id: SeriesKey(arena: arena, filter: filter, attempt: network.attempt)) { await load() }
     }
 
     private func loaded(_ series: ProgressSeries) -> some View {
@@ -292,13 +293,14 @@ struct ProgressChartView: View {
         let domain = points.map { String($0.position) }
         return List {
             Section {
-                arenaRow
-
+                // First, as on the games list: it says why what follows is
+                // short before the reader starts wondering about it, rather
+                // than explaining it after the fact.
                 if isLocal {
-                    Text("Offline — showing games saved on this device")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    OfflineNotice(message: String(localized: "Offline — showing games saved on this device"))
                 }
+
+                arenaRow
 
                 if points.isEmpty {
                     // In place of the chart rather than instead of the
@@ -870,6 +872,13 @@ struct ProgressChartView: View {
                 mistakes = [:]
                 return
             }
+            // Known to be away, so this screen draws from the device
+            // without asking — the request it used to make on every opening
+            // is what put a spinner there and then timed out behind it.
+            guard !network.isOffline else {
+                showLocal(arena: arena)
+                return
+            }
             let fetched = try await APIClient.withRetry {
                 try await APIClient.progress(arena: arena, filter: filter)
             }
@@ -897,22 +906,37 @@ struct ProgressChartView: View {
                 errorMessage = error.localizedDescription
                 return
             }
-            session.isOffline = true
-            let local = LocalProgress.series(arena: arena, filter: filter)
-            var found: [String: Float] = [:]
-            for game in local.games {
-                found[game.gameId] = GameReviewStore.shared.bigMistakes(for: game.gameId)
-            }
-            series = local
-            mistakes = found
-            isLocal = true
+            showLocal(arena: arena)
         }
+    }
+
+    /// The chart this phone can draw by itself: the games it played, with
+    /// every field the series is made of. Reached two ways — the server was
+    /// already known to be away, or this request is what found out — and
+    /// the same either way.
+    private func showLocal(arena: String) {
+        let local = LocalProgress.series(arena: arena, filter: filter)
+        var found: [String: Float] = [:]
+        for game in local.games {
+            found[game.gameId] = GameReviewStore.shared.bigMistakes(for: game.gameId)
+        }
+        series = local
+        mistakes = found
+        isLocal = true
     }
 
     /// The tags to choose between. A failure here is not worth an error
     /// screen: the chart still draws, and the row still offers whatever
     /// the preset put in it.
     private func loadVocabulary() async {
+        // The screen's other request, and the one that was still going out
+        // on every opening: the chart was gated and this was not. Nothing
+        // is lost by not asking — the row offers the preset's arena either
+        // way, which is the one that matters here.
+        guard !network.isOffline else {
+            vocabulary = vocabulary ?? []
+            return
+        }
         guard let tags = try? await APIClient.tagSuggestions() else {
             // Known to be nothing rather than unknown: the row still
             // offers the preset's arena, and the chart still draws.
@@ -927,6 +951,10 @@ struct ProgressChartView: View {
     private struct SeriesKey: Hashable {
         let arena: String?
         let filter: String?
+        /// And whether the server has become worth asking again since the
+        /// last one: a chart drawn from the device is redrawn from the
+        /// server as soon as there is one to draw it from.
+        let attempt: Int
     }
 }
 
