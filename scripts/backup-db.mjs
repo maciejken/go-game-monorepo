@@ -50,6 +50,20 @@ const stamp = new Date()
   .replace(/\.\d+Z$/, '');
 const name = `go-${stamp}.db`;
 const destination = path.join(backupDir, name);
+// The gzip is written here and renamed once it is whole. The pruning
+// below counts every file named like a snapshot, so a gzip cut short by a
+// full disk or a killed process must not carry that name: it would be kept
+// as a snapshot, and would push a good one out of the KEEP window.
+const partial = `${destination}.gz.part`;
+
+// Whatever happens from here on, neither of these is a snapshot — the
+// plain copy is a step on the way to one, and a .part is a gzip that never
+// finished. Clearing them here covers the integrity failure below, a disk
+// that fills mid-gzip, and an ordinary crash alike.
+process.on('exit', () => {
+  fs.rmSync(destination, { force: true });
+  fs.rmSync(partial, { force: true });
+});
 
 const source = new Database(dbPath, { readonly: true });
 await source.backup(destination);
@@ -79,8 +93,9 @@ const plainSize = fs.statSync(destination).size;
 await pipeline(
   fs.createReadStream(destination),
   zlib.createGzip({ level: 9 }),
-  fs.createWriteStream(`${destination}.gz`),
+  fs.createWriteStream(partial),
 );
+fs.renameSync(partial, `${destination}.gz`);
 fs.rmSync(destination);
 
 const packedSize = fs.statSync(`${destination}.gz`).size;
@@ -89,6 +104,13 @@ console.log(
   `${destination}.gz — ${mb(packedSize)} (from ${mb(plainSize)}), ` +
     `${users} users, ${games} games, ${events} events, integrity ok`,
 );
+
+// What an earlier run left behind when it was killed outright, with no
+// chance to run the handler above.
+for (const stray of fs.readdirSync(backupDir).filter((file) => /^go-\d{8}T\d{6}\.db(\.gz\.part)?$/.test(file))) {
+  fs.rmSync(path.join(backupDir, stray), { force: true });
+  console.log(`removed leftover ${stray}`);
+}
 
 // Oldest first, so everything past the newest `keep` goes.
 if (Number.isInteger(keep) && keep > 0) {
