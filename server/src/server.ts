@@ -643,6 +643,7 @@ function withTimeoutCheck(game: GameRow): GameRow {
 
   db.prepare('UPDATE games SET status = ?, result = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', result, 'timeout', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -1166,6 +1167,51 @@ function replayPositions(
   return { boards, positions };
 }
 
+// Everything but a finished game's last stored board is a copy of
+// something its log already says: no further move can be played, so the
+// superko check has nothing left to check, and both clients replay
+// positions from the log rather than asking for a stored one. The last
+// board stays, so opening a finished game still costs no replay.
+//
+// They go only once a replay has reproduced every one of them, which makes
+// the deletion its own proof that they were copies — the comparison
+// scripts/verify-replay.mjs makes across the whole database, made here per
+// game at the moment that game stops changing. A board the log does not
+// replay to is kept, and said so: then the log and what was served have
+// diverged, which is worth reading about rather than deleting.
+//
+// No transaction of its own and none needed: one DELETE is atomic, and
+// nothing can write between the replay and it. Nor does it belong in
+// whatever transaction finished the game — a crash in between leaves a
+// finished game with all of its boards, which is where every game stood
+// before this existed.
+function pruneFinishedSnapshots(gameId: string, size: number, handicap: number): void {
+  const rows = db
+    .prepare('SELECT move_number, state, hash FROM snapshots WHERE game_id = ? ORDER BY move_number ASC')
+    .all(gameId) as { move_number: number; state: string; hash: string }[];
+  if (rows.length < 2) {
+    return;
+  }
+
+  const { boards } = replayPositions(gameId, size, handicap);
+  for (const row of rows) {
+    const replayed = boards.get(row.move_number);
+    const matches = replayed !== undefined
+      && JSON.stringify(replayed) === row.state
+      && (!row.hash || hashBoard(replayed).toString() === row.hash);
+    if (!matches) {
+      console.warn(
+        `game ${gameId}: the board stored at move ${row.move_number} is not what its log replays to, ` +
+          'so every board of it is being kept',
+      );
+      return;
+    }
+  }
+
+  db.prepare('DELETE FROM snapshots WHERE game_id = ? AND move_number < ?')
+    .run(gameId, rows[rows.length - 1].move_number);
+}
+
 function getMoveHistory(gameId: string, size: number): MoveHistoryEntry[] {
   const events = db.prepare(`
     SELECT move_number, event_type, payload FROM events
@@ -1495,6 +1541,7 @@ function applyResignToGame(game: GameRow, color: Color): string {
   const gameResult = `${color === 'black' ? 'Black' : 'White'} resigned`;
   db.prepare('UPDATE games SET status = ?, result = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', gameResult, 'resign', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -3555,6 +3602,10 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
     addInitialGameTags(id, tags, user.id, now);
   })();
 
+  // It arrives finished, with whatever boards the device sent, and the log
+  // it came with has already been replayed above to check it.
+  pruneFinishedSnapshots(id, size, handicap);
+
   broadcastGamesListUpdate();
 
   res.status(201).json({ id, status: 'finished', result });
@@ -4346,6 +4397,7 @@ function finishScoring(
   const now = Date.now();
   db.prepare('UPDATE games SET status = ?, result = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', gameResult, 'scoring', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -4690,6 +4742,7 @@ app.post('/api/games/:id/end', (req, res) => {
   const now = Date.now();
   db.prepare('UPDATE games SET status = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', 'ended', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
