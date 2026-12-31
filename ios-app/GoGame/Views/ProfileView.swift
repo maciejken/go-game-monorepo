@@ -98,7 +98,16 @@ struct ProfileView: View {
             deviceSections
             supportSection
         }
-        .refreshable { await load() }
+        // As on the games list: pulling the offline profile down is a way
+        // of asking whether the server is back, and the load is keyed on
+        // the attempt this raises.
+        .refreshable {
+            if network.isOffline {
+                network.retry()
+            } else {
+                await load()
+            }
+        }
     }
 
     // Somebody else's profile, or a fault rather than an absence: either

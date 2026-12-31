@@ -166,7 +166,17 @@ struct GameListView: View {
                 .sensoryFeedback(.impact, trigger: isStartingQuickGame) { _, starting in starting }
                 .padding(20)
             }
-            .refreshable { await loadGames() }
+            // A pull means the same thing as the button in the offline
+            // notice: try the server again. Lifting the flag is all it
+            // takes — the load below is keyed on the attempt that raises,
+            // so asking for it twice here would fetch the same page twice.
+            .refreshable {
+                if network.isOffline {
+                    network.retry()
+                } else {
+                    await loadGames()
+                }
+            }
             // task(id:) already runs once on appear and again whenever the
             // scope changes, so a plain .task beside it would just fetch
             // the same list twice every time this view appeared.

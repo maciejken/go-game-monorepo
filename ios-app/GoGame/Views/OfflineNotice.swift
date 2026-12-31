@@ -24,9 +24,26 @@ struct OfflineNotice: View {
                 .foregroundStyle(.secondary)
             if network.hasNetwork {
                 Spacer(minLength: 12)
-                Button("Try again") { network.retry() }
-                    .font(.footnote)
-                    .fixedSize()
+                // A glyph rather than the words, which were taking a third
+                // of the row on the narrower phone and crowding the line
+                // they belong to. No font of its own, so it comes out at
+                // the row's own size — the same as the info buttons that
+                // open the detail sheets, which set none either; the
+                // sentence beside it is the footnote, not this.
+                //
+                // The hit area stays comfortable: the frame is bigger than
+                // the glyph and reaches back from the row's edge, so what
+                // shrank is what is drawn, not what can be pressed.
+                Button {
+                    network.retry()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .frame(width: 44, height: 28, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tint)
+                .accessibilityLabel("Try again")
             }
         }
     }
