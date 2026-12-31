@@ -17,6 +17,7 @@ function Auth() {
   const [resetting, setResetting] = useState(false);
   // Shown once, and only here: the server keeps nothing but its hash.
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
 
@@ -49,7 +50,18 @@ function Auth() {
           )}
         </p>
         <p className="recovery-code">{recoveryCode}</p>
-        <button type="button" onClick={() => navigate(redirectTo, { replace: true })}>
+        {/* Copy is the primary, so that Enter keeps the code rather than
+            leaving the only screen that shows it. */}
+        <button
+          type="button"
+          className="btn btn-primary"
+          autoFocus
+          // No clipboard outside HTTPS; the code can still be selected.
+          onClick={() => navigator.clipboard?.writeText(recoveryCode).then(() => setCopied(true))}
+        >
+          {copied ? t('Copied') : t('Copy')}
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={() => navigate(redirectTo, { replace: true })}>
           {t('Done')}
         </button>
       </div>
@@ -120,22 +132,22 @@ function Auth() {
           </div>
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={submitting}>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
           {mode === 'login' ? t('Log in') : t('Create account')}
         </button>
       </form>
       <button
         type="button"
-        className="auth-switch"
+        className="btn btn-secondary"
         onClick={() => {
           setMode((m) => (m === 'login' ? 'register' : 'login'));
           setError(null);
         }}
       >
-        {mode === 'login' ? t("Don't have an account? Register") : t('Already have an account? Log in')}
+        {mode === 'login' ? t('Register') : t('Log in')}
       </button>
       {mode === 'login' && (
-        <button type="button" className="auth-switch" onClick={() => setResetting(true)}>
+        <button type="button" className="auth-link" onClick={() => setResetting(true)}>
           {t('Forgot password?')}
         </button>
       )}
@@ -213,11 +225,11 @@ function ResetPasswordForm({
           />
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={submitting}>
+        <button type="submit" className="btn btn-primary" disabled={submitting}>
           {t('Reset')}
         </button>
       </form>
-      <button type="button" className="auth-switch" onClick={onCancel}>
+      <button type="button" className="btn btn-ghost" onClick={onCancel}>
         {t('Cancel')}
       </button>
     </div>

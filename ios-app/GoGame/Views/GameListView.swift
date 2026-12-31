@@ -21,6 +21,7 @@ struct GameListView: View {
     @State private var scope: String = "mine"
     @Environment(DeepLinkRouter.self) private var deepLinkRouter
     @Environment(SessionStore.self) private var session
+    @Environment(Connectivity.self) private var network
     // Holding Home's new-game button starts a game from the shake-to-play
     // preset, whether or not the gesture itself is switched on — a press is
     // an explicit ask, where a shake is one you might not have meant.
@@ -30,6 +31,10 @@ struct GameListView: View {
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
     @State private var showNewGame = false
+    // Whether the sheet about to open should skip the one-switch form. Set
+    // at each of the two places that open it, so neither inherits the
+    // other's answer.
+    @State private var newGameCustomised = false
     @State private var selectedGameId: String?
     @State private var pendingGameId: String?
     @State private var searchText = ""
@@ -38,6 +43,11 @@ struct GameListView: View {
     // keystroke, and a 1-2 character query cleanly means "no filter"
     // rather than a request the server would ignore anyway.
     @State private var appliedSearch = ""
+    // What the games on this device are filtered by: applied at once, with
+    // no debounce, since it costs nothing to look through them (the server's
+    // delay is for the server). With nobody signed in there is no minimum
+    // length either.
+    @State private var deviceSearch = ""
     @State private var isStartingQuickGame = false
 
     private var isHome: Bool { scope == "mine" }
@@ -72,10 +82,8 @@ struct GameListView: View {
                     Text("Playing without an account — these games are saved on this device")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } else if session.isOffline {
-                    Text("Offline — showing games saved on this device")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                } else if network.isOffline {
+                    OfflineNotice(message: String(localized: "Offline — showing games saved on this device"))
                 }
                 ForEach(games) { game in
                     Button {
@@ -121,29 +129,29 @@ struct GameListView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 Group {
-                    // Only Home starts games: a tap composes a new one, a
-                    // press-and-hold starts the preset game outright. The
-                    // two live on one button because they are the same
-                    // errand, and Favourites is for finding games again,
-                    // not making them.
-                    if isHome {
-                        // Regular (non-prominent) glass rather than
-                        // .glassProminent — prominent fills the shape with a
-                        // solid tint (accentColor blue by default), which is
-                        // exactly the opaque look being replaced; regular
-                        // glass is the translucent one, adaptive in both
-                        // themes with no color of its own beyond what shows
-                        // through it.
-                        Button {
-                            showNewGame = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.title2.weight(.semibold))
-                                .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
-                        }
-                        .buttonStyle(.igo5GhostCircle)
-                        .shadow(radius: 4, y: 2)
+                    // A tap composes a new game, a press-and-hold starts the
+                    // preset game outright. The two live on one button
+                    // because they are the same errand. It stays while the
+                    // list is filtered to favourites: the filter narrows
+                    // what is shown, not what can be started.
+                    //
+                    // Regular (non-prominent) glass rather than
+                    // .glassProminent — prominent fills the shape with a
+                    // solid tint (accentColor blue by default), which is
+                    // exactly the opaque look being replaced; regular
+                    // glass is the translucent one, adaptive in both
+                    // themes with no color of its own beyond what shows
+                    // through it.
+                    Button {
+                        newGameCustomised = false
+                        showNewGame = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title2.weight(.semibold))
+                            .frame(width: Igo5.heroCircleDiameter, height: Igo5.heroCircleDiameter)
                     }
+                    .buttonStyle(.igo5GhostCircle)
+                    .shadow(radius: 4, y: 2)
                 }
                 // On the Group, so it applies to whichever of the two
                 // button bodies is built. simultaneousGesture so the
@@ -158,12 +166,35 @@ struct GameListView: View {
                 .sensoryFeedback(.impact, trigger: isStartingQuickGame) { _, starting in starting }
                 .padding(20)
             }
-            .refreshable { await loadGames() }
+            // A pull means the same thing as the button in the offline
+            // notice: try the server again. Lifting the flag is all it
+            // takes — the load below is keyed on the attempt that raises,
+            // so asking for it twice here would fetch the same page twice.
+            .refreshable {
+                if network.isOffline {
+                    network.retry()
+                } else {
+                    await loadGames()
+                }
+            }
             // task(id:) already runs once on appear and again whenever the
             // scope changes, so a plain .task beside it would just fetch
             // the same list twice every time this view appeared.
-            .task(id: scope) { await loadGames() }
-            .searchable(text: $searchText, prompt: "Search titles, players, tags")
+            // network.attempt rides along so the list reloads when the
+            // path returns or Try again is pressed. Folded into this id
+            // rather than given a .task of its own, which would fetch the
+            // same list twice on every appearance.
+            .task(id: ListLoad(scope: scope, attempt: network.attempt)) { await loadGames() }
+            // Players are only searched on the server: a game kept on this
+            // device has just the person and the computer. So the hint says
+            // so wherever only those are listed: with nobody signed in, or
+            // with the server out of reach.
+            .searchable(
+                text: $searchText,
+                prompt: session.currentUser == nil || network.isOffline
+                    ? LocalizedStringKey("Search titles, tags")
+                    : LocalizedStringKey("Search titles, players, tags")
+            )
             // The field scrolls with the list rather than collapsing into a
             // toolbar magnifying glass. It was the glass until
             // .searchToolbarBehavior(.minimize) turned out to need three
@@ -177,6 +208,14 @@ struct GameListView: View {
             // survives the sleep to actually apply the query.
             .task(id: searchText) {
                 let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Signed in, the server's own floor applies to the whole
+                // list so a short query doesn't filter only half of it;
+                // with nobody signed in these are the whole list.
+                let local = session.currentUser == nil || query.count >= Self.minSearchLength ? query : ""
+                if local != deviceSearch {
+                    deviceSearch = local
+                    games = merged(serverGames: games.filter { !isOfflineGameId($0.id) })
+                }
                 let next = query.count >= Self.minSearchLength ? query : ""
                 guard next != appliedSearch else { return }
                 try? await Task.sleep(nanoseconds: 300_000_000)
@@ -258,7 +297,7 @@ struct GameListView: View {
                     self.pendingGameId = nil
                 }
             }) {
-                NewGameView { gameId in
+                NewGameView(startsCustomised: newGameCustomised) { gameId in
                     pendingGameId = gameId
                     showNewGame = false
                 }
@@ -293,15 +332,17 @@ struct GameListView: View {
         guard !isStartingQuickGame else { return }
         isStartingQuickGame = true
         defer { isStartingQuickGame = false }
-        if quickGame.preset == nil {
+        let signedIn = session.currentUser != nil
+        // Nobody signed in: the phone's own preset, nothing to fetch.
+        if signedIn, quickGame.preset == nil {
             await quickGame.load()
         }
-        guard let preset = quickGame.preset else {
+        guard let preset = quickGame.inForce(signedIn: signedIn) else {
             errorMessage = "Couldn't load your quick game preset."
             return
         }
         do {
-            let gameId = try await APIClient.createGame(from: preset)
+            let gameId = try await quickGame.start(preset, username: session.currentUser?.username)
             await loadGames()
             selectedGameId = gameId
         } catch {
@@ -322,6 +363,15 @@ struct GameListView: View {
             errorMessage = nil
             return
         }
+        // The server is known to be away — by this screen or by another
+        // one. The device's games are the list until that changes, and it
+        // changing is what raises network.attempt and brings us back here.
+        guard !network.isOffline else {
+            games = merged(serverGames: [])
+            hasMore = false
+            errorMessage = nil
+            return
+        }
         do {
             // withRetry absorbs a transient failure (e.g. the network still
             // recovering right after resuming from background, which a
@@ -334,7 +384,6 @@ struct GameListView: View {
             games = merged(serverGames: page.games)
             hasMore = page.hasMore
             errorMessage = nil
-            session.isOffline = false
         } catch {
             // Leaving this screen mid-load cancels the task; the cancelled
             // request isn't something to alert anyone about.
@@ -348,7 +397,6 @@ struct GameListView: View {
             // rest of the list is missing, without an alert on every
             // refresh. Anything else the server says still gets one.
             if APIClient.isUnreachable(error) {
-                session.isOffline = true
                 errorMessage = nil
             } else {
                 errorMessage = error.localizedDescription
@@ -361,21 +409,26 @@ struct GameListView: View {
     // favourites filter, since a star is a row on the server.
     private func merged(serverGames: [GameSummary]) -> [GameSummary] {
         guard isHome else { return serverGames }
-        let offline = OfflineGameStore.shared.all()
+        let local = OfflineGameStore.shared.all()
+        let offline = local
             // A published game is in the list twice otherwise. The device's
             // copy is what's left when the server can't be reached, so it
             // is hidden rather than dropped.
-            .filter { session.isOffline || session.currentUser == nil || $0.publishedGameId == nil }
+            .filter { network.isOffline || session.currentUser == nil || $0.publishedGameId == nil }
+            .filter { deviceSearch.isEmpty || $0.matches(deviceSearch) }
             .map(\.summary)
-            .filter { summary in
-            guard !appliedSearch.isEmpty else { return true }
-            return (summary.title ?? "").localizedCaseInsensitiveContains(appliedSearch)
-        }
-        return (offline + serverGames).sorted { $0.updatedAt > $1.updatedAt }
+        // By when each game started, matching the order the server pages
+        // in — a game last moved in an hour ago is not a newer game, and
+        // sorting by that made the list jump about as games were played.
+        return (offline + serverGames).sorted { $0.createdAt > $1.createdAt }
     }
 
     private func loadMore() async {
-        guard hasMore, !isLoadingMore else { return }
+        // Scrolling to the bottom is a request like any other, so it asks
+        // nothing of a server already known to be away. hasMore is false
+        // while offline anyway — this is for the server faulting after a
+        // page had already been read.
+        guard hasMore, !isLoadingMore, !network.isOffline else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
@@ -386,6 +439,13 @@ struct GameListView: View {
             hasMore = page.hasMore
         } catch {
             guard !APIClient.isCancellation(error) else { return }
+            // The banner above says the rest of the list is missing, so an
+            // alert saying it again is one too many — the same reading of
+            // unreachable that the first page takes.
+            guard !APIClient.isUnreachable(error) else {
+                hasMore = false
+                return
+            }
             errorMessage = error.localizedDescription
         }
     }
@@ -404,15 +464,24 @@ struct GameListView: View {
     // stack pop has no equivalent callback for.
     private func consumeQuickAction() {
         guard let action = deepLinkRouter.pendingAction else { return }
+        // Progress opens on the Account tab, and MainTabView consumes it
+        // there. Returning before the line that clears it matters: this
+        // list is still the tab on screen at the moment the action
+        // arrives, and clearing it here would leave nothing to act on.
+        guard action != .progress else { return }
         // Unlike a game link, neither action cares which way the list is
         // filtered — only that this tab is the one on screen to show the
         // sheet or the new game on.
         guard isActiveTab else { return }
         deepLinkRouter.pendingAction = nil
         switch action {
-        case .favourites:
-            scope = "starred"
+        case .progress:
+            break // Returned above; the switch has to name it all the same.
         case .newGame:
+            // Expanded, unlike the + button's: the menu it comes from
+            // offers the quick game on the line above, so whoever picked
+            // this line picked the settings.
+            newGameCustomised = true
             showNewGame = true
         case .quickGame:
             // The same call the lightning button makes, errors and all:
@@ -424,11 +493,10 @@ struct GameListView: View {
 
     private func consumeDeepLink() {
         guard let id = deepLinkRouter.targetGameId else { return }
-        // MainTabView switches to Home for a game link, so only that tab's
-        // list ever consumes one — isActiveTab alone would already be
-        // false here, but saying so directly makes it obvious why the
-        // Favourites tab never pushes.
-        guard isHome, isActiveTab else { return }
+        // MainTabView switches to Home for a game link; this waits until it
+        // is the tab on screen. The favourites filter narrows what the list
+        // shows, not which games can be opened.
+        guard isActiveTab else { return }
         guard pendingGameId == nil, !showNewGame else { return }
         guard selectedGameId != id else { return }
         deepLinkRouter.targetGameId = nil
@@ -447,6 +515,13 @@ struct GameListView: View {
             selectedGameId = id
         }
     }
+}
+
+// What a fresh page of the list depends on: which scope is shown, and
+// whether the server has become worth asking since the last one.
+private struct ListLoad: Equatable {
+    let scope: String
+    let attempt: Int
 }
 
 // searchToolbarBehavior is iOS 26+, and there's no pre-26 equivalent —

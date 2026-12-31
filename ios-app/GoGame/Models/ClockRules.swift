@@ -29,7 +29,7 @@ func resolveTimeControl(_ name: String?) -> TimeControlPreset? {
     return timeControlPresets[resolved]
 }
 
-struct ClockState: Equatable {
+struct ClockState: Codable, Equatable {
     var remainingMs: Int
     var periodsLeft: Int
 }

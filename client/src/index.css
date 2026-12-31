@@ -15,6 +15,8 @@
   --igo5-ink: #111111;
   --igo5-outline: #111111;
   --igo5-destructive: #d1242f;
+  /* The one width of a column of cards and full-width buttons. */
+  --column-width: 320px;
   /* Chart series, in fixed order: queue wait, setup, replay, genmove.
      Validated for colour-blind separation against this surface rather
      than chosen by eye; the dark steps below are their own, not a flip. */

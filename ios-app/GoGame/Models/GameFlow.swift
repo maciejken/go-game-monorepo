@@ -200,6 +200,29 @@ enum GameFlow {
         return .resign(color: colour)
     }
 
+    // What a continued game carries over: the first `moveNumber` moves,
+    // passes and resignations (and the handicap placement, which is not one
+    // of them), without a resignation or the two passes that ended play —
+    // a game that starts out over is no game to continue. Mirrors the
+    // server's continuationEvents.
+    static func continuationEvents(_ events: [GameEvent], upTo moveNumber: Int) -> [GameEvent] {
+        var played = 0
+        var kept = Array(events.prefix { event in
+            if case .handicap = event { return true }
+            played += 1
+            return played <= moveNumber
+        })
+        while true {
+            if case .resign = kept.last {
+                kept.removeLast()
+            } else if case .pass = kept.last, case .pass = kept.dropLast().last {
+                kept.removeLast(2)
+            } else {
+                return kept
+            }
+        }
+    }
+
     // The SGF-style result for a scored finish, formatted the way the
     // server writes it: no decimals when the margin is whole.
     static func shortResult(forScore score: ScoreResult) -> String {

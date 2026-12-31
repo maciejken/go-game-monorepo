@@ -1,12 +1,26 @@
 import SwiftUI
 
+// What this screen's load depends on: whose profile, and whether the
+// server has become worth asking since the last attempt.
+private struct ProfileLoad: Equatable {
+    let userId: String
+    let attempt: Int
+}
+
 // A user's public profile by id — used both for the Account tab's own
 // (self) profile and for a /profile/<id> universal link to someone else's.
 struct ProfileView: View {
     let userId: String
     @Environment(SessionStore.self) private var session
+    @Environment(Connectivity.self) private var network
+    // Whether finished games played on this phone go up by themselves.
     @State private var profile: UserProfile?
     @State private var errorMessage: String?
+    // The server couldn't be reached, which is not a fault to report: the
+    // device still knows who this is and still holds the preset, the games
+    // and their reviews. Told apart from errorMessage so one shows what is
+    // here and the other says what went wrong.
+    @State private var unreachable = false
     @State private var passwordChanged = false
     @State private var acceptsInvitations = false
     @State private var acceptsInvitationsError: String?
@@ -27,9 +41,104 @@ struct ProfileView: View {
         session.currentUser?.id == userId
     }
 
+    // The two rows that need nothing from the server: the preset is kept on
+    // the phone, and the chart can be drawn from the games on it. Shared by
+    // the full profile and the offline one, so the pair cannot drift apart.
+    @ViewBuilder
+    private var deviceSections: some View {
+        Section {
+            NavigationLink {
+                QuickGamePresetView()
+            } label: {
+                Text("Quick game preset")
+            }
+            // Sits with the preset because it is a chart of games played
+            // under it — change one and the other shows a different set.
+            NavigationLink {
+                ProgressChartView()
+            } label: {
+                Text("Progress")
+            }
+        }
+    }
+
+    // Published here as well as on the support page, so a problem — or a
+    // report nobody has answered — has somewhere to go that doesn't depend
+    // on the app being able to send it. Which is exactly why it is on the
+    // offline profile too.
+    @ViewBuilder
+    private var supportSection: some View {
+        Section {
+            Link(
+                "Contact support",
+                destination: URL(string: "mailto:\(Config.supportEmail)")!
+            )
+        } footer: {
+            Text(verbatim: Config.supportEmail)
+        }
+    }
+
+    // Your own profile with the server out of reach. Who you are is
+    // remembered on the device, and so are the preset, the games and their
+    // reviews — so this is the profile minus the parts that are the
+    // account's: the invitation switch, the blocked list, the password, the
+    // recovery code, logging out and deleting it. Every one of those is a
+    // request, and none of them can be made. They come back by themselves,
+    // on the next load that the server answers.
+    private var offlineProfile: some View {
+        List {
+            Section {
+                if let username = session.currentUser?.username {
+                    LabeledContent("Username", value: username)
+                }
+                OfflineNotice(
+                    message: String(localized: "Offline — the rest of this profile is on the server")
+                )
+            }
+            deviceSections
+            supportSection
+        }
+        // As on the games list: pulling the offline profile down is a way
+        // of asking whether the server is back, and the load is keyed on
+        // the attempt this raises.
+        .refreshable {
+            if network.isOffline {
+                network.retry()
+            } else {
+                await load()
+            }
+        }
+    }
+
+    // Somebody else's profile, or a fault rather than an absence: either
+    // way this device holds none of it, so there is nothing to show but
+    // what happened and a way to ask again. A spinner here would be a lie —
+    // nothing is still loading.
+    private var unavailable: some View {
+        VStack(spacing: 16) {
+            Text(errorMessage ?? String(localized: "Couldn't reach the server"))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Try again") {
+                Task { await load() }
+            }
+            .buttonStyle(.igo5Secondary)
+            .fixedSize()
+        }
+        .padding()
+    }
+
     var body: some View {
         Group {
-            if let profile {
+            if network.isOffline, isOwnProfile {
+                // Before `profile`, deliberately. A profile read before the
+                // server went away is still in hand, and showing it would
+                // offer the password, the recovery code, the blocked list
+                // and deleting the account — every one of them a request
+                // that cannot be made. Home says the app is offline; this
+                // screen now says the same thing.
+                offlineProfile
+            } else if let profile {
                 List {
                     Section {
                         LabeledContent("Username", value: profile.username)
@@ -42,11 +151,14 @@ struct ProfileView: View {
                     // them. Phrased as a plain toggle of a state you can
                     // see, so it is obvious which way round it currently
                     // is before you press anything.
-                    // Neither offered for GNU Go: its name was given to
+                    // Neither offered for a computer opponent: its name was given to
                     // it by the server, it writes nothing, and blocking a
                     // computer opponent that never invites anybody would
                     // do nothing at all.
-                    if !isOwnProfile && !profile.isComputer {
+                    // And not with the phone off the network: blocking
+                    // and reporting are both requests, so with no path they
+                    // are offers that cannot be kept.
+                    if !isOwnProfile, !profile.isComputer, network.hasNetwork {
                         Section {
                             // Spelled out as two buttons rather than one
                             // with a conditional title: a literal is what
@@ -87,6 +199,7 @@ struct ProfileView: View {
                         }
                     }
                     if isOwnProfile {
+                        deviceSections
                         // Optimistic — flips immediately, reverts with an
                         // error message if the request fails, rather than
                         // waiting on a round-trip for a single boolean.
@@ -124,21 +237,6 @@ struct ProfileView: View {
                         }
                         Section {
                             NavigationLink {
-                                QuickGamePresetView()
-                            } label: {
-                                Text("Quick game preset")
-                            }
-                            // Sits with the preset because it is a chart
-                            // of games played under it — change one and
-                            // the other shows a different set.
-                            NavigationLink {
-                                ProgressChartView()
-                            } label: {
-                                Text("Progress")
-                            }
-                        }
-                        Section {
-                            NavigationLink {
                                 ChangePasswordView(username: profile.username) {
                                     passwordChanged = true
                                 }
@@ -169,18 +267,7 @@ struct ProfileView: View {
                         } footer: {
                             Text("A code that sets a new password when you've forgotten yours. A new one replaces the last.")
                         }
-                        // Published here as well as on the support page, so a
-                        // problem — or a report nobody has answered — has
-                        // somewhere to go that doesn't depend on the app
-                        // being able to send it.
-                        Section {
-                            Link(
-                                "Contact support",
-                                destination: URL(string: "mailto:\(Config.supportEmail)")!
-                            )
-                        } footer: {
-                            Text(verbatim: Config.supportEmail)
-                        }
+                        supportSection
                         Section {
                             Button("Log out", role: .destructive) {
                                 Task { await session.logout() }
@@ -200,6 +287,8 @@ struct ProfileView: View {
                         }
                     }
                 }
+            } else if unreachable || errorMessage != nil {
+                unavailable
             } else {
                 ProgressView()
             }
@@ -207,7 +296,9 @@ struct ProfileView: View {
         .scrollDismissesKeyboard(.interactively)
         .keyboardDoneButton()
         .navigationTitle("Profile")
-        .task(id: userId) { await load() }
+        // Asked again when the server becomes worth asking: the path
+        // returned, another screen got an answer, or Try again was pressed.
+        .task(id: ProfileLoad(userId: userId, attempt: network.attempt)) { await load() }
         // Said, then gone: a confirmation that stays until the screen is
         // closed stops being about what just happened.
         .task(id: passwordChanged) {
@@ -250,13 +341,13 @@ struct ProfileView: View {
             Button(role: .destructive) {
                 Task { await deleteAccount() }
             } label: {
-                Text("Delete account").frame(maxWidth: .infinity)
+                Text("Delete account")
             }
             .buttonStyle(.igo5Ghost)
             .disabled(isDeletingAccount || deletePassword.isEmpty)
             Spacer(minLength: 0)
         }
-        .padding()
+        .igo5Sheet()
         .keyboardDoneButton()
     }
 
@@ -291,15 +382,32 @@ struct ProfileView: View {
     }
 
     private func load() async {
+        // Known to be away: the offline profile is what this screen shows,
+        // and it shows it now rather than after a request that cannot
+        // arrive. `unreachable` still carries the case of somebody else's
+        // profile, which the device holds nothing of.
+        guard !network.isOffline else {
+            unreachable = true
+            return
+        }
         do {
             profile = try await APIClient.withRetry { try await APIClient.getUser(id: userId) }
             acceptsInvitations = profile?.acceptsInvitations ?? false
+            unreachable = false
         } catch {
             // Navigating back out of a still-loading profile cancels this
             // task, and the cancelled request would otherwise surface as an
             // "Error — cancelled" alert on the way out.
             guard !APIClient.isCancellation(error) else { return }
-            errorMessage = error.localizedDescription
+            // Unreachable is an absence, not a failure to report: no alert,
+            // and the offline profile rather than a spinner that never
+            // ends. Said to the session as well, so the games list's banner
+            // and the quick game's fallback agree with this screen.
+            if APIClient.isUnreachable(error) {
+                unreachable = true
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 

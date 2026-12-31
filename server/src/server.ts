@@ -32,8 +32,8 @@ import {
 } from 'shared';
 
 import {
-  dbPath, port, httpsPort, keyPath, certPath, trustProxy, aasaApp, registerLimit, gnugoDebugPerformance, adminUsername,
-  supportEmail, loginLimit, undoEnabled,
+  dbPath, port, httpsPort, keyPath, certPath, trustProxy, aasaApp, registerLimit, adminUsername,
+  supportEmail, loginLimit,
 } from './config.js';
 import {
   clearSessionCookie,
@@ -52,23 +52,17 @@ import {
 } from './auth.js';
 import { seedDefaultUser, seedAiUsers, getAiUserId, getAiUserIds, aiEngineOf } from './seed.js';
 import { attachWebSocketServer, broadcastGameUpdate, broadcastGamesListUpdate } from './ws.js';
-import { generateAiMove, isGnuGoAvailable, type AiMoveOutcome, type AiMoveTimings } from './gnugo.js';
 import type { AiMoveResult, ReplayMove } from './gtp.js';
-import { generateKatagoMove, isKatagoAvailable, KATAGO_RANKS } from './katago.js';
+import { DEVICE_KATAGO_RANKS, generateKatagoMove, isKatagoAvailable, KATAGO_RANKS } from './katago.js';
 import { isApnsConfigured, sendPushNotification, type PushData } from './apns.js';
 
 
 seedDefaultUser();
 seedAiUsers();
 
-// With undo switched off, a request that was waiting when the server last ran
 // would still stop every move, pass and resignation in its game — and there
 // would be no way left to answer it. They are dropped at startup, so turning
 // the flag off is enough on its own.
-if (!undoEnabled) {
-  db.prepare('UPDATE games SET pending_undo_by = NULL WHERE pending_undo_by IS NOT NULL').run();
-}
-
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
@@ -244,7 +238,6 @@ interface GameRow {
   updated_at: number;
   black_user_id: string | null;
   white_user_id: string | null;
-  pending_undo_by: string | null;
   end_reason: string | null;
   pending_reopen_by: string | null;
   scoring_marks: string | null;
@@ -258,12 +251,12 @@ interface GameRow {
   black_periods_left: number | null;
   white_periods_left: number | null;
   turn_started_at: number | null;
-  gnugo_level: number | null;
   katago_rank: string | null;
   komi: number | null;
-  ai_current_level: number | null;
   invited_user_id: string | null;
   invite_status: string | null;
+  continued_from: string | null;
+  continued_from_move: number | null;
 }
 
 // Every error the clients put in front of a user goes out through here.
@@ -285,11 +278,11 @@ function fail(res: Response, status: number, errorKey: string, params: (string |
 function getGameRow(id: string): GameRow | undefined {
   return db.prepare(`
     SELECT id, size, status, result, handicap, title, created_at, updated_at,
-           black_user_id, white_user_id, pending_undo_by, end_reason, pending_reopen_by,
+           black_user_id, white_user_id, end_reason, pending_reopen_by,
            scoring_marks, scoring_confirmed_by,
            time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
            black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-           gnugo_level, katago_rank, komi, ai_current_level, invited_user_id, invite_status
+           katago_rank, komi, invited_user_id, invite_status, continued_from, continued_from_move
     FROM games WHERE id = ?
   `).get(id) as GameRow | undefined;
 }
@@ -341,11 +334,6 @@ function readScoringConfirmed(game: GameRow): Color[] {
 // black_user_id/white_user_id are the inviter and invitee, nobody else).
 function inviterIdFor(game: GameRow): string | null {
   return game.invited_user_id === game.black_user_id ? game.white_user_id : game.black_user_id;
-}
-
-function setAiCurrentLevel(gameId: string, level: number): void {
-  db.prepare('UPDATE games SET ai_current_level = ? WHERE id = ?').run(level, gameId);
-  broadcastGameUpdate(gameId);
 }
 
 // Falls back to the handicap-derived default for games created before the
@@ -417,7 +405,7 @@ function isValidVisionToken(req: express.Request, gameId: string): boolean {
   return row?.game_id === gameId;
 }
 
-// GNU Go has a row in users like anybody else. Asked in two places —
+// The computer opponents have a row in users like anybody else. Asked in two places —
 // search, so a client can mark it, and the profile, so a client knows not
 // to offer Block or Report — and they must not be able to disagree.
 function isAiUser(userId: string | null): boolean {
@@ -439,10 +427,10 @@ function aiDisplayName(userId: string | null): string | null {
 // gates new AI-game creation so that engine is never committed to a second
 // 'standard' (10-minute) game while one is already open, server-wide,
 // regardless of who's asking. Per engine, because what it protects is that
-// engine's own CPU: GNU Go's is this machine's, KataGo's is another's. "Open" covers both in_progress and scoring: nothing left
-// for a human to do in either once the other player is GNU Go, since it
-// can't mark dead stones either. A correspondence or unlimited game against
-// GNU Go is deliberately not "open" for this check — it can sit for days
+// engine's own CPU. "Open" covers both in_progress and scoring: nothing left
+// for a human to do in either once the other player is the computer, since
+// it can't mark dead stones either. A correspondence or unlimited game
+// against it is deliberately not "open" for this check — it can sit for days
 // without demanding anything from it right now, unlike a short game that
 // does want its attention/CPU, so it shouldn't block a fresh game.
 function hasOpenAiGame(aiId: string): boolean {
@@ -492,11 +480,19 @@ function pushToUser(userId: string, alert: string, data?: PushData): void {
 // who obviously doesn't need telling) and whenever the *next* mover is the
 // AI itself (no device to push to; maybeTriggerAiMove handles that turn
 // instead, immediately, without waiting on a human). Deliberately not
-// gated on isAiOpponentGame(game) generally: GNU Go's own move is applied
+// gated on isAiOpponentGame(game) generally: the computer's own move is applied
 // via this same function (see applyMoveToGame's shared use below), fired
 // off asynchronously after the human's move response already went out —
 // so the human backgrounding the app right after their own move would
-// otherwise never learn GNU Go replied.
+// otherwise never learn the computer replied.
+// " in Monday game" for a push, or "" when the person being notified has
+// not named it. Reads that person's own title and nobody else's, which is
+// what keeps a notification from carrying someone else's writing.
+function titleFor(gameId: string, recipientId: string, joiner = ' in '): string {
+  const title = getGameTitle(gameId, recipientId);
+  return title ? `${joiner}${title}` : '';
+}
+
 function notifyOpponentOfMove(game: Participants & { id: string; title: string | null }, moverColor: Color, nextColor: Color): void {
   const opponentId = nextColor === 'black' ? game.black_user_id : game.white_user_id;
   const moverId = moverColor === 'black' ? game.black_user_id : game.white_user_id;
@@ -505,7 +501,11 @@ function notifyOpponentOfMove(game: Participants & { id: string; title: string |
   }
 
   const moverName = aiDisplayName(moverId) ?? getUsername(moverId) ?? 'Your opponent';
-  pushToUser(opponentId, `${moverName} moved${game.title ? ` in ${game.title}` : ''} — it's your turn.`, {
+  // What the person being notified calls this game, never what the other
+  // one calls it: a push is the one place a title could reach somebody
+  // else's lock screen, which is the whole reason titles went private.
+  const where = titleFor(game.id, opponentId);
+  pushToUser(opponentId, `${moverName} moved${where} — it's your turn.`, {
     gameId: game.id,
   });
 }
@@ -521,11 +521,11 @@ function notifyOpponentOfResign(game: Participants & { id: string; title: string
   }
 
   const resignedName = getUsername(resignedId) ?? 'Your opponent';
-  pushToUser(opponentId, `${resignedName} resigned${game.title ? ` in ${game.title}` : ''}.`, { gameId: game.id });
+  pushToUser(opponentId, `${resignedName} resigned${titleFor(game.id, opponentId)}.`, { gameId: game.id });
 }
 
 // A pass is a turn like any other for the player waiting on it, so it is
-// announced the same way a move is — including when it is GNU Go's. The
+// announced the same way a move is — including when it is the computer's. The
 // second of two passes ends play instead, and says so: the other player is
 // now being asked to mark dead stones, not to move.
 function notifyOpponentOfPass(
@@ -540,7 +540,7 @@ function notifyOpponentOfPass(
   }
 
   const passerName = aiDisplayName(passerId) ?? getUsername(passerId) ?? 'Your opponent';
-  const where = game.title ? ` in ${game.title}` : '';
+  const where = titleFor(game.id, opponentId);
   pushToUser(
     opponentId,
     status === 'scoring'
@@ -566,7 +566,7 @@ function notifyOpponentOfReopenRequest(
   const requesterName = getUsername(requesterId) ?? 'Your opponent';
   pushToUser(
     opponentId,
-    `${requesterName} asked to reopen scoring${game.title ? ` in ${game.title}` : ''}.`,
+    `${requesterName} asked to reopen scoring${titleFor(game.id, opponentId)}.`,
     { gameId: game.id },
   );
 }
@@ -574,9 +574,30 @@ function notifyOpponentOfReopenRequest(
 // A new remote game has no prior move for notifyOpponentOfMove to hang an
 // "it's your turn" push off of — without this, the invited side never
 // learns about it until they happen to open the app themselves.
-function notifyOfInvite(inviterId: string, invitedId: string, gameId: string, title: string | null): void {
+// No title: the person being invited has not named this game — they have
+// only just heard of it — and the inviter's own name for it is not theirs
+// to be shown.
+function notifyOfInvite(inviterId: string, invitedId: string, gameId: string): void {
   const inviterName = getUsername(inviterId) ?? 'Someone';
-  pushToUser(invitedId, `${inviterName} invited you to a game${title ? ` — ${title}` : ''}.`, { gameId });
+  pushToUser(invitedId, `${inviterName} invited you to a game.`, { gameId });
+}
+
+interface InviteTarget {
+  id: string;
+  accepts_invitations: number;
+  suspended_at: number | null;
+}
+
+// Blocked is folded into the same answer as opted-out and nonexistent,
+// for the same reason they already share one: anything that singled
+// blocking out would tell the blocked person they had been blocked.
+function canInvite(inviterId: string, target: InviteTarget | undefined): target is InviteTarget {
+  return (
+    target !== undefined &&
+    target.accepts_invitations === 1 &&
+    target.suspended_at === null &&
+    !hasBlocked(target.id, inviterId)
+  );
 }
 
 // A game this user starred: their own shortlist, which is also how a game
@@ -622,6 +643,7 @@ function withTimeoutCheck(game: GameRow): GameRow {
 
   db.prepare('UPDATE games SET status = ?, result = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', result, 'timeout', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -658,6 +680,12 @@ const MAX_TITLE_LENGTH = 100;
 // deliberately multi-line one.)
 const MAX_TAG_LENGTH = 16;
 const MAX_TAGS_PER_GAME = 12;
+
+// What sort of tag a word is. 'arena' names the family of games a game
+// belongs to — one to a game, and what a progress chart is drawn of;
+// 'other' is every other label. Recorded once per word in its owner's
+// vocabulary, never per game: see the user_tags comment in db.ts.
+type TagKind = 'arena' | 'other';
 const TAG_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u;
 
 // Returns the tag as it should be stored, or null if it isn't a usable tag.
@@ -694,7 +722,7 @@ function searchQuery(rawQuery: unknown): string | null {
 // player's personal tags are no more searchable than they are visible.
 function matchesSearch(game: GameRow, query: string, viewerId: string | null): boolean {
   const haystack = [
-    game.title,
+    getGameTitle(game.id, viewerId),
     getUsername(game.black_user_id),
     getUsername(game.white_user_id),
     ...getGameTags(game.id, viewerId),
@@ -702,66 +730,133 @@ function matchesSearch(game: GameRow, query: string, viewerId: string | null): b
   return haystack.some((value) => value != null && value.toLowerCase().includes(query));
 }
 
-// A tag is either public (one row, owned by nobody, seen by anyone who can
-// see the game) or personal (one row per owner, seen only by them). Both
-// players can hold the same tag personally, so the same word can come back
-// twice — deduped on the key it is stored under, keeping the first.
-function getGameTags(gameId: string, viewerId: string | null): string[] {
-  const rows = db
-    .prepare(
-      `SELECT tag, tag_key FROM game_tags
-       WHERE game_id = ? AND (is_public = 1 OR user_id = ?)
-       ORDER BY created_at ASC`,
-    )
-    .all(gameId, viewerId ?? '') as { tag: string; tag_key: string }[];
-  // Keeps the first spelling of each key and drops later duplicates.
-  const byKey = new Map<string, string>();
-  for (const row of rows) {
-    if (!byKey.has(row.tag_key)) {
-      byKey.set(row.tag_key, row.tag);
-    }
+// What this viewer calls the game, or null. A title belongs to whoever
+// wrote it and is seen by them alone — it used to be one title on the games
+// row, written by either player and served to anyone who could load the
+// game at all, which made it something one person wrote and another was
+// shown. Nobody sees anybody else's any more.
+function getGameTitle(gameId: string, viewerId: string | null): string | null {
+  if (viewerId === null) {
+    return null;
   }
-  return [...byKey.values()];
+  const row = db
+    .prepare('SELECT title FROM game_titles WHERE game_id = ? AND user_id = ?')
+    .get(gameId, viewerId) as { title: string } | undefined;
+  return row?.title ?? null;
 }
 
-// Which of a game's tags are on it for both players, as opposed to being
-// one person's own. Returned alongside the tags rather than folded into
-// them: a tag is a string everywhere in both clients, and the clients
-// only need to know which of the strings they already have are shared.
-function getPublicGameTags(gameId: string): string[] {
-  const rows = db
-    .prepare('SELECT tag, tag_key FROM game_tags WHERE game_id = ? AND is_public = 1 ORDER BY created_at ASC')
-    .all(gameId) as { tag: string; tag_key: string }[];
-  const byKey = new Map<string, string>();
-  for (const row of rows) {
-    if (!byKey.has(row.tag_key)) {
-      byKey.set(row.tag_key, row.tag);
-    }
+// Writes this viewer's own title, or clears it. An empty title is no title:
+// the row goes rather than holding '', so "has a title" is one question.
+function setGameTitle(gameId: string, userId: string, title: string | null, now: number): void {
+  if (title === null) {
+    db.prepare('DELETE FROM game_titles WHERE game_id = ? AND user_id = ?').run(gameId, userId);
+    return;
   }
-  return [...byKey.values()];
-}
-
-// ownerId null means public: one row, no owner, visible to anyone who can
-// see the game.
-function addGameTag(gameId: string, tag: string, ownerId: string | null, now: number): void {
   db.prepare(
-    'INSERT OR IGNORE INTO game_tags (game_id, tag_key, tag, user_id, is_public, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(gameId, tag.toLowerCase(), tag, ownerId ?? '', ownerId === null ? 1 : 0, now);
+    `INSERT INTO game_titles (game_id, user_id, title, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(game_id, user_id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at`,
+  ).run(gameId, userId, title, now);
+}
+
+// Every tag belongs to whoever wrote it and is seen by them alone. Tags
+// were briefly shareable between the two players; they are not any more,
+// which makes a tag on a server game the same thing it has always been on a
+// game kept on the phone.
+function getGameTags(gameId: string, viewerId: string | null): string[] {
+  if (viewerId === null) {
+    return [];
+  }
+  return (
+    db
+      .prepare('SELECT tag FROM game_tags WHERE game_id = ? AND user_id = ? ORDER BY created_at ASC')
+      .all(gameId, viewerId) as { tag: string }[]
+  ).map((row) => row.tag);
+}
+
+// The one tag on this game that says which family of games it belongs to,
+// as its owner sees it, or null. Which tags are arenas is recorded once in
+// the owner's vocabulary rather than per game, so this is a join: see the
+// user_tags comment in db.ts for why it is kept there.
+//
+// LIMIT 1 is the rule, not a tie-break: a game has at most one arena tag,
+// which addGameTag and the kind change below are what enforce.
+function getGameArena(gameId: string, viewerId: string | null): string | null {
+  if (viewerId === null) {
+    return null;
+  }
+  const row = db
+    .prepare(
+      `SELECT t.tag FROM game_tags t
+         JOIN user_tags u ON u.user_id = t.user_id AND u.tag_key = t.tag_key
+        WHERE t.game_id = ? AND t.user_id = ? AND u.kind = 'arena'
+        ORDER BY t.created_at ASC
+        LIMIT 1`,
+    )
+    .get(gameId, viewerId) as { tag: string } | undefined;
+  return row?.tag ?? null;
+}
+
+// What sort of tag a word is to this user, or null if the word isn't in
+// their vocabulary yet.
+function tagKindOf(userId: string, tagKey: string): TagKind | null {
+  const row = db.prepare('SELECT kind FROM user_tags WHERE user_id = ? AND tag_key = ?').get(userId, tagKey) as
+    | { kind: string }
+    | undefined;
+  return row?.kind === 'arena' ? 'arena' : row === undefined ? null : 'other';
+}
+
+function addGameTag(gameId: string, tag: string, ownerId: string, now: number): void {
+  db.prepare(
+    'INSERT OR IGNORE INTO game_tags (game_id, tag_key, tag, user_id, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(gameId, tag.toLowerCase(), tag, ownerId, now);
 }
 
 // Adds to the user's own vocabulary, or counts another use of a tag already
-// in it. The casing and public/personal of the latest use win, so a tag
-// re-shared after being personal is offered back as a shared one.
-function rememberUserTag(userId: string, tag: string, isPublic: boolean, now: number): void {
+// in it. The casing of the latest use wins; the kind does not, because a
+// word is one sort of tag everywhere and moving it between the two is its
+// own deliberate act (PATCH /api/tags/:tag). Adding a tag you already have
+// therefore never quietly retypes it.
+function rememberUserTag(userId: string, tag: string, kind: TagKind, now: number): void {
   db.prepare(
-    `INSERT INTO user_tags (user_id, tag_key, tag, is_public, use_count, updated_at)
+    `INSERT INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at)
      VALUES (?, ?, ?, ?, 1, ?)
      ON CONFLICT(user_id, tag_key) DO UPDATE SET
        tag = excluded.tag,
-       is_public = excluded.is_public,
        use_count = use_count + 1,
        updated_at = excluded.updated_at`,
-  ).run(userId, tag.toLowerCase(), tag, isPublic ? 1 : 0, now);
+  ).run(userId, tag.toLowerCase(), tag, kind, now);
+}
+
+// Puts a word in the vocabulary if it isn't there, without counting a use
+// of it: for an arena named on a preset, which is a choice about games to
+// come rather than one that has been played. A word already known keeps
+// both its kind and its count.
+function ensureUserTag(userId: string, tag: string, kind: TagKind, now: number): void {
+  db.prepare(
+    'INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at) VALUES (?, ?, ?, ?, 0, ?)',
+  ).run(userId, tag.toLowerCase(), tag, kind, now);
+}
+
+// Drops a tag from the user's own vocabulary once none of their games has
+// it. Their own games are now the only ones it could be on.
+function forgetUnusedUserTag(userId: string, tagKey: string): void {
+  db.prepare(
+    `DELETE FROM user_tags
+     WHERE user_id = ? AND tag_key = ?
+       AND NOT EXISTS (
+         SELECT 1 FROM game_tags t
+         WHERE t.tag_key = user_tags.tag_key AND t.user_id = user_tags.user_id
+       )
+       -- Except an arena their quick game names, which is a choice about
+       -- games to come: forgetting it would leave the preset pointing at a
+       -- word the vocabulary no longer calls an arena, and the next game
+       -- started from it would carry an ordinary tag instead.
+       AND NOT EXISTS (
+         SELECT 1 FROM quick_game_presets p
+         WHERE p.user_id = user_tags.user_id
+           AND lower(json_extract(p.tags, '$[0]')) = user_tags.tag_key
+       )`,
+  ).run(userId, tagKey);
 }
 
 function sanitizeTitle(rawTitle: unknown): string | null {
@@ -900,7 +995,7 @@ function getLastEventType(gameId: string, moveNumber: number): string | undefine
   return row?.event_type;
 }
 
-// The game replayed as a flat move list for GNU Go to `play` back in via
+// The game replayed as a flat move list for the engine to `play` back in via
 // GTP before it's asked to generate its own move — handicap stones count
 // as black plays, passes carry a null point.
 function getReplayMoves(gameId: string): ReplayMove[] {
@@ -1004,16 +1099,6 @@ function getLastEvent(gameId: string): LastEvent | null {
   };
 }
 
-// Whether there's a player action to undo at all — false at the very start
-// of a game, where the only event so far (if any) is the handicap setup.
-function hasUndoableEvent(gameId: string): boolean {
-  const lastEvent = db.prepare(`
-    SELECT event_type FROM events WHERE game_id = ? ORDER BY move_number DESC LIMIT 1
-  `).get(gameId) as { event_type: string } | undefined;
-
-  return lastEvent !== undefined && lastEvent.event_type !== 'HANDICAP';
-}
-
 interface MoveHistoryEntry {
   moveNumber: number;
   board: Board;
@@ -1080,6 +1165,51 @@ function replayPositions(
   }
 
   return { boards, positions };
+}
+
+// Everything but a finished game's last stored board is a copy of
+// something its log already says: no further move can be played, so the
+// superko check has nothing left to check, and both clients replay
+// positions from the log rather than asking for a stored one. The last
+// board stays, so opening a finished game still costs no replay.
+//
+// They go only once a replay has reproduced every one of them, which makes
+// the deletion its own proof that they were copies — the comparison
+// scripts/verify-replay.mjs makes across the whole database, made here per
+// game at the moment that game stops changing. A board the log does not
+// replay to is kept, and said so: then the log and what was served have
+// diverged, which is worth reading about rather than deleting.
+//
+// No transaction of its own and none needed: one DELETE is atomic, and
+// nothing can write between the replay and it. Nor does it belong in
+// whatever transaction finished the game — a crash in between leaves a
+// finished game with all of its boards, which is where every game stood
+// before this existed.
+function pruneFinishedSnapshots(gameId: string, size: number, handicap: number): void {
+  const rows = db
+    .prepare('SELECT move_number, state, hash FROM snapshots WHERE game_id = ? ORDER BY move_number ASC')
+    .all(gameId) as { move_number: number; state: string; hash: string }[];
+  if (rows.length < 2) {
+    return;
+  }
+
+  const { boards } = replayPositions(gameId, size, handicap);
+  for (const row of rows) {
+    const replayed = boards.get(row.move_number);
+    const matches = replayed !== undefined
+      && JSON.stringify(replayed) === row.state
+      && (!row.hash || hashBoard(replayed).toString() === row.hash);
+    if (!matches) {
+      console.warn(
+        `game ${gameId}: the board stored at move ${row.move_number} is not what its log replays to, ` +
+          'so every board of it is being kept',
+      );
+      return;
+    }
+  }
+
+  db.prepare('DELETE FROM snapshots WHERE game_id = ? AND move_number < ?')
+    .run(gameId, rows[rows.length - 1].move_number);
 }
 
 function getMoveHistory(gameId: string, size: number): MoveHistoryEntry[] {
@@ -1208,7 +1338,7 @@ function deriveScoreBreakdown(game: GameRow): { black: number; white: number } |
 
 // Handicap stones are SGF setup properties (AB[]) on the root node, not
 // moves — the real move sequence starts with White, same as in the app.
-function generateSgf(game: GameRow): string {
+function generateSgf(game: GameRow, viewerId: string | null): string {
   const events = db.prepare(`
     SELECT event_type, payload FROM events WHERE game_id = ? ORDER BY move_number ASC
   `).all(game.id) as { event_type: string; payload: string }[];
@@ -1217,8 +1347,12 @@ function generateSgf(game: GameRow): string {
   if (game.handicap > 0) {
     rootProps.push(`HA[${game.handicap}]`);
   }
-  if (game.title) {
-    rootProps.push(`GN[${escapeSgfText(game.title)}]`);
+  // The downloader's own name for the game, if they gave it one. Never
+  // anyone else's: an SGF is a file that travels, and the title used to
+  // travel in it whoever asked for it.
+  const title = getGameTitle(game.id, viewerId);
+  if (title) {
+    rootProps.push(`GN[${escapeSgfText(title)}]`);
   }
   const blackName = getUsername(game.black_user_id);
   const whiteName = getUsername(game.white_user_id);
@@ -1303,25 +1437,41 @@ function applyMoveToGame(
   const capturedPoints = validation.capturedPoints!;
   const now = Date.now();
 
-  // Every SNAPSHOT_INTERVAL moves, not every move. What a stored board
-  // buys is a shorter replay for getCurrentBoard; what it costs is a few
-  // kilobytes on every move of every game forever, which is what made
-  // this table the whole database.
-  if (moveNumber % SNAPSHOT_INTERVAL === 0) {
+  // One move is one transaction. Three of these writes have to land
+  // together or not at all, and the snapshot is why: a stored board is a
+  // cache of the log (getCurrentBoard replays forward from the latest one),
+  // so a snapshot written without its event leaves a board holding a move
+  // the log does not have — permanently, silently, with every later move
+  // built on top of it. The clock is the other one: an event written
+  // without advanceClock leaves turn_started_at pointing at the previous
+  // turn, so the next timeout check measures from the wrong moment and can
+  // end a game on time for somebody who still had time.
+  //
+  // The broadcasts and the notification stay outside: they announce work
+  // that would otherwise still be able to roll back, and a better-sqlite3
+  // transaction is synchronous, so nothing awaitable could live in one
+  // anyway.
+  db.transaction(() => {
+    // Every SNAPSHOT_INTERVAL moves, not every move. What a stored board
+    // buys is a shorter replay for getCurrentBoard; what it costs is a few
+    // kilobytes on every move of every game forever, which is what made
+    // this table the whole database.
+    if (moveNumber % SNAPSHOT_INTERVAL === 0) {
+      db.prepare(`
+        INSERT INTO snapshots (game_id, move_number, state, hash, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(game.id, moveNumber, JSON.stringify(newBoard), validation.hash!, now);
+    }
+
     db.prepare(`
-      INSERT INTO snapshots (game_id, move_number, state, hash, created_at)
+      INSERT INTO events (game_id, move_number, event_type, payload, created_at)
       VALUES (?, ?, ?, ?, ?)
-    `).run(game.id, moveNumber, JSON.stringify(newBoard), validation.hash!, now);
-  }
+    `).run(game.id, moveNumber, 'MOVE', JSON.stringify({ x, y, color, capturedPoints }), now);
 
-  db.prepare(`
-    INSERT INTO events (game_id, move_number, event_type, payload, created_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(game.id, moveNumber, 'MOVE', JSON.stringify({ x, y, color, capturedPoints }), now);
+    advanceClock(game, color, now);
 
-  advanceClock(game, color, now);
-
-  db.prepare('UPDATE games SET updated_at = ? WHERE id = ?').run(now, game.id);
+    db.prepare('UPDATE games SET updated_at = ? WHERE id = ?').run(now, game.id);
+  })();
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -1345,23 +1495,32 @@ function applyPassToGame(game: GameRow, color: Color): { status: string; nextCol
   const moveNumber = getNextMoveNumber(game.id);
   const now = Date.now();
 
-  db.prepare(`
-    INSERT INTO events (game_id, move_number, event_type, payload, created_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(game.id, moveNumber, 'PASS', JSON.stringify({ color }), now);
-
-  advanceClock(game, color, now);
-
   // Two consecutive passes end play and move into the scoring phase, where
   // dead stones get marked before the final result is computed — see
   // POST /api/games/:id/finalize-scoring.
+  //
+  // Read before the pass is written, so that "the one before this" is the
+  // move before the pass rather than the pass itself.
   const previousEventType = getLastEventType(game.id, moveNumber - 1);
   const status = previousEventType === 'PASS' ? 'scoring' : 'in_progress';
 
-  // Scoring starts from nothing marked and nobody having agreed, whatever an
-  // earlier round of it left behind (a game resumed after two passes).
-  db.prepare('UPDATE games SET status = ?, result = ?, scoring_marks = NULL, scoring_confirmed_by = NULL, updated_at = ? WHERE id = ?')
-    .run(status, null, now, game.id);
+  // One pass, one transaction, for the same reasons as a move: the event,
+  // the clock and the phase this pass puts the game into belong together.
+  // A pass recorded without the status beside it is the second pass of a
+  // game that never reaches scoring.
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO events (game_id, move_number, event_type, payload, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(game.id, moveNumber, 'PASS', JSON.stringify({ color }), now);
+
+    advanceClock(game, color, now);
+
+    // Scoring starts from nothing marked and nobody having agreed, whatever
+    // an earlier round of it left behind (a game resumed after two passes).
+    db.prepare('UPDATE games SET status = ?, result = ?, scoring_marks = NULL, scoring_confirmed_by = NULL, updated_at = ? WHERE id = ?')
+      .run(status, null, now, game.id);
+  })();
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -1382,6 +1541,7 @@ function applyResignToGame(game: GameRow, color: Color): string {
   const gameResult = `${color === 'black' ? 'Black' : 'White'} resigned`;
   db.prepare('UPDATE games SET status = ?, result = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', gameResult, 'resign', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -1390,43 +1550,8 @@ function applyResignToGame(game: GameRow, color: Color): string {
   return gameResult;
 }
 
-// Lower level = faster and weaker (GNU Go's own description) — the main
-// lever against the deep-reading blowups that make some positions slow.
-// Trading some strength for reliability by default; both tunable without a
-// code change if you want to dial strength back up (more hang risk) or
-// down further (less).
-const GNUGO_LEVEL = Number(process.env.GNUGO_LEVEL) || 5;
-
 // What a game against KataGo plays like when the request does not say.
 const DEFAULT_KATAGO_RANK = '5k';
-
-// Kept only when asked for. The table is created either way — one empty
-// table costs nothing and saves a migration if the flag is ever turned
-// on — but nothing writes to it unless GNUGO_DEBUG_PERFORMANCE is set.
-function recordGnugoTimings(game: GameRow, moveNumber: number, level: number, timings: AiMoveTimings): void {
-  if (!gnugoDebugPerformance) {
-    return;
-  }
-  db.prepare(
-    `INSERT OR REPLACE INTO gnugo_timings
-       (game_id, move_number, level, board_size, moves_replayed,
-        queue_wait_ms, setup_ms, replay_ms, genmove_ms, total_ms, cpu_ms, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    game.id,
-    moveNumber,
-    level,
-    game.size,
-    timings.movesReplayed,
-    timings.queueWaitMs,
-    timings.setupMs,
-    timings.replayMs,
-    timings.genmoveMs,
-    timings.totalMs,
-    timings.cpuMs,
-    Date.now(),
-  );
-}
 
 // Games whose last AI move timed out. Deliberately in memory rather than
 // a column: it describes an attempt, not the game, and a restart is one
@@ -1457,11 +1582,16 @@ async function maybeTriggerAiMove(gameId: string): Promise<void> {
   if (game.status !== 'in_progress') {
     return;
   }
-
   const moveNumber = getNextMoveNumber(game.id);
   const currentColor = getCurrentColor(turnMoveNumber(moveNumber, game.handicap));
   const colorUserId = currentColor === 'black' ? game.black_user_id : game.white_user_id;
   if (!isAiUser(colorUserId)) {
+    return;
+  }
+
+  // GNU Go no longer plays: a game of its that was still open when it went
+  // is left as it stands, and can be resigned or deleted like any other.
+  if (!game.katago_rank) {
     return;
   }
 
@@ -1471,47 +1601,22 @@ async function maybeTriggerAiMove(gameId: string): Promise<void> {
     moves: getReplayMoves(game.id),
     colorToMove: currentColor,
   };
-  // Per-game difficulty, chosen at creation time — falls back to the
-  // server's own default when the game predates this setting or didn't
-  // specify one.
-  const configuredLevel = game.gnugo_level ?? GNUGO_LEVEL;
 
-  // One attempt, and never a random move. Stepping the level down and
-  // trying again used to happen here, which on a slow machine turned one
-  // long think into several and changed the opponent's strength without
-  // saying so. A position GNU Go cannot read inside a minute is now the
-  // player's to know about: the game is marked as stalled and left
-  // waiting, and they can ask for another go — or undo and play
-  // something else, which they could always do.
-  const level = configuredLevel;
+  // One attempt, and never a random move. A game whose engine does not
+  // answer — the machine running it is off, say — is marked as stalled and
+  // left waiting, to be tried again on the player's next nudge.
   let aiResult: AiMoveResult;
-  let outcome: AiMoveOutcome | null = null;
-  if (game.katago_rank) {
-    // Same rule for KataGo: one attempt, and a game whose engine does not
-    // answer — the machine running it is off, say — is marked as stalled and
-    // left waiting, to be tried again on the player's next nudge.
-    try {
-      aiResult = await generateKatagoMove({ ...baseRequest, rank: game.katago_rank });
-    } catch (err) {
-      console.error(`KataGo (${game.katago_rank}) failed to respond (${(err as Error).message}).`);
-      markAiStalled(game.id);
-      return;
-    }
-  } else {
-    setAiCurrentLevel(game.id, level);
-    try {
-      outcome = await generateAiMove({ ...baseRequest, level });
-    } catch (err) {
-      console.error(`GNU Go (level ${level}) failed to respond (${(err as Error).message}).`);
-      markAiStalled(game.id);
-      return;
-    }
-    aiResult = outcome.result;
+  try {
+    aiResult = await generateKatagoMove({ ...baseRequest, rank: game.katago_rank });
+  } catch (err) {
+    console.error(`KataGo (${game.katago_rank}) failed to respond (${(err as Error).message}).`);
+    markAiStalled(game.id);
+    return;
   }
   clearAiStalled(game.id);
 
   // Re-check: state may have moved on (e.g. an undo), or the AI's own clock
-  // may have run out, while GNU Go was thinking.
+  // may have run out, while the engine was thinking.
   let freshGame = getGameRow(game.id);
   if (!freshGame || freshGame.status !== 'in_progress') {
     return;
@@ -1521,16 +1626,10 @@ async function maybeTriggerAiMove(gameId: string): Promise<void> {
     return;
   }
 
-  // Recorded against the move number this move is about to take, before
-  // anything is applied — afterwards the counter has moved on.
-  if (outcome) {
-    recordGnugoTimings(freshGame, getNextMoveNumber(freshGame.id), level, outcome.timings);
-  }
-
   if (aiResult.type === 'move') {
     const applied = applyMoveToGame(freshGame, aiResult.point.x, aiResult.point.y, currentColor);
     if (!applied.ok) {
-      console.error(`GNU Go proposed an illegal move (${applied.error}).`);
+      console.error(`KataGo proposed an illegal move (${applied.error}).`);
     }
   } else if (aiResult.type === 'resign') {
     applyResignToGame(freshGame, currentColor);
@@ -1743,8 +1842,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 // Also what this server can do, since both clients call this at launch and
-// nothing here changes while it runs: a server with GNU Go switched off (or
-// simply not installed) shouldn't be offering games against it.
+// nothing here changes while it runs.
 app.get('/api/auth/me', async (req, res) => {
   const user = getSessionUser(req);
   res.json({
@@ -1752,7 +1850,20 @@ app.get('/api/auth/me', async (req, res) => {
     // Only so the web client knows to offer the reports link; the reports
     // routes check the username themselves.
     isAdmin: !!user && !!adminUsername && user.username === adminUsername,
-    features: { gnugo: await isGnuGoAvailable(), katago: await isKatagoAvailable(), gnugoDebugPerformance, undo: undoEnabled },
+    features: {
+      // GNU Go is retired. Still said, as false, because an app released
+      // before that assumes a server that does not say plays it.
+      gnugo: false,
+      katago: await isKatagoAvailable(),
+      // Whether a game published from a device can name the computer as its
+      // opponent. A server that predates it would store both seats as the
+      // publisher, so the app asks first.
+      importOpponent: true,
+      // Whether the quick game preset can name the computer (KataGo played
+      // on the device). A server that predates it would store that as another
+      // mode, so the app asks first.
+      computerPreset: true,
+    },
   });
 });
 
@@ -1813,8 +1924,8 @@ app.post('/api/auth/password', (req, res) => {
 // open on someone else's device shouldn't be enough to end an account.
 //
 // Games are the awkward part, because half of one belongs to somebody
-// else. A game this account played alone — both colours, or against GNU Go
-// — is nobody else's record and goes with it. A game against another
+// else. A game this account played alone — both colours, or against a computer
+// opponent — is nobody else's record and goes with it. A game against another
 // player is that player's game too, so it stays, and the row that used to
 // be an account becomes a marker with nothing personal left on it: no
 // name, no password that can be used, no settings, no tags. The games keep
@@ -1858,6 +1969,7 @@ function deleteAccountRecords(userId: string): void {
       db.prepare('DELETE FROM events WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM snapshots WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM game_tags WHERE game_id = ?').run(game.id);
+      db.prepare('DELETE FROM game_titles WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM stars WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM vision_tokens WHERE game_id = ?').run(game.id);
       db.prepare('DELETE FROM games WHERE id = ?').run(game.id);
@@ -1873,9 +1985,11 @@ function deleteAccountRecords(userId: string): void {
     // Both directions: the list they kept, and everyone else's entry for
     // them. Whoever takes this username next starts unblocked by all.
     db.prepare('DELETE FROM blocked_users WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId);
-    // Their personal tags on games that remain. A shared tag stays: it was
-    // put on the game for both players, and the other one still has it.
-    db.prepare('DELETE FROM game_tags WHERE user_id = ? AND is_public = 0').run(userId);
+    // Their tags on games that remain. Every tag is its owner's own, so
+    // this is all of them, and the other player's are untouched.
+    db.prepare('DELETE FROM game_tags WHERE user_id = ?').run(userId);
+    // Their names for the games that remain. The other player's are theirs.
+    db.prepare('DELETE FROM game_titles WHERE user_id = ?').run(userId);
     // An invitation nobody can accept any more.
     db.prepare("UPDATE games SET invited_user_id = NULL, invite_status = NULL WHERE invited_user_id = ? AND invite_status = 'pending'")
       .run(userId);
@@ -2016,7 +2130,7 @@ app.get('/api/users/:id', (req, res) => {
     username: row.username,
     createdAt: row.created_at,
     acceptsInvitations: row.accepts_invitations === 1,
-    // GNU Go has a row in users like anyone else, but it is not a person:
+    // A computer opponent has a row in users like anyone else, but it is not a person:
     // nothing about its name or its play is somebody's doing, so a client
     // shouldn't offer to block or report it.
     isAi: isAiUser(row.id),
@@ -2149,9 +2263,9 @@ app.post('/api/reports', reportRateLimiter, (req, res) => {
   // Copied now, because none of it is guaranteed to be there later: the
   // game can be deleted (rejecting the invitation does it, and so does
   // blocking), and a title is usually changed once somebody complains.
-  // The tags are the ones this reporter could see, which is what they
-  // objected to.
-  const gameTitle = game ? game.title : null;
+  // Both are as the reporter saw them: their own title and their own tags,
+  // never the other player's, since neither is ever shown to anybody else.
+  const gameTitle = game ? getGameTitle(game.id, user.id) : null;
   const gameTags = game ? JSON.stringify(getGameTags(game.id, user.id)) : null;
 
   const reportId = randomUUID();
@@ -2353,13 +2467,11 @@ app.get('/api/reports', (req, res) => {
     )
     .all() as Record<string, unknown>[];
 
-  // Stored as JSON text; the page gets a list. target_is_me is for the page
-  // to leave out what the server would refuse anyway: suspending yourself.
+  // Stored as JSON text; the page gets a list.
   res.json(
     rows.map((row) => ({
       ...row,
       game_tags: typeof row.game_tags === 'string' ? (JSON.parse(row.game_tags) as string[]) : [],
-      target_is_me: row.target_id === user.id,
     })),
   );
 });
@@ -2453,10 +2565,10 @@ app.get('/api/apns-status', (req, res) => {
   res.json({ configured: isApnsConfigured() });
 });
 
-// Backs the new-game form's handicap/level auto-fill: given an opponent
-// (by username, or the reserved AI account via `ai=1`), find the most
-// recent game against that same opponent and return its handicap/gnugo
-// level and KataGo rank — or null if there's no prior game to base a prefill on. Reuses
+// Backs the new-game form's handicap auto-fill: given an opponent
+// (by username, or the reserved KataGo account via `ai=katago`), find the most
+// recent game against that same opponent and return its handicap and
+// KataGo rank — or null if there's no prior game to base a prefill on. Reuses
 // the exact username→id resolution POST /api/games's remote branch uses,
 // so "no such user" behaves identically in both places.
 app.get('/api/games/recent-vs', (req, res) => {
@@ -2466,9 +2578,8 @@ app.get('/api/games/recent-vs', (req, res) => {
   }
 
   let opponentId: string;
-  // `ai=1` is how a client that predates KataGo asks about the computer.
-  if (req.query.ai === '1' || req.query.ai === 'gnugo' || req.query.ai === 'katago') {
-    opponentId = getAiUserId(req.query.ai === 'katago' ? 'katago' : 'gnugo');
+  if (req.query.ai === 'katago') {
+    opponentId = getAiUserId('katago');
   } else {
     const opponentUsername = typeof req.query.opponentUsername === 'string' ? req.query.opponentUsername.trim() : '';
     if (!opponentUsername) {
@@ -2494,19 +2605,12 @@ app.get('/api/games/recent-vs', (req, res) => {
     res.json(null);
     return;
   }
-  // Each engine's setting is remembered on its own: the latest game against
-  // the computer may have been played against the other one, and that must
-  // not make this one forget what it was last set to.
-  const lastLevel = db
-    .prepare(`SELECT gnugo_level FROM games WHERE ${between} AND gnugo_level IS NOT NULL ORDER BY created_at DESC LIMIT 1`)
-    .get(...players) as { gnugo_level: number } | undefined;
   const lastRank = db
     .prepare(`SELECT katago_rank FROM games WHERE ${between} AND katago_rank IS NOT NULL ORDER BY created_at DESC LIMIT 1`)
     .get(...players) as { katago_rank: string } | undefined;
 
   res.json({
     handicap: row.handicap,
-    gnugoLevel: lastLevel?.gnugo_level ?? null,
     katagoRank: lastRank?.katago_rank ?? null,
   });
 });
@@ -2514,7 +2618,7 @@ app.get('/api/games/recent-vs', (req, res) => {
 // One saved new-game configuration per user, behind the iOS app's
 // shake-to-play gesture. Deliberately stores only what the new-game form
 // collects: shaking calls POST /api/games with these values, so every rule
-// that endpoint enforces (one open short game, GNU Go availability, invite
+// that endpoint enforces (one open short game, the opponent's availability, invite
 // eligibility) still applies at the moment the game is actually created.
 interface QuickGamePresetRow {
   mode: string;
@@ -2522,7 +2626,6 @@ interface QuickGamePresetRow {
   handicap: number;
   komi: number;
   time_control: string | null;
-  gnugo_level: number | null;
   katago_rank: string | null;
   color: string;
   opponent_username: string | null;
@@ -2531,14 +2634,13 @@ interface QuickGamePresetRow {
 }
 
 // What a user who has never saved one gets: the quickest game there is,
-// a small board against the computer.
+// a small board on one device.
 const DEFAULT_QUICK_GAME_PRESET: QuickGamePresetRow = {
-  mode: 'gnugo',
+  mode: 'local',
   size: 9,
   handicap: 0,
   komi: 6.5,
   time_control: 'standard',
-  gnugo_level: 5,
   katago_rank: null,
   color: 'black',
   opponent_username: null,
@@ -2546,24 +2648,33 @@ const DEFAULT_QUICK_GAME_PRESET: QuickGamePresetRow = {
   shake_to_play: 0,
 };
 
-function quickGamePresetResponse(row: QuickGamePresetRow) {
+// `saved` tells a client whether this is somebody's own preset or the
+// default above, which it cannot otherwise tell: both come back in the same
+// shape, and "local, 9x9" is a perfectly ordinary thing to have saved. The
+// iOS app asks because its own default game is a different one — KataGo, on
+// the phone, which this server can neither start nor store a preference for
+// as anything but a mode name.
+function quickGamePresetResponse(row: QuickGamePresetRow, saved = true) {
   return {
-    mode: row.mode,
+    saved,
+    // A preset saved when GNU Go still played says "gnugo". There is no
+    // such game to start now, so it reads as the plain one.
+    mode: row.mode === 'gnugo' ? 'local' : row.mode,
     size: row.size,
     handicap: row.handicap,
     komi: row.komi,
     timeControl: row.time_control,
-    gnugoLevel: row.gnugo_level,
     katagoRank: row.katago_rank,
     color: row.color,
     opponentUsername: row.opponent_username,
-    tags: parsePresetTags(row.tags),
+    arena: parsePresetArena(row.tags),
     shakeToPlay: row.shake_to_play === 1,
   };
 }
 
 // Stored as JSON, so a hand-edited or pre-tags row shouldn't throw —
-// anything unreadable reads as "no tags".
+// anything unreadable reads as "no tags". Only parsePresetArena reads this
+// now; the column holds at most one tag going forward.
 function parsePresetTags(raw: string): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -2573,10 +2684,22 @@ function parsePresetTags(raw: string): string[] {
   }
 }
 
-// The same rules as a tag on a game: same charset, same length, same cap,
-// same case-insensitive dedupe — a preset's tags end up in game_tags
-// verbatim, so anything they'd reject there is rejected here.
-function sanitizePresetTags(rawTags: unknown): string[] {
+// A preset carries one tag, and it is an arena: the preset already fixes
+// the mode, the size, the opponent and the rank, so every game started from
+// it is one family of games — which is what an arena names. Other tags on
+// every game alike would say nothing that distinguishes them.
+//
+// The same rules as a tag on a game: same charset, same length — a
+// preset's arena ends up in game_tags verbatim, so anything that would be
+// rejected there is rejected here.
+function sanitizePresetArena(rawArena: unknown): string | null {
+  return sanitizeTag(rawArena);
+}
+
+// The tags that ride along on a game being created or published, which the
+// new-game form still offers several of: same charset, same length, same
+// cap, same case-insensitive dedupe as adding one afterwards would apply.
+function sanitizeGameTags(rawTags: unknown): string[] {
   if (!Array.isArray(rawTags)) {
     return [];
   }
@@ -2593,6 +2716,32 @@ function sanitizePresetTags(rawTags: unknown): string[] {
   return tags;
 }
 
+// Puts a game's opening set of tags on it, keeping to one arena among them:
+// whichever comes first stays an arena, and a second one is dropped rather
+// than quietly retyped, since the word is an arena everywhere it appears.
+function addInitialGameTags(gameId: string, tags: string[], userId: string, now: number): void {
+  let hasArena = false;
+  for (const tag of tags) {
+    const kind = tagKindOf(userId, tag.toLowerCase()) ?? 'other';
+    if (kind === 'arena') {
+      if (hasArena) {
+        continue;
+      }
+      hasArena = true;
+    }
+    addGameTag(gameId, tag, userId, now);
+    rememberUserTag(userId, tag, kind, now);
+  }
+}
+
+// A preset's arena is stored as the single element of the column that used
+// to hold its tags, so reading one is reading the first thing still in
+// there: a preset saved when they were a list keeps whichever tag came
+// first and drops the rest.
+function parsePresetArena(raw: string): string | null {
+  return parsePresetTags(raw)[0] ?? null;
+}
+
 app.get('/api/quick-game-preset', async (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {
@@ -2605,14 +2754,7 @@ app.get('/api/quick-game-preset', async (req, res) => {
     res.json(quickGamePresetResponse(row));
     return;
   }
-  // The default is only a default where it can actually be played. A
-  // server with GNU Go switched off would otherwise hand every new user a
-  // preset for a game it refuses to create, which the clients then show
-  // as the chosen mode.
-  const fallback = (await isGnuGoAvailable())
-    ? DEFAULT_QUICK_GAME_PRESET
-    : { ...DEFAULT_QUICK_GAME_PRESET, mode: 'local' };
-  res.json(quickGamePresetResponse(fallback));
+  res.json(quickGamePresetResponse(DEFAULT_QUICK_GAME_PRESET, false));
 });
 
 // Validated the same way POST /api/games validates its body, so a preset
@@ -2625,16 +2767,21 @@ app.put('/api/quick-game-preset', async (req, res) => {
     return;
   }
 
+  // "computer" is KataGo played by the app on the device. The server never
+  // starts that game, so there is nothing here to be unavailable: it only
+  // keeps the preference, with the rest of the preset.
   const requestedMode =
-    req.body?.mode === 'local' || req.body?.mode === 'remote' || req.body?.mode === 'katago' ? req.body.mode : 'gnugo';
+    req.body?.mode === 'local' ||
+    req.body?.mode === 'remote' ||
+    req.body?.mode === 'katago' ||
+    req.body?.mode === 'computer'
+      ? req.body.mode
+      : 'local';
   // Saved as a local game instead of refused, in keeping with the rest of
   // this handler: a preset is a set of preferences, not a command. The
   // response says what was stored, so a client that asked for the
   // impossible sees the correction.
-  const mode =
-    (requestedMode === 'gnugo' && !(await isGnuGoAvailable())) || (requestedMode === 'katago' && !(await isKatagoAvailable()))
-      ? 'local'
-      : requestedMode;
+  const mode = requestedMode === 'katago' && !(await isKatagoAvailable()) ? 'local' : requestedMode;
   const requestedSize = Number(req.body?.size);
   const size = ALLOWED_BOARD_SIZES.includes(requestedSize) ? requestedSize : 9;
   const maxHandicap = size === 19 ? 9 : 5;
@@ -2644,9 +2791,10 @@ app.put('/api/quick-game-preset', async (req, res) => {
   const komi = allowedKomi.includes(requestedKomi) ? requestedKomi : handicap > 0 ? 0.5 : 6.5;
   const timeControl =
     req.body?.timeControl === 'standard' || req.body?.timeControl === 'correspondence' ? req.body.timeControl : null;
-  const requestedLevel = Number(req.body?.gnugoLevel);
-  const gnugoLevel = Number.isInteger(requestedLevel) && requestedLevel >= 1 && requestedLevel <= 10 ? requestedLevel : 5;
-  const katagoRank = KATAGO_RANKS.includes(req.body?.katagoRank) ? req.body.katagoRank : DEFAULT_KATAGO_RANK;
+  // The computer on the device may be one of the beginner levels; the one the
+  // server would play is not.
+  const rankChoices = mode === 'computer' ? DEVICE_KATAGO_RANKS : KATAGO_RANKS;
+  const katagoRank = rankChoices.includes(req.body?.katagoRank) ? req.body.katagoRank : DEFAULT_KATAGO_RANK;
   const color = req.body?.color === 'white' || req.body?.color === 'random' ? req.body.color : 'black';
   // Not checked against the users table here: who is accepting invitations
   // changes over time, so it's POST /api/games at shake time that decides
@@ -2661,31 +2809,39 @@ app.put('/api/quick-game-preset', async (req, res) => {
     return;
   }
 
+  // Saving a preset is how a brand-new arena most often comes into being —
+  // the word may be on no game yet. Putting it in the vocabulary now is
+  // what gets it onto the arena row of the picker, and what makes a game
+  // started from this preset inherit it as an arena rather than as an
+  // ordinary tag. Deliberately not a use: the count is of games.
+  const presetArena = sanitizePresetArena(req.body?.arena);
+  if (presetArena !== null) {
+    ensureUserTag(user.id, presetArena, 'arena', Date.now());
+  }
+
   const row: QuickGamePresetRow = {
     mode,
     size,
     handicap,
     komi,
     time_control: timeControl,
-    gnugo_level: gnugoLevel,
     katago_rank: katagoRank,
     color,
     opponent_username: opponentUsername,
-    tags: JSON.stringify(sanitizePresetTags(req.body?.tags)),
+    tags: JSON.stringify(presetArena === null ? [] : [presetArena]),
     shake_to_play: req.body?.shakeToPlay === true ? 1 : 0,
   };
 
   db.prepare(
     `INSERT INTO quick_game_presets
-       (user_id, mode, size, handicap, komi, time_control, gnugo_level, katago_rank, color, opponent_username, tags, shake_to_play, updated_at)
-     VALUES (@user_id, @mode, @size, @handicap, @komi, @time_control, @gnugo_level, @katago_rank, @color, @opponent_username, @tags, @shake_to_play, @updated_at)
+       (user_id, mode, size, handicap, komi, time_control, katago_rank, color, opponent_username, tags, shake_to_play, updated_at)
+     VALUES (@user_id, @mode, @size, @handicap, @komi, @time_control, @katago_rank, @color, @opponent_username, @tags, @shake_to_play, @updated_at)
      ON CONFLICT(user_id) DO UPDATE SET
        mode = excluded.mode,
        size = excluded.size,
        handicap = excluded.handicap,
        komi = excluded.komi,
        time_control = excluded.time_control,
-       gnugo_level = excluded.gnugo_level,
        katago_rank = excluded.katago_rank,
        color = excluded.color,
        opponent_username = excluded.opponent_username,
@@ -2706,7 +2862,13 @@ app.get('/api/games', (req, res) => {
   const scope =
     currentUser && (requestedScope === 'mine' || requestedScope === 'starred') ? requestedScope : 'all';
 
-  const ids = db.prepare('SELECT id FROM games ORDER BY updated_at DESC').all() as { id: string }[];
+  // By when the game started, not when it was last touched. A
+  // correspondence game moved in after a week used to jump to the top of
+  // the list, which made the order a record of activity rather than of
+  // games — and the list is read as "my games, newest first". Pagination
+  // slices this order, so the clients cannot reorder it themselves
+  // without the pages disagreeing about what comes next.
+  const ids = db.prepare('SELECT id FROM games ORDER BY created_at DESC').all() as { id: string }[];
   let rows = ids.map((row) => withTimeoutCheck(getGameRow(row.id)!));
 
   if (scope === 'mine' && currentUser) {
@@ -2753,9 +2915,9 @@ app.get('/api/games', (req, res) => {
     shortResult: deriveSgfResult(row),
     handicap: row.handicap,
     komi: resolveKomi(row),
-    title: row.title,
+    title: getGameTitle(row.id, currentUser?.id ?? null),
     tags: getGameTags(row.id, currentUser?.id ?? null),
-    publicTags: getPublicGameTags(row.id),
+    arena: getGameArena(row.id, currentUser?.id ?? null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     blackUsername: getUsername(row.black_user_id),
@@ -2764,7 +2926,6 @@ app.get('/api/games', (req, res) => {
     whiteUserId: row.white_user_id,
     myColor: getMyColor(row, currentUser?.id ?? null),
     isAiOpponent: isAiOpponentGame(row),
-    gnugoLevel: row.gnugo_level,
     katagoRank: row.katago_rank,
     timeControl: row.time_control,
     starred: isStarred(row.id, currentUser?.id ?? null),
@@ -2801,7 +2962,6 @@ app.post('/api/games', async (req, res) => {
 
   let blackUserId = user.id;
   let whiteUserId = user.id;
-  let gnugoLevel: number | null = null;
   let katagoRank: string | null = null;
   let invitedOpponentId: string | null = null;
 
@@ -2825,7 +2985,7 @@ app.post('/api/games', async (req, res) => {
 
     const opponent = db
       .prepare('SELECT id, accepts_invitations, suspended_at FROM users WHERE username = ?')
-      .get(opponentUsername) as { id: string; accepts_invitations: number; suspended_at: number | null } | undefined;
+      .get(opponentUsername) as InviteTarget | undefined;
     // Self-invite gets its own message regardless of the toggle — telling
     // someone their own account "isn't accepting invitations" would just
     // be confusing. A nonexistent username and an existing-but-opted-out
@@ -2835,10 +2995,7 @@ app.post('/api/games', async (req, res) => {
       fail(res, 400, 'Invite a different user, not yourself');
       return;
     }
-    // Blocked is folded into the same answer as opted-out and nonexistent,
-    // for the same reason they already share one: anything that singled
-    // blocking out would tell the blocked person they had been blocked.
-    if (!opponent || opponent.accepts_invitations !== 1 || opponent.suspended_at !== null || hasBlocked(opponent.id, user.id)) {
+    if (!canInvite(user.id, opponent)) {
       fail(res, 400, "Selected player isn't currently accepting invitations");
       return;
     }
@@ -2852,23 +3009,10 @@ app.post('/api/games', async (req, res) => {
     whiteUserId = color === 'white' ? user.id : opponent.id;
     invitedOpponentId = opponent.id;
   } else if (req.body?.mode === 'gnugo') {
-    if (!(await isGnuGoAvailable())) {
-      fail(res, 400, 'Games against GNU Go are unavailable on this server.');
-      return;
-    }
-    const aiId = getAiUserId('gnugo');
-    if (hasOpenAiGame(aiId)) {
-      fail(res, 400, 'GNU Go already has a short game in progress — finish or delete it before starting another.');
-      return;
-    }
-    const color = resolveColor(req.body?.color);
-    blackUserId = color === 'black' ? user.id : aiId;
-    whiteUserId = color === 'white' ? user.id : aiId;
-
-    const requestedLevel = Number(req.body?.level);
-    if (Number.isInteger(requestedLevel) && requestedLevel >= 1 && requestedLevel <= 10) {
-      gnugoLevel = requestedLevel;
-    }
+    // Retired. An app released while it played still offers it, and must be
+    // told so rather than handed a game of its own with nobody to play.
+    fail(res, 400, 'Games against GNU Go are unavailable on this server.');
+    return;
   } else if (req.body?.mode === 'katago') {
     if (!(await isKatagoAvailable())) {
       fail(res, 400, 'Games against KataGo are unavailable right now.');
@@ -2895,11 +3039,11 @@ app.post('/api/games', async (req, res) => {
       id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
       time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
       black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
-      gnugo_level, katago_rank, komi, invited_user_id, invite_status
+      katago_rank, komi, invited_user_id, invite_status
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    id, size, handicap, title, now, now, 'in_progress', blackUserId, whiteUserId,
+    id, size, handicap, null, now, now, 'in_progress', blackUserId, whiteUserId,
     preset ? timeControlName : null,
     preset ? preset.mainTimeSeconds : null,
     preset ? preset.byoyomiSeconds : null,
@@ -2910,7 +3054,7 @@ app.post('/api/games', async (req, res) => {
     // accepts it, so no clock time (or timeout) accrues against either
     // player before they've actually agreed to play.
     initialTimeMs, initialTimeMs, initialPeriods, initialPeriods, invitedOpponentId ? null : now,
-    gnugoLevel, katagoRank, komi,
+    katagoRank, komi,
     invitedOpponentId,
     invitedOpponentId ? 'pending' : null,
   );
@@ -2936,15 +3080,21 @@ app.post('/api/games', async (req, res) => {
   // Optional, and validated exactly as POST /api/games/:id/tags would —
   // it exists so a quick game can arrive already labelled rather than
   // needing a follow-up request per tag.
-  for (const tag of sanitizePresetTags(req.body?.tags)) {
-    addGameTag(id, tag, user.id, now);
-    rememberUserTag(user.id, tag, false, now);
+  // An arena named here may be a word the vocabulary has never seen — the
+  // new-game form is a place one gets written for the first time. Recording
+  // it before the tags go on is what makes addInitialGameTags treat it as
+  // an arena rather than as an ordinary label.
+  const openingArena = sanitizePresetArena(req.body?.arena);
+  if (openingArena !== null) {
+    ensureUserTag(user.id, openingArena, 'arena', now);
   }
+  setGameTitle(id, user.id, title, now);
+  addInitialGameTags(id, sanitizeGameTags(req.body?.tags), user.id, now);
 
   broadcastGamesListUpdate();
 
   if (invitedOpponentId) {
-    notifyOfInvite(user.id, invitedOpponentId, id, title);
+    notifyOfInvite(user.id, invitedOpponentId, id);
   }
 
   res.status(201).json({
@@ -2964,6 +3114,317 @@ app.post('/api/games', async (req, res) => {
   // (always true for AI-as-black; true for AI-as-white in a handicap game).
   maybeTriggerAiMove(id);
 });
+
+// What a continued game carries over: the events up to the chosen move,
+// without a resignation or the two passes that ended play, since a game
+// that starts out over is no game to continue.
+function continuationEvents<T extends { event_type: string }>(events: T[]): T[] {
+  const kept = [...events];
+  for (;;) {
+    if (kept.at(-1)?.event_type === 'RESIGN') {
+      kept.pop();
+    } else if (kept.at(-1)?.event_type === 'PASS' && kept.at(-2)?.event_type === 'PASS') {
+      kept.splice(-2);
+    } else {
+      return kept;
+    }
+  }
+}
+
+// "Continue playing": a new game branched off a finished one at a chosen
+// move, between the same players under the same settings, with a fresh
+// clock. The finished game stays as it is. Between two players it is an
+// invitation like any other, so nobody finds themselves in a game they did
+// not agree to.
+app.post('/api/games/:id/continue', async (req, res) => {
+  const source = getGameRow(req.params.id);
+  if (!source) {
+    fail(res, 404, 'Game not found');
+    return;
+  }
+
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  if (!isParticipant(source, user.id)) {
+    fail(res, 403, 'Only players in this game can continue it');
+    return;
+  }
+  if (source.status !== 'finished') {
+    fail(res, 400, 'Only a finished game can be continued');
+    return;
+  }
+
+  const moveNumber: unknown = req.body?.moveNumber;
+  const lastMoveNumber = getNextMoveNumber(source.id) - 1;
+  if (typeof moveNumber !== 'number' || !Number.isInteger(moveNumber) || moveNumber < 0 || moveNumber > lastMoveNumber) {
+    fail(res, 400, 'That game has no such move');
+    return;
+  }
+
+  const opponentId = source.black_user_id === user.id ? source.white_user_id : source.black_user_id;
+  let invitedOpponentId: string | null = null;
+
+  if (isAiOpponentGame(source)) {
+    // Only KataGo still plays: a game of GNU Go's can be looked at, not
+    // carried on.
+    if (source.katago_rank === null) {
+      fail(res, 400, 'Games against GNU Go are unavailable on this server.');
+      return;
+    }
+    if (!(await isKatagoAvailable())) {
+      fail(res, 400, 'Games against KataGo are unavailable right now.');
+      return;
+    }
+    if (hasOpenAiGame(getAiUserId('katago'))) {
+      fail(res, 400, 'KataGo already has a short game in progress — finish or delete it before starting another.');
+      return;
+    }
+  } else if (opponentId && opponentId !== user.id) {
+    const opponent = db
+      .prepare('SELECT id, accepts_invitations, suspended_at FROM users WHERE id = ?')
+      .get(opponentId) as InviteTarget | undefined;
+    if (!canInvite(user.id, opponent)) {
+      fail(res, 400, "Selected player isn't currently accepting invitations");
+      return;
+    }
+    if (source.time_control === 'standard' && hasOpenStandardGame(opponentId)) {
+      fail(res, 400, '%@ already has a short game in progress', [getUsername(opponentId) ?? '']);
+      return;
+    }
+    invitedOpponentId = opponentId;
+  }
+
+  const id = randomUUID();
+  const now = Date.now();
+  const events = continuationEvents(
+    db
+      .prepare(
+        'SELECT move_number, event_type, payload FROM events WHERE game_id = ? AND move_number <= ? ORDER BY move_number ASC',
+      )
+      .all(source.id, moveNumber) as { move_number: number; event_type: string; payload: string }[],
+  );
+
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO games (
+        id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
+        time_control, main_time_seconds, byoyomi_seconds, byoyomi_periods,
+        black_time_remaining_ms, white_time_remaining_ms, black_periods_left, white_periods_left, turn_started_at,
+        katago_rank, komi, invited_user_id, invite_status, continued_from, continued_from_move
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, source.size, source.handicap, null, now, now, 'in_progress', source.black_user_id, source.white_user_id,
+      // No clock, whatever the game it comes from had. A continuation is a
+      // line being tried rather than a game being played for the record —
+      // it counts towards no progress, which is what the series query says
+      // by skipping continued games — and a clock is the one thing on a
+      // board that cannot be taken back.
+      null, null, null, null,
+      null, null, null, null,
+      invitedOpponentId ? null : now,
+      source.katago_rank, source.komi,
+      invitedOpponentId,
+      invitedOpponentId ? 'pending' : null,
+      source.id,
+      // The move it branches at, so the two games can say how they are
+      // related rather than only that they are. Already validated above
+      // against the source's own last move.
+      moveNumber,
+    );
+
+    const insertEvent = db.prepare(
+      'INSERT INTO events (game_id, move_number, event_type, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+    );
+    for (const event of events) {
+      insertEvent.run(id, event.move_number, event.event_type, event.payload, now);
+    }
+    // The stored boards for those moves, however many the source still has:
+    // anything missing is replayed from the log.
+    db.prepare(`
+      INSERT INTO snapshots (game_id, move_number, state, hash, created_at)
+      SELECT ?, move_number, state, hash, ? FROM snapshots WHERE game_id = ? AND move_number <= ?
+    `).run(id, now, source.id, events.at(-1)?.move_number ?? -1);
+    // Carried over from whoever is continuing it, which is the only title
+    // of the source they can see. The other player's name for the source is
+    // theirs, and a game they have not seen yet gets none from it.
+    setGameTitle(id, user.id, getGameTitle(source.id, user.id), now);
+  })();
+
+  broadcastGamesListUpdate();
+
+  if (invitedOpponentId) {
+    notifyOfInvite(user.id, invitedOpponentId, id);
+  }
+
+  res.status(201).json({ id });
+
+  maybeTriggerAiMove(id);
+});
+
+// Who sits where in a game played on a device. Without a computer both seats
+// are the person's (the other player may have no account here, and inventing
+// one for them would put a game in a stranger's list); with one, its seat goes
+// to its account.
+function seatsFor(
+  rawOpponent: unknown,
+  userId: string,
+): { blackUserId: string; whiteUserId: string; katagoRank: string | null } | { error: string } {
+  if (rawOpponent === undefined || rawOpponent === null) {
+    return { blackUserId: userId, whiteUserId: userId, katagoRank: null };
+  }
+  const opponent = rawOpponent as { engine?: unknown; rank?: unknown; colour?: unknown };
+  if (
+    opponent.engine !== 'katago' ||
+    typeof opponent.rank !== 'string' ||
+    !DEVICE_KATAGO_RANKS.includes(opponent.rank) ||
+    (opponent.colour !== 'black' && opponent.colour !== 'white')
+  ) {
+    return { error: "That opponent isn't one this server knows" };
+  }
+  const aiId = getAiUserId('katago');
+  return {
+    blackUserId: opponent.colour === 'black' ? aiId : userId,
+    whiteUserId: opponent.colour === 'white' ? aiId : userId,
+    katagoRank: opponent.rank,
+  };
+}
+
+// The result line for a game counted out, from the board it ended on and the
+// groups marked dead or in seki.
+function countedResult(
+  board: ReturnType<typeof createEmptyBoard>,
+  captures: Captures,
+  komi: number,
+  deadPoints: Point[],
+  sekiPoints: Point[],
+): string {
+  const { board: effectiveBoard, captures: adjusted } = applyDeadStones(board, captures, deadPoints);
+  const score = scoreBoard(effectiveBoard, adjusted, komi, sekiPoints);
+  const winnerLabel = score.winner === 'black' ? 'Black' : 'White';
+  const marginLabel = Number.isInteger(score.margin) ? String(score.margin) : score.margin.toFixed(1);
+  return `${winnerLabel} wins by ${marginLabel} (B: ${score.black}, W: ${score.white})`;
+}
+
+type ReplayedEvent = {
+  moveNumber: number;
+  eventType: string;
+  payload: unknown;
+  snapshot?: { state: string; hash: string };
+};
+
+type LogReplay =
+  | { error: string }
+  | {
+      pending: ReplayedEvent[];
+      board: ReturnType<typeof createEmptyBoard>;
+      captures: Captures;
+      ending: 'resign' | 'scoring' | null;
+      resignedColor: Color;
+      handicapPoints: ReturnType<typeof getHandicapPoints>;
+    };
+
+// A device's log, played from the start under the same rules every game here
+// is played under. The placement of the handicap stones is derived here
+// rather than taken from the device, so a log can't invent its own stones.
+// Whatever comes out is the server's reading of the game: the device's own
+// word is never taken for a move being legal.
+function replayDeviceLog(size: number, handicap: number, rawEvents: unknown[]): LogReplay {
+  const board = createEmptyBoard(size);
+  const handicapPoints = getHandicapPoints(size, handicap);
+  for (const [x, y] of handicapPoints) {
+    board[y][x] = 'black';
+  }
+  let current = board;
+
+  // Mirrors getGameHistory: a handicap game's first position is the
+  // placement, a plain game's is the empty board.
+  const history: PositionRecord[] = [
+    { board: current, hash: hashBoard(current).toString(), nextColor: getCurrentColor(turnMoveNumber(1, handicap)) },
+  ];
+
+  const pending: ReplayedEvent[] = [];
+  const captures: Captures = { black: 0, white: 0 };
+  let played = 0;
+  let consecutivePasses = 0;
+  let ending: 'resign' | 'scoring' | null = null;
+  let resignedColor: Color = 'black';
+
+  for (const raw of rawEvents as Record<string, unknown>[]) {
+    if (ending) {
+      return { error: 'That game carries on after it ended' };
+    }
+    // The placement is the server's to make (above), so the device's own
+    // record of it is skipped rather than trusted.
+    if (raw?.type === 'handicap') {
+      continue;
+    }
+
+    const color: Color | null = raw?.color === 'black' || raw?.color === 'white' ? raw.color : null;
+    if (!color) {
+      return { error: 'A published game needs its moves' };
+    }
+    const moveNumber = played + 1;
+
+    if (raw.type === 'move') {
+      const x = Number(raw.x);
+      const y = Number(raw.y);
+      const validation = validateMove(current, { x, y }, color, turnMoveNumber(moveNumber, handicap), history);
+      if (!validation.valid) {
+        return { error: validation.error! };
+      }
+      current = validation.board!;
+      const capturedPoints = validation.capturedPoints!;
+      captures[color] += capturedPoints.length;
+      pending.push({
+        moveNumber,
+        eventType: 'MOVE',
+        payload: { x, y, color, capturedPoints },
+        // Keyframes, as a played game writes them.
+        snapshot:
+          moveNumber % SNAPSHOT_INTERVAL === 0
+            ? { state: JSON.stringify(current), hash: hashBoard(current).toString() }
+            : undefined,
+      });
+      history.push({
+        board: current,
+        hash: hashBoard(current).toString(),
+        nextColor: getCurrentColor(turnMoveNumber(moveNumber + 1, handicap)),
+      });
+      played += 1;
+      consecutivePasses = 0;
+      continue;
+    }
+
+    if (raw.type === 'pass') {
+      const currentColor = getCurrentColor(turnMoveNumber(moveNumber, handicap));
+      if (color !== currentColor) {
+        return { error: `It is ${currentColor}'s turn` };
+      }
+      pending.push({ moveNumber, eventType: 'PASS', payload: { color } });
+      played += 1;
+      consecutivePasses += 1;
+      if (consecutivePasses === 2) {
+        ending = 'scoring';
+      }
+      continue;
+    }
+
+    if (raw.type === 'resign') {
+      pending.push({ moveNumber, eventType: 'RESIGN', payload: { color } });
+      played += 1;
+      ending = 'resign';
+      resignedColor = color;
+      continue;
+    }
+
+    return { error: 'A published game needs its moves' };
+  }
+
+  return { pending, board: current, captures, ending, resignedColor, handicapPoints };
+}
 
 // A game played on a device — offline, or against someone nearby — sent up
 // to be kept. One way: a finished game comes in, is checked move by move
@@ -2988,6 +3449,21 @@ const importRateLimiter = rateLimit({
 // tie the server up.
 const MAX_IMPORTED_EVENTS = 1000;
 
+// When the device says the game began. A published game is stored under the
+// time it was played rather than the time it was sent, because the two are
+// not the same thing: a game played on a flight and published on landing
+// would otherwise be dated at the airport, and the hour it was played at —
+// which the progress chart now compares games by — would be nobody's.
+//
+// The device is believed about it, as it is about the moves it logged, but
+// only within reason: a time in the future is a wrong clock, not a game, and
+// so is one that isn't a number. Either falls back to arrival, which is what
+// every game published before this was dated at.
+function importedStartTime(raw: unknown, now: number): number {
+  const started = Math.floor(Number(raw));
+  return Number.isFinite(started) && started > 0 && started <= now ? started : now;
+}
+
 app.post('/api/games/import', importRateLimiter, (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {
@@ -3007,6 +3483,19 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   const komi = allowedKomi.includes(requestedKomi) ? requestedKomi : handicap > 0 ? 0.5 : 6.5;
   const title = sanitizeTitle(req.body?.title);
 
+  // A game played against the computer on the device: the computer's seat
+  // goes to its account and the other to whoever is publishing, so it reads
+  // back as the computer game it was. A game without one keeps both seats
+  // with the publisher, as before. What the request says cannot be checked
+  // — the moves are legal whoever made them — so it only decides whose list
+  // and progress chart the game lands in.
+  const seats = seatsFor(req.body?.opponent, user.id);
+  if ('error' in seats) {
+    fail(res, 400, seats.error);
+    return;
+  }
+  const { blackUserId, whiteUserId, katagoRank } = seats;
+
   const rawEvents: unknown = req.body?.events;
   if (!Array.isArray(rawEvents)) {
     fail(res, 400, 'A published game needs its moves');
@@ -3017,110 +3506,12 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
     return;
   }
 
-  // The same starting position the server would have built for a game with
-  // this handicap: the placement is derived here rather than taken from the
-  // device, so an import can't invent its own stones.
-  let board = createEmptyBoard(size);
-  const handicapPoints = getHandicapPoints(size, handicap);
-  for (const [x, y] of handicapPoints) {
-    board[y][x] = 'black';
-  }
-
-  // Mirrors getGameHistory: a handicap game's first position is the
-  // placement, a plain game's is the empty board.
-  const history: PositionRecord[] = [
-    { board, hash: hashBoard(board).toString(), nextColor: getCurrentColor(turnMoveNumber(1, handicap)) },
-  ];
-
-  type PendingEvent = {
-    moveNumber: number;
-    eventType: string;
-    payload: unknown;
-    snapshot?: { state: string; hash: string };
-  };
-  const pending: PendingEvent[] = [];
-  const captures: Captures = { black: 0, white: 0 };
-  let played = 0;
-  let consecutivePasses = 0;
-  let ending: 'resign' | 'scoring' | null = null;
-  let resignedColor: Color = 'black';
-
-  for (const raw of rawEvents as Record<string, unknown>[]) {
-    if (ending) {
-      fail(res, 400, 'That game carries on after it ended');
-      return;
-    }
-    // The placement is the server's to make (above), so the device's own
-    // record of it is skipped rather than trusted.
-    if (raw?.type === 'handicap') {
-      continue;
-    }
-
-    const color: Color | null = raw?.color === 'black' || raw?.color === 'white' ? raw.color : null;
-    if (!color) {
-      fail(res, 400, 'A published game needs its moves');
-      return;
-    }
-    const moveNumber = played + 1;
-
-    if (raw.type === 'move') {
-      const x = Number(raw.x);
-      const y = Number(raw.y);
-      const validation = validateMove(board, { x, y }, color, turnMoveNumber(moveNumber, handicap), history);
-      if (!validation.valid) {
-        fail(res, 400, validation.error!);
-        return;
-      }
-      board = validation.board!;
-      const capturedPoints = validation.capturedPoints!;
-      captures[color] += capturedPoints.length;
-      pending.push({
-        moveNumber,
-        eventType: 'MOVE',
-        payload: { x, y, color, capturedPoints },
-        // Keyframes, as a played game writes them.
-        snapshot:
-          moveNumber % SNAPSHOT_INTERVAL === 0
-            ? { state: JSON.stringify(board), hash: hashBoard(board).toString() }
-            : undefined,
-      });
-      history.push({
-        board,
-        hash: hashBoard(board).toString(),
-        nextColor: getCurrentColor(turnMoveNumber(moveNumber + 1, handicap)),
-      });
-      played += 1;
-      consecutivePasses = 0;
-      continue;
-    }
-
-    if (raw.type === 'pass') {
-      const currentColor = getCurrentColor(turnMoveNumber(moveNumber, handicap));
-      if (color !== currentColor) {
-        fail(res, 400, `It is ${currentColor}'s turn`);
-        return;
-      }
-      pending.push({ moveNumber, eventType: 'PASS', payload: { color } });
-      played += 1;
-      consecutivePasses += 1;
-      if (consecutivePasses === 2) {
-        ending = 'scoring';
-      }
-      continue;
-    }
-
-    if (raw.type === 'resign') {
-      pending.push({ moveNumber, eventType: 'RESIGN', payload: { color } });
-      played += 1;
-      ending = 'resign';
-      resignedColor = color;
-      continue;
-    }
-
-    fail(res, 400, 'A published game needs its moves');
+  const replay = replayDeviceLog(size, handicap, rawEvents);
+  if ('error' in replay) {
+    fail(res, 400, replay.error);
     return;
   }
-
+  const { pending, board, captures, ending, resignedColor, handicapPoints } = replay;
   if (!ending) {
     fail(res, 400, 'Only a finished game can be published');
     return;
@@ -3132,30 +3523,49 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
   } else {
     // Counted here, from the board this replay arrived at — the device's
     // own result is never taken on trust, only which stones it marked.
-    const deadPoints = parsePointArray(req.body?.deadPoints, size);
-    const sekiPoints = parsePointArray(req.body?.sekiPoints, size);
-    const { board: effectiveBoard, captures: adjusted } = applyDeadStones(board, captures, deadPoints);
-    const score = scoreBoard(effectiveBoard, adjusted, komi, sekiPoints);
-    const winnerLabel = score.winner === 'black' ? 'Black' : 'White';
-    const marginLabel = Number.isInteger(score.margin) ? String(score.margin) : score.margin.toFixed(1);
-    result = `${winnerLabel} wins by ${marginLabel} (B: ${score.black}, W: ${score.white})`;
+    result = countedResult(
+      board, captures, komi, parsePointArray(req.body?.deadPoints, size), parsePointArray(req.body?.sekiPoints, size),
+    );
   }
 
   const id = randomUUID();
   const now = Date.now();
-  const tags = sanitizePresetTags(req.body?.tags);
+  const startedAt = importedStartTime(req.body?.startedAt, now);
+  const tags = sanitizeGameTags(req.body?.tags);
+  // A game published from a phone brings the arena it belonged to there, so
+  // the family survives the move. Without it the word would arrive as an
+  // ordinary tag unless this account already called it an arena.
+  const publishedArena = sanitizePresetArena(req.body?.arena);
 
-  // Both seats belong to whoever published it, exactly as a local game's do:
-  // the other player may have no account here, and inventing one for them
-  // would put a game in a stranger's list.
+  // Both seats belong to whoever published it, exactly as a local game's do
+  // (the other player may have no account here, and inventing one for them
+  // would put a game in a stranger's list) — unless the other is the
+  // computer, which does have one.
   db.transaction(() => {
     db.prepare(`
       INSERT INTO games (
         id, size, handicap, title, created_at, updated_at, status, black_user_id, white_user_id,
-        komi, result, end_reason
+        komi, result, end_reason, katago_rank, continued_from, continued_from_move
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, size, handicap, title, now, now, 'finished', user.id, user.id, komi, result, ending);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      // Dated when it was played, and updated when it arrived: the one is
+      // the game's own time, the other this server's record of being told
+      // about it.
+      id, size, handicap, null, startedAt, now, 'finished', blackUserId, whiteUserId, komi, result, ending, katagoRank,
+      // A variation published from a device says so, so that trying a move
+      // again is not counted as a game. The id is the device's own and need
+      // not name a game this server holds; what it marks is that this one
+      // was continued from something.
+      typeof req.body?.continuedFrom === 'string' ? req.body.continuedFrom.slice(0, 64) : null,
+      // And where it branched, when the device knows. Not checked against
+      // anything here: the parent is the device's own game and this server
+      // has never seen it, so there is no move count to check against. It
+      // is only ever shown.
+      typeof req.body?.continuedFromMove === 'number' && Number.isInteger(req.body.continuedFromMove)
+        && req.body.continuedFromMove >= 0
+        ? req.body.continuedFromMove
+        : null);
 
     if (handicapPoints.length > 0) {
       const placed = createEmptyBoard(size);
@@ -3185,16 +3595,33 @@ app.post('/api/games/import', importRateLimiter, (req, res) => {
       `).run(id, event.moveNumber, event.eventType, JSON.stringify(event.payload), now);
     }
 
-    for (const tag of tags) {
-      addGameTag(id, tag, user.id, now);
-      rememberUserTag(user.id, tag, false, now);
+    if (publishedArena !== null) {
+      ensureUserTag(user.id, publishedArena, 'arena', now);
     }
+    setGameTitle(id, user.id, title, now);
+    addInitialGameTags(id, tags, user.id, now);
   })();
+
+  // It arrives finished, with whatever boards the device sent, and the log
+  // it came with has already been replayed above to check it.
+  pruneFinishedSnapshots(id, size, handicap);
 
   broadcastGamesListUpdate();
 
   res.status(201).json({ id, status: 'finished', result });
 });
+
+// --- Sync -----------------------------------------------------------------
+//
+// A game played on a device, kept here as it goes so that another of the
+// person's devices can carry on with it. The device's log is the game: every
+// push is the whole of it, replayed from the start before anything is
+// written, and the game takes the device's own id so that a push sent twice
+// is the same push. Between two copies the newest wins, by the time the
+// device says it last changed it (never further ahead than a few minutes
+// past this server's clock); an older copy is refused, and answered with the
+// newer one to adopt. A copy that does not replay is refused and the stored
+// one left alone.
 
 app.get('/api/games/:id', (req, res) => {
   let game = getGameRow(req.params.id);
@@ -3216,9 +3643,9 @@ app.get('/api/games/:id', (req, res) => {
     handicap: game.handicap,
     komi: resolveKomi(game),
     createdAt: game.created_at,
-    title: game.title,
+    title: getGameTitle(game.id, currentUser?.id ?? null),
     tags: getGameTags(game.id, currentUser?.id ?? null),
-    publicTags: getPublicGameTags(game.id),
+    arena: getGameArena(game.id, currentUser?.id ?? null),
     starred: isStarred(game.id, currentUser?.id ?? null),
     board,
     currentColor: getCurrentColor(turnMoveNumber(moveNumber, game.handicap)),
@@ -3233,14 +3660,12 @@ app.get('/api/games/:id', (req, res) => {
     // free-text `result` sentence shown under the board.
     shortResult: deriveSgfResult(game),
     resultBreakdown: deriveScoreBreakdown(game),
-    canUndo: hasUndoableEvent(game.id),
     blackUsername: getUsername(game.black_user_id),
     whiteUsername: getUsername(game.white_user_id),
     blackUserId: game.black_user_id,
     whiteUserId: game.white_user_id,
     myColor: getMyColor(game, currentUser?.id ?? null),
     pendingInviteResponse: isPendingInviteFor(game, currentUser?.id ?? null),
-    pendingUndoBy: game.pending_undo_by,
     endReason: game.end_reason,
     pendingReopenBy: game.pending_reopen_by,
     // Only while two players are scoring together; null everywhere else, so a
@@ -3248,10 +3673,34 @@ app.get('/api/games/:id', (req, res) => {
     scoringMarks: game.status === 'scoring' && isSharedScoring(game) ? readScoringMarks(game) : null,
     scoringConfirmedBy: game.status === 'scoring' && isSharedScoring(game) ? readScoringConfirmed(game) : null,
     isAiOpponent: isAiOpponentGame(game),
-    gnugoLevel: game.gnugo_level,
+    // The game this one was continued from, and the games continued from
+    // it: a position tried again is a game of its own, and these lead back
+    // and forth between them.
+    continuedFrom: game.continued_from,
+    continuedFromMove: game.continued_from_move,
+    continuations: db
+      .prepare(
+        'SELECT id, title, created_at, continued_from_move FROM games WHERE continued_from = ? ORDER BY created_at',
+      )
+      .all(game.id)
+      .map((row) => {
+        const made = row as {
+          id: string;
+          title: string | null;
+          created_at: number;
+          continued_from_move: number | null;
+        };
+        return {
+          id: made.id,
+          title: getGameTitle(made.id, currentUser?.id ?? null),
+          createdAt: made.created_at,
+          // Which move of *this* game that one branches at, so the link can
+          // name the move rather than repeat a title.
+          continuedFromMove: made.continued_from_move,
+        };
+      }),
     katagoRank: game.katago_rank,
-    aiCurrentLevel: game.ai_current_level,
-    // GNU Go didn't answer in time for this game. Shown to the player so
+    // The engine didn't answer in time for this game. Shown to the player so
     // a waiting board isn't mistaken for a thinking one.
     aiStalled: stalledAiGames.has(game.id),
     timeControl: game.time_control,
@@ -3282,8 +3731,10 @@ app.patch('/api/games/:id', (req, res) => {
     return;
   }
 
+  // Their own title, not the game's: the other player's is theirs and is
+  // untouched, and neither of them ever sees it.
   const title = sanitizeTitle(req.body?.title);
-  db.prepare('UPDATE games SET title = ? WHERE id = ?').run(title, game.id);
+  setGameTitle(game.id, user.id, title, Date.now());
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -3317,30 +3768,45 @@ app.post('/api/games/:id/tags', (req, res) => {
   }
 
   const tagKey = tag.toLowerCase();
-  // Shared with the other player, or kept to yourself — the clients send
-  // this from which button was pressed (Share vs Add).
-  const isPublic = req.body?.isPublic === true;
+  // What sort of tag this is. A word already in the vocabulary keeps the
+  // kind it has there, whatever the request says: the clients offer arenas
+  // and other tags on separate rows, so a tag added from one of them is
+  // already of that sort, and changing it is PATCH /api/tags/:tag's job.
+  // The body only decides a word being written for the first time, which is
+  // which button was pressed (Arena vs Add).
+  const kind = tagKindOf(user.id, tagKey) ?? (req.body?.kind === 'arena' ? 'arena' : 'other');
   const existing = getGameTags(game.id, user.id);
+  const alreadyOnGame = existing.some((row) => row.toLowerCase() === tagKey);
   // The limit is checked against a tag that isn't already there, so
   // re-adding an existing one at the limit is a no-op rather than an error.
-  if (existing.length >= MAX_TAGS_PER_GAME && !existing.some((row) => row.toLowerCase() === tagKey)) {
+  if (existing.length >= MAX_TAGS_PER_GAME && !alreadyOnGame) {
     fail(res, 400, 'A game can have at most %@ tags', [MAX_TAGS_PER_GAME]);
     return;
   }
 
+  // One arena to a game: it says which family of games this is one of, and
+  // a game cannot be in two families at once. Named in the refusal, because
+  // the way out is to take that one off first and the player has to know
+  // which one it is.
+  const arena = getGameArena(game.id, user.id);
+  if (kind === 'arena' && arena !== null && arena.toLowerCase() !== tagKey) {
+    fail(res, 400, 'This game is already in the arena %@', [arena]);
+    return;
+  }
+
   const now = Date.now();
-  addGameTag(game.id, tag, isPublic ? null : user.id, now);
-  rememberUserTag(user.id, tag, isPublic, now);
+  addGameTag(game.id, tag, user.id, now);
+  rememberUserTag(user.id, tag, kind, now);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
 
-  res.json({ tags: getGameTags(game.id, user.id), publicTags: getPublicGameTags(game.id) });
+  res.json({ tags: getGameTags(game.id, user.id), arena: getGameArena(game.id, user.id) });
 });
 
 // The tags this user has used before, most-used first, for the clients to
-// offer back. Their own vocabulary only: a tag being public makes it
-// visible on a game, not a suggestion in someone else's list.
+// offer back — each with the sort of tag it is, which is what puts it on
+// the arena row or the one below it.
 app.get('/api/tags', (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {
@@ -3348,14 +3814,64 @@ app.get('/api/tags', (req, res) => {
   }
   const rows = db
     .prepare(
-      `SELECT tag, is_public, use_count FROM user_tags
+      `SELECT tag, kind, use_count FROM user_tags
        WHERE user_id = ?
        ORDER BY use_count DESC, updated_at DESC`,
     )
-    .all(user.id) as { tag: string; is_public: number; use_count: number }[];
+    .all(user.id) as { tag: string; kind: string; use_count: number }[];
   res.json({
-    tags: rows.map((row) => ({ tag: row.tag, isPublic: row.is_public === 1, count: row.use_count })),
+    tags: rows.map((row) => ({
+      tag: row.tag,
+      kind: row.kind === 'arena' ? 'arena' : 'other',
+      count: row.use_count,
+    })),
   });
+});
+
+// Moving a tag between the two rows: done once, for every game that carries
+// it, because a word is one sort of tag everywhere.
+//
+// Promoting one is refused when some game would then hold two arenas, and
+// the refusal names the arena standing in the way — demoting that one is
+// the way through, and the player cannot do it without being told which it
+// is. Demoting never conflicts with anything.
+app.patch('/api/tags/:tag', (req, res) => {
+  const user = requireAuth(req, res);
+  if (!user) {
+    return;
+  }
+  const kind: TagKind = req.body?.kind === 'arena' ? 'arena' : 'other';
+  const tagKey = req.params.tag.trim().toLowerCase();
+  if (tagKindOf(user.id, tagKey) === null) {
+    fail(res, 404, 'Tag not found');
+    return;
+  }
+
+  if (kind === 'arena') {
+    const clash = db
+      .prepare(
+        `SELECT o.tag, COUNT(*) OVER () AS games FROM game_tags t
+           JOIN game_tags o ON o.game_id = t.game_id AND o.user_id = t.user_id AND o.tag_key != t.tag_key
+           JOIN user_tags u ON u.user_id = o.user_id AND u.tag_key = o.tag_key
+          WHERE t.user_id = ? AND t.tag_key = ? AND u.kind = 'arena'
+          ORDER BY o.created_at ASC`,
+      )
+      .get(user.id, tagKey) as { tag: string; games: number } | undefined;
+    if (clash) {
+      fail(res, 409, '%@ games are already in the arena %@', [String(clash.games), clash.tag]);
+      return;
+    }
+  }
+
+  db.prepare('UPDATE user_tags SET kind = ?, updated_at = ? WHERE user_id = ? AND tag_key = ?').run(
+    kind,
+    Date.now(),
+    user.id,
+    tagKey,
+  );
+  // Every game that carries it now reads differently, in both clients.
+  broadcastGamesListUpdate();
+  res.json({ tag: req.params.tag, kind });
 });
 
 app.delete('/api/games/:id/tags/:tag', (req, res) => {
@@ -3375,19 +3891,22 @@ app.delete('/api/games/:id/tags/:tag', (req, res) => {
   }
 
   // Matched on the same lowercased key the row is stored under, so removing
-  // works regardless of how the caller cased it. A public tag is shared, so
-  // either player can take it off the game; a personal one is only ever the
-  // owner's to remove, and the other player's copy is untouched either way.
-  db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND (is_public = 1 OR user_id = ?)').run(
-    game.id,
-    req.params.tag.trim().toLowerCase(),
-    user.id,
-  );
+  // works regardless of how the caller cased it. Only ever the caller's own
+  // tag: the other player's copy of the same word is theirs, and untouched.
+  const tagKey = req.params.tag.trim().toLowerCase();
+  db.transaction(() => {
+    db.prepare('DELETE FROM game_tags WHERE game_id = ? AND tag_key = ? AND user_id = ?').run(
+      game.id,
+      tagKey,
+      user.id,
+    );
+    forgetUnusedUserTag(user.id, tagKey);
+  })();
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
 
-  res.json({ tags: getGameTags(game.id, user.id), publicTags: getPublicGameTags(game.id) });
+  res.json({ tags: getGameTags(game.id, user.id), arena: getGameArena(game.id, user.id) });
 });
 
 // Anyone can star a game they're not playing in — it's how a game they're
@@ -3444,59 +3963,74 @@ app.delete('/api/games/:id/star', (req, res) => {
 // setup matches the preset exactly, because komi, handicap, board size
 // and opponent strength each move the margin on their own — a series that
 // mixes them measures the settings, not the player.
+// One tag from the query string, keyed the way game_tags keys them so the
+// comparison is the same case-insensitive one a tag gets everywhere else.
+function parseProgressTag(raw: unknown): string | null {
+  const text = typeof raw === 'string' ? raw : Array.isArray(raw) ? (raw[0] ?? '') : '';
+  const key = text.trim().toLowerCase();
+  return key.length > 0 ? key : null;
+}
+
 app.get('/api/progress', async (req, res) => {
   const user = requireAuth(req, res);
   if (!user) {
     return;
   }
 
-  // Falls back exactly as GET /api/quick-game-preset does, so the series
-  // is filtered by the preset the preset screen actually shows — not by a
-  // GNU Go default on a server that doesn't play it.
-  const saved = db.prepare('SELECT * FROM quick_game_presets WHERE user_id = ?').get(user.id) as
-    | QuickGamePresetRow
-    | undefined;
-  const preset =
-    saved ??
-    ((await isGnuGoAvailable()) ? DEFAULT_QUICK_GAME_PRESET : { ...DEFAULT_QUICK_GAME_PRESET, mode: 'local' });
+  // The series is what the caller says it is. Tags rather than the quick
+  // game preset's settings, because the preset a game was played under
+  // isn't always one this server holds — a game the phone plays itself is
+  // configured on the phone, and arrives here already finished. Its tags
+  // come with it, so the tag is the only thing both sides agree on.
+  //
+  // The cost is that a tag is a promise rather than a fact: tag a 9x9 and
+  // a 19x19 alike and both are in the series, where a margin in points
+  // isn't comparable between them. That is the person's to judge — the
+  // settings belong to the preset, the progress to the tags.
+  // The arena is the series, and nothing is drawn without one: it names
+  // the family of games being asked about. The optional filter narrows it
+  // to those that also carry some other tag.
+  const arena = parseProgressTag(req.query.arena);
+  const filter = parseProgressTag(req.query.filter);
+  // A word that isn't an arena in this person's vocabulary selects no
+  // series at all, rather than quietly behaving like an ordinary tag —
+  // the kind is global, so one check answers it for every game.
+  if (arena === null || tagKindOf(user.id, arena) !== 'arena') {
+    res.json({ arena: null, filter: null, games: [] });
+    return;
+  }
+
+  const narrowed = filter === null
+    ? ''
+    : `AND EXISTS (
+            SELECT 1 FROM game_tags
+             WHERE game_tags.game_id = games.id
+               AND game_tags.tag_key = ? AND game_tags.user_id = ?
+          )`;
 
   const candidates = db
     .prepare(
       `SELECT * FROM games
         WHERE (black_user_id = ? OR white_user_id = ?)
           AND status = 'finished' AND end_reason = 'scoring'
-          AND size = ? AND handicap = ?
-          AND komi IS ? AND time_control IS ?
-        ORDER BY updated_at`,
+          AND continued_from IS NULL
+          AND EXISTS (
+            SELECT 1 FROM game_tags
+             WHERE game_tags.game_id = games.id
+               AND game_tags.tag_key = ? AND game_tags.user_id = ?
+          )
+          ${narrowed}
+        ORDER BY created_at`,
     )
-    .all(user.id, user.id, preset.size, preset.handicap, preset.komi, preset.time_control) as GameRow[];
+    .all(
+      user.id,
+      user.id,
+      arena,
+      user.id,
+      ...(filter === null ? [] : [filter, user.id]),
+    ) as GameRow[];
 
   const series = candidates
-    .filter((game) => {
-      // Mode isn't a column — it is who the two players are.
-      const againstAi = isAiOpponentGame(game);
-      const alone = game.black_user_id === game.white_user_id;
-      if (preset.mode === 'gnugo') {
-        return (
-          againstAi && game.katago_rank === null && (preset.gnugo_level === null || game.gnugo_level === preset.gnugo_level)
-        );
-      }
-      if (preset.mode === 'katago') {
-        return againstAi && game.katago_rank !== null && (preset.katago_rank === null || game.katago_rank === preset.katago_rank);
-      }
-      if (preset.mode === 'local') {
-        return alone;
-      }
-      // Remote: a named opponent in the preset means that person only.
-      if (againstAi || alone) {
-        return false;
-      }
-      if (!preset.opponent_username) {
-        return true;
-      }
-      const opponentId = game.black_user_id === user.id ? game.white_user_id : game.black_user_id;
-      return getUsername(opponentId) === preset.opponent_username;
-    })
     .map((game) => {
       const match = /^(Black|White) wins by ([\d.]+)/.exec(game.result ?? '');
       if (!match) {
@@ -3510,72 +4044,28 @@ app.get('/api/progress', async (req, res) => {
       const mine = game.white_user_id === user.id && game.black_user_id !== user.id ? !blackWon : blackWon;
       return {
         gameId: game.id,
-        title: game.title,
+        title: getGameTitle(game.id, user.id),
+        // The game's other tags, oldest first — the arena itself left out.
+        // Every game here carries it, so it divides nothing, and leaving it
+        // out is what keeps it from ever turning up as a comparison in the
+        // choice-tag analysis.
+        tags: getGameTags(game.id, user.id).filter((tag) => tag.toLowerCase() !== arena),
+        // When it was played, for the list's own date. The series is in
+        // this order, so the dates down the list are in it too.
+        startedAt: game.created_at,
         finishedAt: game.updated_at,
         margin: mine ? margin : -margin,
         // A game played alone has no opponent — naming the caller as
         // their own would just be their username on every row.
         opponent: alone ? null : getUsername(game.black_user_id === user.id ? game.white_user_id : game.black_user_id),
+        // The rank KataGo played at, for a game against it: its account is
+        // plain "katago", and a series of any rank has games of several.
+        katagoRank: game.katago_rank,
       };
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  res.json({
-    preset: {
-      mode: preset.mode,
-      size: preset.size,
-      handicap: preset.handicap,
-      komi: preset.komi,
-      timeControl: preset.time_control,
-      gnugoLevel: preset.gnugo_level,
-      katagoRank: preset.katago_rank,
-      opponentUsername: preset.opponent_username,
-    },
-    games: series,
-  });
-});
-
-// What each GNU Go move cost, for the per-game performance report. 404
-// rather than an empty list when the server isn't measuring, so a client
-// can tell "nothing collected" from "not collecting".
-app.get('/api/games/:id/gnugo-timings', (req, res) => {
-  const game = getGameRow(req.params.id);
-  if (!game) {
-    fail(res, 404, 'Game not found');
-    return;
-  }
-  const user = requireAuth(req, res);
-  if (!user) {
-    return;
-  }
-  if (!gnugoDebugPerformance) {
-    fail(res, 404, 'This server is not measuring GNU Go performance');
-    return;
-  }
-  // The same trust level as the rest of a game's detail: anyone signed in
-  // can look at a game, so anyone signed in can look at its timings.
-  const rows = db
-    .prepare(
-      `SELECT move_number, level, board_size, moves_replayed,
-              queue_wait_ms, setup_ms, replay_ms, genmove_ms, total_ms, cpu_ms
-         FROM gnugo_timings WHERE game_id = ? ORDER BY move_number`,
-    )
-    .all(game.id) as Record<string, number | null>[];
-
-  res.json(
-    rows.map((row) => ({
-      moveNumber: row.move_number,
-      level: row.level,
-      boardSize: row.board_size,
-      movesReplayed: row.moves_replayed,
-      queueWaitMs: row.queue_wait_ms,
-      setupMs: row.setup_ms,
-      replayMs: row.replay_ms,
-      genmoveMs: row.genmove_ms,
-      totalMs: row.total_ms,
-      cpuMs: row.cpu_ms,
-    })),
-  );
+  res.json({ arena, filter, games: series });
 });
 
 app.get('/api/games/:id/history', (req, res) => {
@@ -3629,7 +4119,10 @@ app.get('/api/games/:id/sgf', (req, res) => {
     return;
   }
 
-  const safeName = game.title?.replace(/[^a-zA-Z0-9-_ ]/g, '').trim();
+  // Named after the downloader's own title, for the same reason the GN
+  // property is — the filename is as visible as the file.
+  const viewerId = getSessionUser(req)?.id ?? null;
+  const safeName = getGameTitle(game.id, viewerId)?.replace(/[^a-zA-Z0-9-_ ]/g, '').trim();
   const filename = `${safeName || game.id}.sgf`;
 
   // application/x-go-sgf isn't a MIME type browsers recognize, which made
@@ -3638,7 +4131,7 @@ app.get('/api/games/:id/sgf', (req, res) => {
   // and SGF is plain text anyway.
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.send(generateSgf(game));
+  res.send(generateSgf(game, viewerId));
 });
 
 // Shared by the plain delete route below and respond-invite's rejection —
@@ -3649,8 +4142,8 @@ function deleteGameRecord(gameId: string): void {
   db.prepare('DELETE FROM snapshots WHERE game_id = ?').run(gameId);
 
   db.prepare('DELETE FROM game_tags WHERE game_id = ?').run(gameId);
+  db.prepare('DELETE FROM game_titles WHERE game_id = ?').run(gameId);
   db.prepare('DELETE FROM stars WHERE game_id = ?').run(gameId);
-  db.prepare('DELETE FROM gnugo_timings WHERE game_id = ?').run(gameId);
   // A token for a game that no longer exists can't authorize anything, but
   // there is no reason to keep the row around either.
   db.prepare('DELETE FROM vision_tokens WHERE game_id = ?').run(gameId);
@@ -3722,7 +4215,7 @@ app.post('/api/games/:id/respond-invite', (req, res) => {
   broadcastGamesListUpdate();
   if (inviterId) {
     const invitedName = getUsername(user.id) ?? 'The invited player';
-    pushToUser(inviterId, `${invitedName} declined your invitation${game.title ? ` to ${game.title}` : ''}.`, {
+    pushToUser(inviterId, `${invitedName} declined your invitation${titleFor(game.id, inviterId, ' to ')}.`, {
       gameId: game.id,
     });
   }
@@ -3751,10 +4244,6 @@ app.post('/api/games/:id/moves/validate', (req, res) => {
   game = withTimeoutCheck(game);
   if (game.status !== 'in_progress') {
     fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -3792,10 +4281,6 @@ app.post('/api/games/:id/moves', (req, res) => {
   game = withTimeoutCheck(game);
   if (game.status !== 'in_progress') {
     fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -3838,10 +4323,6 @@ app.post('/api/games/:id/pass', (req, res) => {
   game = withTimeoutCheck(game);
   if (game.status !== 'in_progress') {
     fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -3916,6 +4397,7 @@ function finishScoring(
   const now = Date.now();
   db.prepare('UPDATE games SET status = ?, result = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', gameResult, 'scoring', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();
@@ -3946,10 +4428,6 @@ app.post('/api/games/:id/finalize-scoring', (req, res) => {
 
   if (game.status !== 'scoring') {
     fail(res, 400, 'Game is not in the scoring phase');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
   if (isSharedScoring(game)) {
@@ -3989,10 +4467,6 @@ function sharedScoringContext(
   }
   if (game.status !== 'scoring') {
     fail(res, 400, 'Game is not in the scoring phase');
-    return null;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return null;
   }
   if (!isSharedScoring(game)) {
@@ -4078,7 +4552,7 @@ app.post('/api/games/:id/scoring-confirm', (req, res) => {
     // The one who agreed first is not looking at the game; the second to
     // agree just ended it. Told, with the result.
     if (opponentId) {
-      pushToUser(opponentId, `Scoring is done${game.title ? ` in ${game.title}` : ''}: ${finished.result}.`, {
+      pushToUser(opponentId, `Scoring is done${titleFor(game.id, opponentId)}: ${finished.result}.`, {
         gameId: game.id,
       });
     }
@@ -4096,7 +4570,7 @@ app.post('/api/games/:id/scoring-confirm', (req, res) => {
     const name = getUsername(color === 'black' ? game.black_user_id : game.white_user_id) ?? 'Your opponent';
     pushToUser(
       opponentId,
-      `${name} agrees with the score${game.title ? ` in ${game.title}` : ''} — check the marks and confirm.`,
+      `${name} agrees with the score${titleFor(game.id, opponentId)} — check the marks and confirm.`,
       { gameId: game.id },
     );
   }
@@ -4126,10 +4600,6 @@ app.post('/api/games/:id/reopen-scoring', (req, res) => {
   }
   if (game.status !== 'finished' || game.end_reason !== 'scoring') {
     fail(res, 400, 'Only a game finished by scoring can be reopened');
-    return;
-  }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
     return;
   }
 
@@ -4165,131 +4635,6 @@ app.post('/api/games/:id/reopen-scoring', (req, res) => {
   res.json({ action: 'confirmed', status: 'scoring', result: null, pendingReopenBy: null });
 });
 
-// A single endpoint drives the whole undo negotiation: in a local game (one
-// account playing both colors) or an AI game (there's no second human to
-// ask) it undoes immediately, same as before. In a remote game between two
-// different accounts, the first call files a request and the *other*
-// player must call this same endpoint to confirm it — calling it again as
-// the original requester cancels the request instead.
-app.post('/api/games/:id/undo', (req, res) => {
-  if (!undoEnabled) {
-    fail(res, 403, 'Undo is turned off');
-    return;
-  }
-  let game = getGameRow(req.params.id);
-  if (!game) {
-    fail(res, 404, 'Game not found');
-    return;
-  }
-
-  const user = requireAuth(req, res);
-  if (!user) {
-    return;
-  }
-  if (!isParticipant(game, user.id)) {
-    fail(res, 403, 'Only players in this game can undo moves');
-    return;
-  }
-
-  // Undo is otherwise allowed regardless of status (e.g. undoing a
-  // resignation), so only block it here if the clock just now — as of this
-  // very check — ran out and ended the game; a pre-existing finished/scoring
-  // status should fall through exactly as before.
-  const statusBeforeTimeoutCheck = game.status;
-  game = withTimeoutCheck(game);
-  if (statusBeforeTimeoutCheck === 'in_progress' && game.status === 'finished') {
-    fail(res, 400, 'Game is not in progress');
-    return;
-  }
-  if (game.pending_reopen_by) {
-    fail(res, 400, 'A redo-scoring request is pending confirmation');
-    return;
-  }
-
-  const lastEvent = db.prepare(`
-    SELECT move_number, event_type, payload FROM events WHERE game_id = ?
-    ORDER BY move_number DESC LIMIT 1
-  `).get(game.id) as { move_number: number; event_type: string; payload: string } | undefined;
-
-  // move_number 0 is the handicap setup, not a player action — nothing to undo past it.
-  if (!lastEvent || lastEvent.event_type === 'HANDICAP') {
-    fail(res, 400, 'Nothing to undo');
-    return;
-  }
-
-  const isImmediate = game.black_user_id === game.white_user_id || isAiOpponentGame(game);
-  const myColor: Color = game.black_user_id === user.id ? 'black' : 'white';
-
-  if (!isImmediate) {
-    if (!game.pending_undo_by) {
-      db.prepare('UPDATE games SET pending_undo_by = ? WHERE id = ?').run(myColor, game.id);
-      broadcastGameUpdate(game.id);
-      res.json({ action: 'requested', pendingUndoBy: myColor });
-      return;
-    }
-    if (game.pending_undo_by === myColor) {
-      db.prepare('UPDATE games SET pending_undo_by = NULL WHERE id = ?').run(game.id);
-      broadcastGameUpdate(game.id);
-      res.json({ action: 'cancelled', pendingUndoBy: null });
-      return;
-    }
-    // Otherwise myColor is the other player, confirming — fall through and perform the undo.
-  }
-
-  const now = Date.now();
-  const moveNumbersToDelete = [lastEvent.move_number];
-
-  // If GNU Go already answered the human's move before Undo was clicked —
-  // a real race, since maybeTriggerAiMove fires immediately after every
-  // move — a plain "undo the last event" would only remove GNU Go's reply
-  // and leave the human's own move in place. Undo both together instead,
-  // landing back at the human's own turn, which is what they actually
-  // wanted to reconsider.
-  if (isAiOpponentGame(game) && lastEvent.event_type === 'MOVE') {
-    const aiColor: Color = isAiUser(game.black_user_id) ? 'black' : 'white';
-    const lastColor = (JSON.parse(lastEvent.payload) as { color?: Color }).color;
-
-    if (lastColor === aiColor) {
-      const precedingEvent = db.prepare(`
-        SELECT event_type FROM events WHERE game_id = ? AND move_number = ?
-      `).get(game.id, lastEvent.move_number - 1) as { event_type: string } | undefined;
-
-      // Don't reach past the human's very first move into the handicap setup.
-      if (precedingEvent && precedingEvent.event_type !== 'HANDICAP') {
-        moveNumbersToDelete.push(lastEvent.move_number - 1);
-      }
-    }
-  }
-
-  for (const moveNumber of moveNumbersToDelete) {
-    db.prepare('DELETE FROM events WHERE game_id = ? AND move_number = ?').run(game.id, moveNumber);
-    db.prepare('DELETE FROM snapshots WHERE game_id = ? AND move_number = ?').run(game.id, moveNumber);
-  }
-  // Whoever's turn it now is gets a freshly-started clock reading from this
-  // moment — there's no historical timing to restore for an undone move.
-  db.prepare('UPDATE games SET status = ?, result = ?, pending_undo_by = NULL, scoring_marks = NULL, scoring_confirmed_by = NULL, updated_at = ?, turn_started_at = ? WHERE id = ?')
-    .run('in_progress', null, now, now, game.id);
-
-  broadcastGameUpdate(game.id);
-  broadcastGamesListUpdate();
-
-  const board = getCurrentBoard(game.id, game.size);
-  const nextMoveNumber = getNextMoveNumber(game.id);
-
-  res.json({
-    action: 'confirmed',
-    board,
-    status: 'in_progress',
-    result: null,
-    currentColor: getCurrentColor(turnMoveNumber(nextMoveNumber, game.handicap)),
-    captures: getCumulativeCaptures(game.id),
-    pendingUndoBy: null,
-  });
-
-  // If what got undone was the AI's own move, it's the AI's turn again —
-  // nothing else would prompt it to move, so ask it to reconsider now.
-  maybeTriggerAiMove(game.id);
-});
 
 app.post('/api/games/:id/resign', (req, res) => {
   let game = getGameRow(req.params.id);
@@ -4308,10 +4653,6 @@ app.post('/api/games/:id/resign', (req, res) => {
     fail(res, 400, 'Game is not in progress');
     return;
   }
-  if (game.pending_undo_by) {
-    fail(res, 400, 'An undo request is pending confirmation');
-    return;
-  }
 
   const { color } = req.body ?? {};
   if (color !== 'black' && color !== 'white') {
@@ -4328,16 +4669,15 @@ app.post('/api/games/:id/resign', (req, res) => {
   res.json({ status: 'finished', result: gameResult });
 });
 
-// Re-fires maybeTriggerAiMove for a game already waiting on GNU Go — for
-// when a human suspects it's genuinely stuck rather than just thinking, most
-// plausibly because a server restart (e.g. a deploy) killed the gnugo
-// process mid-search without ever getting a chance to retry: nothing else
-// re-triggers it, since the trigger points are all human actions (move,
-// pass, resign, create) that already happened. maybeTriggerAiMove's own
-// re-check of whose turn it is after computing a move makes this safe to
-// call even if a first attempt is still genuinely in flight — the queue in
-// gnugo.ts serializes them, and whichever finishes second will see the
-// turn's already moved on and simply do nothing.
+// Re-fires maybeTriggerAiMove for a game already waiting on the computer —
+// for when a human suspects it's genuinely stuck rather than just thinking,
+// most plausibly because the machine running KataGo was off when it was
+// asked: nothing else re-triggers it, since the trigger points are all human
+// actions (move, pass, resign, create) that already happened.
+// maybeTriggerAiMove's own re-check of whose turn it is after computing a
+// move makes this safe to call even if a first attempt is still genuinely in
+// flight — whichever finishes second will see the turn's already moved on
+// and simply do nothing.
 app.post('/api/games/:id/recompute-ai-move', (req, res) => {
   const game = getGameRow(req.params.id);
   if (!game) {
@@ -4362,7 +4702,7 @@ app.post('/api/games/:id/recompute-ai-move', (req, res) => {
   const currentColor = getCurrentColor(turnMoveNumber(moveNumber, game.handicap));
   const colorUserId = currentColor === 'black' ? game.black_user_id : game.white_user_id;
   if (!isAiUser(colorUserId)) {
-    fail(res, 400, game.katago_rank ? "It isn't KataGo's turn" : "It isn't GNU Go's turn");
+    fail(res, 400, "It isn't KataGo's turn");
     return;
   }
 
@@ -4402,6 +4742,7 @@ app.post('/api/games/:id/end', (req, res) => {
   const now = Date.now();
   db.prepare('UPDATE games SET status = ?, end_reason = ?, updated_at = ? WHERE id = ?')
     .run('finished', 'ended', now, game.id);
+  pruneFinishedSnapshots(game.id, game.size, game.handicap);
 
   broadcastGameUpdate(game.id);
   broadcastGamesListUpdate();

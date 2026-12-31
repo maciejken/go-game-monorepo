@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Stored boards are a cache of what replaying the log produces, and
-// scripts/prune-snapshots.mjs deletes them for finished games. This checks
-// the two things that has to be true for that to be safe: review mode
-// reads the same either way, and the superko rule still bites when there
-// is nothing stored to compare against.
+// Stored boards are a cache of what replaying the log produces, and a game
+// that finishes keeps only its last — the server prunes the rest, and
+// scripts/prune-snapshots.mjs catches up the games that finished before it
+// did. This checks what has to be true for that to be safe: the boards it
+// deletes were reproducible, review mode reads the same either way, and the
+// superko rule still bites when there is nothing stored to compare
+// against.
 //
 //   node scripts/check-server-replay.mjs <baseUrl> <dbPath>
 //
@@ -59,6 +61,14 @@ function pruneStoredBoards(gameId) {
   return removed;
 }
 
+// And every last one of them, which is further than anything does in
+// earnest: a game left with nothing but its log.
+function clearStoredBoards(gameId) {
+  const db = new Database(dbPath);
+  db.prepare('DELETE FROM snapshots WHERE game_id = ?').run(gameId);
+  db.close();
+}
+
 const username = `rp${Date.now().toString(36).slice(-6)}`;
 await call('POST', '/api/auth/register', { username, password: 'password123' });
 
@@ -97,27 +107,29 @@ for (const [color, x, y] of [...opening, ...quiet]) {
   const response = await call('POST', `/api/games/${played.id}/moves`, { x, y, color });
   expect(response.status < 400, `playing out the finished game: ${color} ${x},${y} (${response.body?.error})`);
 }
-await call('POST', `/api/games/${played.id}/pass`, { color: 'white' });
-await call('POST', `/api/games/${played.id}/pass`, { color: 'black' });
-await call('POST', `/api/games/${played.id}/finalize-scoring`, { deadPoints: [], sekiPoints: [] });
-
-const historyBefore = (await call('GET', `/api/games/${played.id}/history`)).body;
-const stateBefore = (await call('GET', `/api/games/${played.id}`)).body;
-expect(historyBefore?.moves?.length > 0, 'the finished game has no history to compare');
-
 // The point of the exercise: what the replay produces has to equal what
 // was stored at the time, position for position. Comparing the history
 // with itself before and after pruning would pass just as happily with a
 // replay that is wrong in the same way twice.
+//
+// It happens here, while the game is still being played and still has
+// every board it wrote, because finishing it is what deletes them.
+const inPlay = (await call('GET', `/api/games/${played.id}/history`)).body;
+expect(inPlay?.moves?.length > 0, 'the game has no history to compare');
+
+let storedInPlay = 0;
+let lastStoredMove = -1;
 {
   const db = new Database(dbPath, { readonly: true });
   const snapshots = db
     .prepare('SELECT move_number, state FROM snapshots WHERE game_id = ? ORDER BY move_number')
     .all(played.id);
   db.close();
-  expect(snapshots.length > 0, 'the finished game stored no boards to compare against');
+  expect(snapshots.length > 1, `the game stored ${snapshots.length} boards, too few to be pruned to one`);
+  storedInPlay = snapshots.length;
+  lastStoredMove = snapshots.at(-1)?.move_number ?? -1;
   for (const snapshot of snapshots) {
-    const entry = historyBefore.moves.find((move) => move.moveNumber === snapshot.move_number);
+    const entry = inPlay.moves.find((move) => move.moveNumber === snapshot.move_number);
     expect(
       entry !== undefined && JSON.stringify(entry.board) === snapshot.state,
       `move ${snapshot.move_number}: the replayed board differs from the one that was stored`,
@@ -125,8 +137,28 @@ expect(historyBefore?.moves?.length > 0, 'the finished game has no history to co
   }
 }
 
-const removed = pruneStoredBoards(played.id);
-expect(removed > 0, 'nothing was stored to prune');
+await call('POST', `/api/games/${played.id}/pass`, { color: 'white' });
+await call('POST', `/api/games/${played.id}/pass`, { color: 'black' });
+await call('POST', `/api/games/${played.id}/finalize-scoring`, { deadPoints: [], sekiPoints: [] });
+
+// Finishing the game is what prunes it, and only because the server
+// replayed the log first and found every board it deletes reproducible.
+{
+  const db = new Database(dbPath, { readonly: true });
+  const left = db
+    .prepare('SELECT move_number FROM snapshots WHERE game_id = ? ORDER BY move_number')
+    .all(played.id);
+  db.close();
+  expect(left.length === 1, `finishing the game left ${left.length} of ${storedInPlay} stored boards, expected 1`);
+  expect(left[0]?.move_number === lastStoredMove, 'the board kept is not the last one that was stored');
+}
+
+const historyBefore = (await call('GET', `/api/games/${played.id}/history`)).body;
+const stateBefore = (await call('GET', `/api/games/${played.id}`)).body;
+expect(historyBefore?.moves?.length > 0, 'the finished game has no history to compare');
+
+// With the last board gone as well, the log is all there is.
+clearStoredBoards(played.id);
 
 const historyAfter = (await call('GET', `/api/games/${played.id}/history`)).body;
 expect(

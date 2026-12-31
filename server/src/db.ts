@@ -34,6 +34,22 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 
+  -- The log is the source of truth: a board is replayed from it rather than
+  -- read from a stored position, so every game opened and every move played
+  -- asks this table for one game's rows. The primary key above is the rowid
+  -- and indexes nothing else, so each of those asks was a scan of every
+  -- event of every game, plus a temporary sort for the ORDER BY. With the
+  -- index they are a seek: SCAN becomes SEARCH, the sort goes (the index is
+  -- already in move order), and MAX(move_number) — asked on every move, to
+  -- number the next one — is answered from the index without reading the
+  -- table at all.
+  --
+  -- The cost is one more B-tree insert per event written, against a read on
+  -- every board, and the first start after this ships builds it over the
+  -- events already there. Nothing depends on it being present: it changes
+  -- how the same rows are found, and DROP INDEX puts things back.
+  CREATE INDEX IF NOT EXISTS events_game_move ON events(game_id, move_number);
+
   CREATE TABLE IF NOT EXISTS snapshots (
     game_id TEXT NOT NULL,
     move_number INTEGER NOT NULL,
@@ -85,6 +101,20 @@ db.exec(`
     PRIMARY KEY (game_id, tag_key)
   );
 
+  -- What each player calls a game. One row per (game, viewer), exactly as
+  -- game_tags is keyed, because a title is the same sort of thing as a tag:
+  -- something a person wrote for themselves. It used to be one title on the
+  -- games row, shared by both players and readable by anyone who could load
+  -- the game — which made it content one person wrote and another was shown.
+  -- Nobody sees anybody else's any more.
+  CREATE TABLE IF NOT EXISTS game_titles (
+    game_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+  );
+
   -- One saved new-game configuration per user, for the iOS app's shake-to-
   -- play gesture: shaking creates a game from this rather than walking
   -- through the new-game form. Server-side rather than device-local so it
@@ -123,13 +153,20 @@ db.exec(`
   -- the clients can offer them back sorted by popularity. Separate from
   -- game_tags because it outlives the games themselves: deleting the one
   -- game a tag was used on shouldn't erase the tag from the user's own
-  -- vocabulary. is_public records how they last added it, which is what a
-  -- suggestion re-adds it as.
+  -- vocabulary. Taking one's own tag off the last game that has it does.
+  --
+  -- kind is what sort of tag the word is, and this row is the only place
+  -- it is recorded: 'arena' for the family a game belongs to (one to a
+  -- game, and what a progress chart is drawn of), 'other' for anything
+  -- else. It lives here rather than on each game_tags row because a word
+  -- is one sort of tag everywhere or nowhere — moving it between the two
+  -- is one update here, not one per game — and because a copy per game is
+  -- a copy that can drift.
   CREATE TABLE IF NOT EXISTS user_tags (
     user_id TEXT NOT NULL,
     tag_key TEXT NOT NULL,
     tag TEXT NOT NULL,
-    is_public INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'other',
     use_count INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, tag_key)
@@ -175,33 +212,6 @@ db.exec(`
   -- places — the username search and the invite guard — so that to the
   -- blocked person it is indistinguishable from someone who has turned
   -- invitations off for everyone.
-  -- How long each GNU Go move took, broken into the phases that make it
-  -- up, when GNUGO_DEBUG_PERFORMANCE is on. Its own table rather than a
-  -- field on the event: the event log is what games are rebuilt from and
-  -- what the replay check verifies, and measurements have no business in
-  -- it. Nothing reads this but the report, and dropping the table costs
-  -- nothing.
-  CREATE TABLE IF NOT EXISTS gnugo_timings (
-    game_id TEXT NOT NULL,
-    move_number INTEGER NOT NULL,
-    level INTEGER NOT NULL,
-    board_size INTEGER NOT NULL,
-    moves_replayed INTEGER NOT NULL,
-    -- Waiting for another game's move: one queue serves the whole server.
-    queue_wait_ms INTEGER NOT NULL,
-    -- Starting the process and telling it the rules.
-    setup_ms INTEGER NOT NULL,
-    -- Replaying the game into it, which grows with every move played.
-    replay_ms INTEGER NOT NULL,
-    -- Thinking.
-    genmove_ms INTEGER NOT NULL,
-    total_ms INTEGER NOT NULL,
-    -- utime+stime from /proc, so NULL anywhere that isn't Linux.
-    cpu_ms INTEGER,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (game_id, move_number)
-  );
-
   CREATE TABLE IF NOT EXISTS blocked_users (
     blocker_id TEXT NOT NULL,
     blocked_id TEXT NOT NULL,
@@ -237,16 +247,12 @@ if (!gamesColumns.has('handicap')) {
 if (!gamesColumns.has('title')) {
   db.exec('ALTER TABLE games ADD COLUMN title TEXT');
 }
-// Participant assignment (who may act as black/white) and the in-flight
-// undo request/confirm flow between two different players.
+// Participant assignment: who may act as black and who as white.
 if (!gamesColumns.has('black_user_id')) {
   db.exec('ALTER TABLE games ADD COLUMN black_user_id TEXT');
 }
 if (!gamesColumns.has('white_user_id')) {
   db.exec('ALTER TABLE games ADD COLUMN white_user_id TEXT');
-}
-if (!gamesColumns.has('pending_undo_by')) {
-  db.exec('ALTER TABLE games ADD COLUMN pending_undo_by TEXT');
 }
 // Time control: NULL main_time_seconds means unlimited (no clock at all).
 // Byoyomi covers all timed presets uniformly — "correspondence" is just
@@ -285,10 +291,8 @@ if (!gamesColumns.has('turn_started_at')) {
 if (!gamesColumns.has('end_reason')) {
   db.exec('ALTER TABLE games ADD COLUMN end_reason TEXT');
 }
-// Mirrors pending_undo_by's request/confirm negotiation, but for reopening
-// a finished game back into the scoring phase — kept separate from
-// pending_undo_by since the two are conceptually different actions that
-// could otherwise collide on the same column.
+// One player asks to reopen a finished game back into the scoring phase and
+// the other confirms; this holds who asked.
 if (!gamesColumns.has('pending_reopen_by')) {
   db.exec('ALTER TABLE games ADD COLUMN pending_reopen_by TEXT');
 }
@@ -367,13 +371,175 @@ if (!gameTagColumns.has('user_id')) {
 
   // Seed each user's vocabulary from the tags they just inherited, so the
   // suggestion list isn't empty on the first run after this migration.
+  //
+  // Writes `kind`, which came later than this block: on a database old
+  // enough to reach here, user_tags is already the current shape, because
+  // CREATE TABLE above made it. (It spelled is_public when this was
+  // written; the column was dropped with public tags.)
   db.exec(`
-    INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, is_public, use_count, updated_at)
-    SELECT user_id, tag_key, MIN(tag), 0, COUNT(*), MAX(created_at)
+    INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at)
+    SELECT user_id, tag_key, MIN(tag), 'other', COUNT(*), MAX(created_at)
     FROM game_tags
     WHERE user_id != ''
     GROUP BY user_id, tag_key;
   `);
+}
+
+// Tags were briefly public (one row everyone who could see the game saw) or
+// personal. Public tags are gone: every tag is its owner's own, which is
+// what the progress charts always treated them as, and what a tag on a game
+// kept on the phone has always been. In their place a tag has a kind, held
+// once in the owner's vocabulary (see user_tags above).
+//
+// Each public tag becomes personal to every human player of its game, so
+// nobody loses sight of a tag they can see today — the same fan-out the
+// migration above did, for the same reason. A public tag on a game with no
+// human player at all has nobody to belong to any more and is dropped;
+// those games predate accounts, and the tag was only ever visible because
+// it was public.
+//
+// Both tables are rebuilt rather than altered: is_public is being removed,
+// and the kind replacing it is not a rename of it — every existing tag
+// becomes 'other', since which of them is meant to be an arena is a
+// judgement only the player can make.
+const gameTagKindColumns = new Set(
+  (db.prepare('PRAGMA table_info(game_tags)').all() as { name: string }[]).map((column) => column.name),
+);
+if (gameTagKindColumns.has('is_public')) {
+  const aiUserIds = new Set(
+    (
+      db
+        .prepare("SELECT id FROM users WHERE username IN ('gnugo', 'katago')")
+        .all() as { id: string }[]
+    ).map((row) => row.id),
+  );
+  db.exec(`
+    CREATE TABLE game_tags_new (
+      game_id TEXT NOT NULL,
+      tag_key TEXT NOT NULL,
+      tag TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (game_id, tag_key, user_id)
+    );
+  `);
+  const legacy = db.prepare('SELECT game_id, tag_key, tag, user_id, is_public, created_at FROM game_tags').all() as {
+    game_id: string;
+    tag_key: string;
+    tag: string;
+    user_id: string;
+    is_public: number;
+    created_at: number;
+  }[];
+  const gameOwners = db.prepare('SELECT black_user_id, white_user_id FROM games WHERE id = ?');
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO game_tags_new (game_id, tag_key, tag, user_id, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  const migrate = db.transaction(() => {
+    for (const row of legacy) {
+      if (row.user_id !== '') {
+        insert.run(row.game_id, row.tag_key, row.tag, row.user_id, row.created_at);
+        continue;
+      }
+      const owners = gameOwners.get(row.game_id) as
+        | { black_user_id: string | null; white_user_id: string | null }
+        | undefined;
+      const humans = [owners?.black_user_id, owners?.white_user_id].filter(
+        (id): id is string => id != null && !aiUserIds.has(id),
+      );
+      for (const userId of new Set(humans)) {
+        insert.run(row.game_id, row.tag_key, row.tag, userId, row.created_at);
+      }
+    }
+  });
+  migrate();
+  db.exec('DROP TABLE game_tags; ALTER TABLE game_tags_new RENAME TO game_tags;');
+}
+
+// The vocabulary's half of the same change. use_count and the casing are
+// carried over untouched; only how the tag was last shared is dropped, and
+// every tag starts out an ordinary one.
+const userTagColumns = new Set(
+  (db.prepare('PRAGMA table_info(user_tags)').all() as { name: string }[]).map((column) => column.name),
+);
+if (userTagColumns.has('is_public')) {
+  db.exec(`
+    CREATE TABLE user_tags_new (
+      user_id TEXT NOT NULL,
+      tag_key TEXT NOT NULL,
+      tag TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'other',
+      use_count INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, tag_key)
+    );
+    INSERT INTO user_tags_new (user_id, tag_key, tag, kind, use_count, updated_at)
+      SELECT user_id, tag_key, tag, 'other', use_count, updated_at FROM user_tags;
+    DROP TABLE user_tags;
+    ALTER TABLE user_tags_new RENAME TO user_tags;
+  `);
+
+  // A public tag the fan-out above handed to a player may be one their
+  // vocabulary never held: it was the other player who wrote it. Seeding
+  // again picks those up, so every tag a player can now see is a tag they
+  // can offer back.
+  db.exec(`
+    INSERT OR IGNORE INTO user_tags (user_id, tag_key, tag, kind, use_count, updated_at)
+    SELECT user_id, tag_key, MIN(tag), 'other', COUNT(*), MAX(created_at)
+    FROM game_tags
+    GROUP BY user_id, tag_key;
+  `);
+}
+
+// A game's title was one row on `games`, written by either player and
+// served to anyone who could load the game. Titles are now each player's
+// own, held in game_titles above.
+//
+// Every existing title becomes the title of each human player of its game,
+// so nobody loses sight of a name they can read today — the same fan-out
+// public tags got, for the same reason. A title on a game with no human
+// player at all has nobody to belong to and is left behind; those games
+// predate accounts.
+//
+// Each title is cleared from `games` as it is handed over, and that is what
+// says the migration has run — the same trick the favourite_tag migration
+// below uses, and for the same reason. Keying on "game_titles is empty"
+// instead would resurrect every title the moment somebody deleted all of
+// theirs, which is the one thing a migration must never do.
+const splitTitles = db
+  .prepare("SELECT COUNT(*) AS count FROM games WHERE title IS NOT NULL AND title != ''")
+  .get() as { count: number };
+if (splitTitles.count > 0) {
+  const aiTitleUserIds = new Set(
+    (
+      db
+        .prepare("SELECT id FROM users WHERE username IN ('gnugo', 'katago')")
+        .all() as { id: string }[]
+    ).map((row) => row.id),
+  );
+  const titled = db
+    .prepare("SELECT id, title, black_user_id, white_user_id, updated_at FROM games WHERE title IS NOT NULL AND title != ''")
+    .all() as {
+    id: string;
+    title: string;
+    black_user_id: string | null;
+    white_user_id: string | null;
+    updated_at: number;
+  }[];
+  const insertTitle = db.prepare(
+    'INSERT OR IGNORE INTO game_titles (game_id, user_id, title, updated_at) VALUES (?, ?, ?, ?)',
+  );
+  db.transaction(() => {
+    for (const row of titled) {
+      const humans = [row.black_user_id, row.white_user_id].filter(
+        (id): id is string => id != null && !aiTitleUserIds.has(id),
+      );
+      for (const userId of new Set(humans)) {
+        insertTitle.run(row.id, userId, row.title, row.updated_at);
+      }
+    }
+    db.prepare("UPDATE games SET title = NULL WHERE title IS NOT NULL").run();
+  })();
 }
 
 // Per-game GNU Go difficulty (1-10, GTP --level) — NULL means "use the
@@ -416,6 +582,35 @@ if (!gamesColumns.has('invited_user_id')) {
 if (!gamesColumns.has('invite_status')) {
   db.exec('ALTER TABLE games ADD COLUMN invite_status TEXT');
 }
+
+// The game this one was continued from (Continue playing, and the branch a
+// review hint starts): NULL for a game begun from an empty board. A game
+// with a parent is a variation of it — somewhere to try a different move —
+// so it is not counted as a result in the progress series, and it is what
+// links a game to the one it came out of.
+if (!gamesColumns.has('continued_from')) {
+  db.exec('ALTER TABLE games ADD COLUMN continued_from TEXT');
+}
+
+// Which move of that game it was continued from, counting the way the
+// review does. NULL for a game with no parent, and also for every variation
+// made before this column existed — the branch point was not written down
+// then and cannot be worked out afterwards once the new game has moves of
+// its own, so those keep saying only that they came from somewhere.
+if (!gamesColumns.has('continued_from_move')) {
+  db.exec('ALTER TABLE games ADD COLUMN continued_from_move INTEGER');
+}
+
+// Taking back a move, keeping games on a device as they go and the record of
+// what that deleted are all gone, so what they left behind goes with them.
+// Dropped rather than left in place: a column nobody reads is a question
+// every reader of this file has to answer again.
+for (const column of ['pending_undo_by', 'origin', 'device_updated_at']) {
+  if (gamesColumns.has(column)) {
+    db.exec(`ALTER TABLE games DROP COLUMN ${column}`);
+  }
+}
+db.exec('DROP TABLE IF EXISTS deleted_games');
 
 // What a report is about, copied at the time (see the reports table above).
 // NULL for reports made before they were kept, which fall back to the live
@@ -526,3 +721,33 @@ if (taggedFavourites.length > 0) {
   });
   convert();
 }
+
+// Indexes on the games table, last: every column below was added by one of
+// the ALTER TABLE migrations above, so an index named here cannot be part
+// of the CREATE TABLE block — on a fresh database those columns do not
+// exist yet when that block runs.
+//
+// The list of games is read far more than anything else on this server, and
+// it is read by who is in the game and shown newest first. Without these,
+// both of those were a scan of every game.
+//
+//   black_user_id, white_user_id — separately, not as a pair: the filter is
+//     "black is me OR white is me", and an OR across two columns cannot use
+//     one index on both. Two single-column indexes let SQLite take each
+//     side and union them (its MULTI-INDEX OR), which is what the query
+//     plan shows it doing.
+//   created_at — the order the list is in. For the unfiltered list this
+//     turns the whole thing into an index scan that stops at the page's
+//     last row instead of sorting every game. (With the OR above a sort
+//     remains, since the rows arrive from two index searches — but it is a
+//     sort of one person's games rather than a scan of everyone's.)
+//
+// updated_at deliberately has none: nothing orders games by it. The list is
+// ordered by created_at on purpose, so that a correspondence game answered
+// after a week does not jump to the top and turn the order into a record of
+// activity rather than of games.
+db.exec(`
+  CREATE INDEX IF NOT EXISTS games_black_user ON games(black_user_id);
+  CREATE INDEX IF NOT EXISTS games_white_user ON games(white_user_id);
+  CREATE INDEX IF NOT EXISTS games_created_at ON games(created_at);
+`);

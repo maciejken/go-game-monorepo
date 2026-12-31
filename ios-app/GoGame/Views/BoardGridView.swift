@@ -26,6 +26,9 @@ struct BoardGridView: View {
     // board dims (without blurring or desaturating it) while the marked
     // group stays exactly as sharp as it always was.
     var sekiHighlightPoints: Set<String> = []
+    // Point keys of stones a suggestion of dead stones is not sure about —
+    // each gets a thin ring, which goes once the person decides about it.
+    var uncertainPoints: Set<String> = []
     // The "confirm moves" feature's not-yet-submitted point — rendered as a
     // dimmed stone of pendingMoveColor, mirrors client/src/App.css's
     // .go-stone--pending.
@@ -37,6 +40,10 @@ struct BoardGridView: View {
     // at the point being named.
     var highlightColumn: Int?
     var highlightRow: Int?
+    /// Green for the coordinate field, which only ever shows a point it has
+    /// already accepted. Aiming with the turn button sets its own: yellow
+    /// while the thumb is still choosing, then the answer.
+    var highlightColor: Color = .green
     let onTap: (Int, Int) -> Void
 
     private let woodColor = Color(red: 0.863, green: 0.718, blue: 0.447)
@@ -63,9 +70,6 @@ struct BoardGridView: View {
                                 with: .color(.black.opacity(0.55))
                             )
                         }
-                        // The same system green as the entry field's valid
-                        // tick, so the lines and the icon read as one signal.
-                        let highlightColor = Color.green
                         if let highlightColumn, highlightColumn >= 0, highlightColumn < size {
                             let pos = cell / 2 + CGFloat(highlightColumn) * cell
                             context.stroke(
@@ -230,6 +234,12 @@ struct BoardGridView: View {
                     stoneShape(stone)
                         .padding(cell * 0.06)
                         .opacity(isDead ? 0.35 : 1)
+                    if uncertainPoints.contains(key) {
+                        Circle()
+                            .strokeBorder(Color.orange, lineWidth: max(1.5, cell * 0.08))
+                            .padding(cell * 0.02)
+                            .allowsHitTesting(false)
+                    }
                     if lastMove?.x == x, lastMove?.y == y {
                         Circle()
                             .fill(stone == .black ? Color.white : Color.black)

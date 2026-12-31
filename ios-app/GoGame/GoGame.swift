@@ -18,6 +18,9 @@ struct GoGameApp: App {
                 // Every Toggle in the app, set once here.
                 .toggleStyle(.igo5Switch)
                 .environment(deepLinkRouter)
+                // One answer about the server for every screen, watched
+                // rather than rediscovered — see Connectivity.
+                .environment(Connectivity.shared)
                 .onOpenURL { url in
                     deepLinkRouter.handle(url)
                 }

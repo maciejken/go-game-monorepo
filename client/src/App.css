@@ -147,6 +147,11 @@
   max-width: 320px;
 }
 
+/* Side by side and equal, so the two choices are the same shape. */
+.dialog-modal .modal-actions .btn {
+  flex: 1;
+}
+
 .dialog-message {
   display: flex;
   align-items: flex-start;
@@ -157,13 +162,22 @@
   flex-shrink: 0;
 }
 
+/* Left-aligned, with the first line level with the 28px icon however tall
+   the line is. The extra 1px centres the capitals on the circle: letters
+   sit high in their line box. */
 .dialog-message p {
   margin: 0;
+  padding-top: calc((28px - 1lh) / 2 + 1px);
+  text-align: left;
 }
 
 .go-footer {
   bottom: 0;
-  height: 61px;
+  /* 61px while a game is being played; a finished one adds the line
+     saying who won, and the bar grows by that line rather than
+     cropping it. The board's own bottom padding (85px) already
+     clears the taller bar. */
+  min-height: 61px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -200,10 +214,37 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
+  box-sizing: border-box;
   width: 100%;
-  max-width: 320px;
+  /* The column, plus the padding either side of it. */
+  max-width: calc(var(--column-width) + 40px);
   margin: 48px auto;
   padding: 0 20px;
+}
+
+/* Every text field on the site, in the buttons' own box: 12px radius, 1.5px
+   border and about the same height. :where() keeps the specificity at zero,
+   so a field that needs something of its own (the password's room for its
+   eye, the search's width) just says so. 16px, because iOS Safari zooms the
+   page into anything smaller. */
+:where(input[type='text'], input[type='password'], input[type='search'], textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.25;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1.5px solid color-mix(in srgb, var(--text-h) 25%, transparent);
+  border-radius: 12px;
+}
+
+/* The outline colour, not the yellow: a yellow line on white can't be seen. */
+:where(input[type='text'], input[type='password'], input[type='search'], textarea):focus {
+  border-color: var(--igo5-outline);
+  outline: 1.5px solid var(--igo5-outline);
+  outline-offset: 0;
 }
 
 .auth-form {
@@ -215,6 +256,7 @@
 
 .profile-fields {
   width: 100%;
+  text-align: left;
   display: grid;
   grid-template-columns: auto 1fr;
   column-gap: 12px;
@@ -237,6 +279,7 @@
   gap: 4px;
   font-size: 13px;
   color: var(--text);
+  text-align: left;
 }
 
 /* A radio or tick box belongs beside its text, not under it — which is
@@ -264,14 +307,13 @@
 }
 
 .auth-form textarea {
-  font: inherit;
-  font-size: 15px;
   resize: vertical;
 }
 
 .opponent-field {
   position: relative;
   flex: 1;
+  min-width: 0;
   display: flex;
 }
 
@@ -324,12 +366,12 @@
 
 .password-field input {
   flex: 1;
-  padding-right: 32px;
+  padding-right: 44px;
 }
 
 .password-toggle {
   position: absolute;
-  right: 4px;
+  right: 10px;
   top: 50%;
   transform: translateY(-50%);
   appearance: none;
@@ -343,11 +385,14 @@
   cursor: pointer;
 }
 
-.auth-switch {
+/* "Forgot password?": a link rather than one of the buttons, as it is a
+   plain row in the iOS app. */
+.auth-link {
   appearance: none;
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--igo5-outline);
+  text-decoration: underline;
   font: inherit;
   cursor: pointer;
 }
@@ -381,9 +426,12 @@
   flex-shrink: 0;
 }
 
-.modal-form-row select,
-.modal-form-row input {
+.modal-form-row select {
   font: inherit;
+}
+
+.modal-form-row > input {
+  flex: 1;
 }
 
 /* Board size, handicap, and color: full-width controls stacked under their
@@ -488,7 +536,7 @@
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  max-width: 380px;
+  max-width: var(--column-width);
 }
 
 .game-list li {
@@ -611,7 +659,7 @@
   background: color-mix(in srgb, var(--text-h) 8%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  color: var(--text-h);
+  color: var(--igo5-outline);
 }
 
 .btn-destructive {
@@ -624,7 +672,7 @@
   flex-direction: column;
   gap: 12px;
   width: 100%;
-  max-width: 320px;
+  max-width: var(--column-width);
   margin: 16px auto;
 }
 
@@ -755,6 +803,16 @@
 .go-move-chain-stone--current {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* The game this one was continued from and the ones continued from it:
+   several links on their own lines rather than a sentence, since there can
+   be more than one and each is a place to go. */
+.go-game-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
 }
 
 .go-actions {
@@ -890,6 +948,18 @@
 /* Tapping the turn-marker stone opens a balloon with the turn actions
    (Undo/Pass/Resign) instead of showing them inline — keeps the footer
    compact on narrow/mobile screens. */
+/* The turn button, with the cancel button beside it while a move awaits
+   confirmation, spaced like the result button and its chevrons. */
+.footer-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cancel-slot {
+  width: 32px;
+}
+
 .go-turn-menu {
   position: relative;
 }
@@ -999,11 +1069,12 @@
   gap: 4px;
 }
 
-/* Compact standard-notation result (e.g. "W+6.5") in a circle filled with
-   the winner's color, like the iOS footer's result button — a touch bigger
-   than the 44px turn marker since it also holds text. The size stays fixed
-   whatever the score's length; --long shrinks the text instead ("W+123.5"),
-   so the footer's center slot never changes width. */
+/* The margin alone (e.g. "6.5"), or a clock/flag for a game that ended
+   without one, in a circle filled with the winner's color — like the iOS
+   footer's result button, and a touch bigger than the 44px turn marker
+   since it also holds text. The size stays fixed whatever the score's
+   length; --long shrinks the text instead ("123.5"), so the footer's
+   center slot never changes width. */
 .footer-result {
   appearance: none;
   width: 52px;
@@ -1012,7 +1083,7 @@
   border-radius: 50%;
   font: inherit;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 20px;
   white-space: nowrap;
   display: flex;
   align-items: center;
@@ -1034,7 +1105,14 @@
 }
 
 .footer-result--long {
-  font-size: 11px;
+  font-size: 15px;
+}
+
+/* Who won, under the button that says by how much. Quiet — it is the
+   caption to the button, not a headline of its own. */
+.footer-winner {
+  font-size: 13px;
+  color: #3a3a3a;
 }
 
 .footer-result--static {
@@ -1055,16 +1133,16 @@
   flex-shrink: 0;
 }
 
-/* A tag that is on the game for both players, rather than one person's
-   own: tinted, and carrying the mark the suggestion list uses. */
-.tag-chip--shared {
-  background: var(--accent-bg, rgba(9, 105, 218, 0.12));
-  border-color: var(--accent-border, rgba(9, 105, 218, 0.4));
-}
-
-.tag-chip-shared {
-  margin-left: 4px;
-  opacity: 0.7;
+/* The arena: the one tag that says which family of games this is one of.
+   It wears the brand yellow with an ink label — the one treatment that
+   says "this is the one that matters" (see the design system; ink on this
+   yellow reads at about 13:1, the yellow as a foreground at about 1.4:1,
+   so it is a fill and never a text colour). An accent tint was tried first
+   and could not be told from a plain chip at chip size. */
+.tag-chip--arena {
+  background: #ffd43b;
+  border-color: #ffd43b;
+  color: #111111;
 }
 
 .capture-count {
@@ -1312,62 +1390,19 @@
   background: #0a0a0a;
 }
 
-/* Self-hosted DSEG7-Classic (SIL OFL 1.1 — see
-   public/fonts/dseg7-classic/LICENSE.txt), a seven-segment "digital clock"
-   style font used only for the level number below. */
-@font-face {
-  font-family: 'DSEG7-Classic';
-  src:
-    url('/fonts/dseg7-classic/DSEG7Classic-Regular.woff2') format('woff2'),
-    url('/fonts/dseg7-classic/DSEG7Classic-Regular.woff') format('woff');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* Fourteen-segment sibling of the above (SIL OFL 1.1 — see
-   public/fonts/dseg14-classic/LICENSE.txt) — DSEG7 has no segments to form
-   letters, so level 10 switches to this one to render as a single "X"
-   instead of two digits. */
-@font-face {
-  font-family: 'DSEG14-Classic';
-  src:
-    url('/fonts/dseg14-classic/DSEG14Classic-Regular.woff2') format('woff2'),
-    url('/fonts/dseg14-classic/DSEG14Classic-Regular.woff') format('woff');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* GNU Go's current search level, shown on the footer turn marker while
-   it's the AI's turn — normally just its configured difficulty, but a
-   slow position can force a step down (see ai_current_level server-side),
-   so this is the one place a human can see that happening live. */
-.go-stone-level {
+/* The tick on the turn button's stone while it confirms a move. */
+.go-stone-confirm {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  font-family: 'DSEG7-Classic', monospace;
-  font-size: 13px;
-  line-height: 1;
-  pointer-events: none;
 }
 
-/* The footer turn marker is a 44px stone, not a board-sized one. */
-.go-turn-toggle .go-stone-level {
-  font-size: 22px;
-}
-
-.go-stone-level--ten {
-  font-family: 'DSEG14-Classic', monospace;
-}
-
-.go-stone--black .go-stone-level {
+.go-stone--black .go-stone-confirm {
   color: #ffffff;
 }
 
-.go-stone--white .go-stone-level {
+.go-stone--white .go-stone-confirm {
   color: #0a0a0a;
 }
 
@@ -1381,15 +1416,8 @@
 }
 
 .game-search {
-  font: inherit;
-  font-size: 15px;
   width: 100%;
-  max-width: 420px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: inherit;
+  max-width: var(--column-width);
 }
 
 .tag-chips {
@@ -1486,6 +1514,15 @@
   white-space: nowrap;
 }
 
+/* The star that names a game's arena, on the chip it is about. Flat rather
+   than the round filled button the × wears: it is a state being toggled,
+   not an action with consequences. */
+.tag-chip-arena {
+  background: none;
+  width: auto;
+  font-size: 12px;
+}
+
 .tag-chip--new {
   border-color: var(--accent);
   color: var(--accent);
@@ -1497,13 +1534,9 @@
   cursor: default;
 }
 
-.tag-chip-shared {
-  font-size: 11px;
-}
-
 /* Stacked, because the two buttons underneath are the choice being made:
-   Share puts the tag on the game for both players, Add keeps it to this
-   user. */
+   Arena makes the word the family this game belongs to, Add makes it an
+   ordinary label. */
 .tag-form--new {
   flex-direction: column;
   align-items: stretch;
@@ -1569,15 +1602,7 @@
 }
 
 .tag-form input {
-  font: inherit;
-  font-size: 15px;
   flex: 1;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: inherit;
 }
 
 /* The favourite toggle in the Title & tags modal sits against the right
@@ -1593,72 +1618,103 @@
 
 /* The result modal, mirroring the iOS app's result sheet. */
 .result-modal {
-  max-width: min(420px, 90vw);
+  gap: 16px;
+  width: min(340px, 90vw);
+  box-sizing: border-box;
   text-align: center;
+}
+
+.result-modal p {
+  margin: 0;
+}
+
+.result-heading,
+.result-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .result-modal h3 {
   text-align: center;
 }
 
-/* Each player's name-and-details column is centred against the stones'
-   own centre line, so extra detail lines grow either side of the stones
-   rather than pushing them off that axis. */
+/* Each player takes only the width their text needs, so the names sit close
+   with just "vs" between them, all three on the name's line. */
 .result-players {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  gap: 8px;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.result-vs {
+  color: var(--text);
 }
 
 .result-player {
   display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+}
+
+.result-column {
+  display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.result-detail {
-  font-size: 0.85em;
-  color: var(--text);
-}
-
-.result-setup {
-  margin: 0;
-}
-
-/* Sized to fit a three-digit score (e.g. "182.5") without ellipsizing.
-   Empty for a resignation or timeout, which has no score to show. */
+/* The small colour marker, centred on the name's 20px line. */
 .result-stone {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
-  width: 52px;
-  height: 52px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-top: 4px;
   border-radius: 50%;
-  border: 1px solid rgba(128, 128, 128, 0.5);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
+  border: 1px solid color-mix(in srgb, var(--text-h) 35%, transparent);
 }
 
 .result-stone--black {
   background: #000;
-  color: #fff;
 }
 
 .result-stone--white {
   background: #fff;
-  color: #000;
-  /* The gap between the two stones is wider than the gap between a stone
-     and its own player's column, so each stone reads as belonging to the
-     name beside it. */
-  margin-left: 12px;
 }
 
-/* Shown above the board when GNU Go timed out on a position, with the
+.result-detail {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.result-points {
+  margin-top: 4px;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-continue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.result-continue p {
+  text-align: left;
+}
+
+.result-modal a.btn {
+  text-decoration: none;
+}
+
+/* Shown above the board when the computer timed out on a position, with the
    nudge that is otherwise only in the menu. Mirrors the iOS notice:
    enough colour to be noticed over a board, not enough to read as an
    error — nothing is broken, the engine just gave up on one position. */
@@ -1704,99 +1760,15 @@
   color: inherit;
 }
 
-/* The GNU Go performance report. A debug screen behind a server flag, so
-   it is plain: numbers, a chart, and a table saying the same thing for
-   anyone who cannot separate the two lighter series by colour. */
-.perf-page {
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 16px;
-}
-
-.perf-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  margin: 16px 0 24px;
-}
-
-.perf-summary div {
-  min-width: 120px;
-}
-
-.perf-summary dt {
-  font-size: 13px;
-  color: var(--text);
-}
-
-.perf-summary dd {
-  margin: 2px 0 0;
-  font: 600 22px/1.2 var(--sans);
-  color: var(--text-h);
-}
-
-.perf-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  list-style: none;
-  padding: 0;
-  margin: 0 0 8px;
-  font-size: 14px;
-}
-
-.perf-legend li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.perf-swatch {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
-
-.perf-chart-scroll {
-  overflow-x: auto;
-  padding-bottom: 8px;
-}
-
-.perf-chart a:hover rect {
-  opacity: 0.75;
-}
-
-.perf-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 24px 0;
-  font: 14px/1.4 var(--mono);
-}
-
-.perf-table th,
-.perf-table td {
-  padding: 4px 8px;
-  text-align: right;
-  border-bottom: 1px solid var(--border);
-}
-
-.perf-table th:first-child,
-.perf-table td:first-child {
-  text-align: left;
-}
-
-.perf-table th {
-  color: var(--text);
-  font-weight: 500;
-}
-
 /* The admin pages (reports, users): a column of cards that stacks the same
    way at any width, so a phone needs no horizontal scroll and no separate
    layout to maintain. */
 .admin-page {
-  max-width: 720px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--column-width) + 40px);
   margin: 0 auto;
-  padding: 16px;
+  padding: 16px 20px;
   /* Against the app-wide centring: a card is a block of text to read, and
      centred prose with a ragged left edge is hard work on a phone. */
   text-align: left;
@@ -1810,6 +1782,9 @@
   list-style: none;
   display: flex;
   flex-direction: column;
+  /* Stated, or on a profile, which centres its children, the cards shrink
+     to their text. */
+  width: 100%;
   gap: 8px;
   margin: 16px 0;
   padding: 0;
@@ -1824,6 +1799,8 @@
   border-radius: 8px;
   color: inherit;
   text-decoration: none;
+  /* Its own, so it reads the same on a profile, which centres. */
+  text-align: left;
 }
 
 .admin-card:hover {
@@ -1880,26 +1857,12 @@
   overflow-wrap: anywhere;
 }
 
-/* The state of the account a report is about, and the button that changes
-   it, stacked under that account's name. */
+/* The state of the account a report is about, under that account's name. */
 .report-account {
   display: block;
   margin-top: 2px;
   font-size: 13px;
   color: var(--text);
-}
-
-.report-fields dd button {
-  margin-top: 6px;
-}
-
-/* The one thing to do with a report, as wide as the page's column so it is
-   the easy target, with the way out well clear of it. */
-.report-done {
-  width: 100%;
-  margin-top: 16px;
-  padding: 14px 16px;
-  font-size: 16px;
 }
 
 .admin-back {

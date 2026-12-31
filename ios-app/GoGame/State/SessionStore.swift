@@ -9,10 +9,6 @@ final class SessionStore {
     var currentUser: AuthUser?
     var isCheckingSession = true
     var errorMessage: String?
-    // True when the app is running on a remembered session because the
-    // server could not be reached: offline games work, server ones are
-    // missing until it comes back.
-    var isOffline = false
     // Chosen, not fallen into: someone with no account (or who signed out)
     // asking to play on this device alone. Games saved here are reachable
     // either way, and nothing about them needs a server.
@@ -64,15 +60,16 @@ final class SessionStore {
             // The server has spoken either way: remember a real session,
             // and forget a stale one rather than letting it linger.
             rememberedUser = user
-            isOffline = false
         } catch {
             // Unreachable, which is not the same as signed out: carry on as
-            // whoever was here last so offline games stay reachable.
+            // whoever was here last so offline games stay reachable. That
+            // the server is away is Connectivity's to say, and this request
+            // went through APIClient, which has already said it.
             currentUser = rememberedUser
-            isOffline = currentUser != nil
         }
         isCheckingSession = false
-        if currentUser != nil, !isOffline {
+        let offline = await Connectivity.shared.isOffline
+        if currentUser != nil, !offline {
             PushNotifications.requestAuthorizationAndRegister()
         }
     }
@@ -85,7 +82,6 @@ final class SessionStore {
             rememberedUser = user
             // Shown once, wherever the app happens to be when it arrives.
             recoveryCodeToShow = recoveryCode
-            isOffline = false
             isPlayingOffline = false
             PushNotifications.requestAuthorizationAndRegister()
         } catch {
@@ -98,7 +94,6 @@ final class SessionStore {
         do {
             currentUser = try await APIClient.login(username: username, password: password)
             rememberedUser = currentUser
-            isOffline = false
             isPlayingOffline = false
             PushNotifications.requestAuthorizationAndRegister()
         } catch {
@@ -115,7 +110,6 @@ final class SessionStore {
         try? await APIClient.logout()
         currentUser = nil
         rememberedUser = nil
-        isOffline = false
         isPlayingOffline = false
     }
 }

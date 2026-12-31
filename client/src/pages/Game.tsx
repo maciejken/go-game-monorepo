@@ -7,7 +7,9 @@ import { useGame } from '../hooks/useGame';
 import { useGameHistory } from '../hooks/useGameHistory';
 import {
   addGameTag,
+  continueGame,
   listTagSuggestions,
+  setTagKind,
   deleteGame,
   recomputeAiMove,
   removeGameTag,
@@ -18,11 +20,12 @@ import {
   validateMoveRequest,
   type Captures,
   type HistoryEntry,
+  type TagKind,
   type TagSuggestion,
   type MyColor,
 } from '../services/api';
-import { computeLiveClock, formatClock, timeControlLabel } from '../utils/clock';
-import { t } from '../i18n';
+import { computeLiveClock, formatClock } from '../utils/clock';
+import { katagoRankName, t } from '../i18n';
 
 // Go board columns skip the letter "I" to avoid confusion with the numeral 1
 const COLUMN_LABELS = 'ABCDEFGHJKLMNOPQRST';
@@ -63,6 +66,64 @@ function describeResult(shortResult: string | null): string {
       return t('W+T');
   }
   return shortResult.startsWith('B') ? t('B+%@', shortResult.slice(2)) : t('W+%@', shortResult.slice(2));
+}
+
+// What the result button shows. The margin on its own, in the size the
+// iOS footer's discs wear it: "B+12.5" put the winner's name in front of
+// the number, and the winner's name is the colour the button is already
+// filled with. A game that never reached a score has no number to show, so
+// it shows how it ended instead — an hourglass with its sand run through,
+// matching iOS's hourglass.bottomhalf.filled, or a flag for a resignation.
+// Drawn as outlines, since the fill behind them is black in one game and
+// white in the next; the hourglass's sand is the one solid part, and it is
+// what says the time is up rather than merely that there was a clock.
+function ResultMark({ shortResult }: { shortResult: string }) {
+  const how = shortResult.slice(2);
+  if (how !== 'T' && how !== 'R') {
+    return <>{how}</>;
+  }
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+      {how === 'T' ? (
+        <>
+          <path d="M6 3h12v2l-6 7 6 7v2H6v-2l6-7-6-7V3z" strokeLinejoin="round" />
+          {/* The lower chamber, drawn on the outline's own corners so the
+              sand and the frame meet exactly rather than leaving a sliver
+              of background between them. */}
+          <path d="M12 12 18 19v2H6v-2z" fill="currentColor" strokeLinejoin="round" />
+        </>
+      ) : (
+        <path d="M5 21V4m0 0 13 0-3 4.5 3 4.5H5" strokeLinejoin="round" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+
+// Under the result button: who won, in as few words. The button says by
+// how much and the sheet behind it says the rest, so this is only the name
+// — yours is "You".
+//
+// A local game, one person playing both sides, has no name to say: "you"
+// won it either way, and "Black won" names a colour the button is already
+// filled with. So that game gets no line at all.
+function describeWinner(
+  shortResult: string | null,
+  myColor: MyColor | null,
+  blackUsername: string | null,
+  whiteUsername: string | null,
+  katagoRank: string | null,
+): string | null {
+  if (!shortResult || myColor === 'both') {
+    return null;
+  }
+  const winner: Color = shortResult.startsWith('B') ? 'black' : 'white';
+  if (myColor === winner) {
+    return t('You won');
+  }
+  const username = winner === 'black' ? blackUsername : whiteUsername;
+  const name =
+    username === 'katago' && katagoRank ? `KataGo ${katagoRankName(katagoRank)}` : (username ?? colorLabel(winner));
+  return t('%@ won', name);
 }
 
 function describeEntry(entry: Pick<HistoryEntry, 'eventType' | 'color' | 'point' | 'capturedPoints'>, size: number): string {
@@ -107,8 +168,8 @@ function sumCaptures(entries: HistoryEntry[], upToMoveNumber: number): Captures 
 }
 
 const SHOW_COORDS_KEY = 'go-show-coordinates';
-const SHOW_UNDO_KEY = 'go-show-undo';
 const CONFIRM_MOVES_KEY = 'go-confirm-moves';
+const CANCEL_ON_LEFT_KEY = 'go-cancel-button-left';
 
 function pointKey(point: Point): string {
   return `${point.x},${point.y}`;
@@ -119,29 +180,9 @@ function parsePointKey(key: string): Point {
   return { x, y };
 }
 
-// Local games (myColor 'both') and AI games undo immediately, since
-// there's nobody else to ask; remote games negotiate — the label reflects
-// whichever side of that negotiation the viewer is on.
-function describeUndoAction(
-  myColor: MyColor,
-  pendingUndoBy: Color | null,
-  scoring: boolean,
-  isAiOpponent: boolean,
-): string {
-  if (myColor === 'both' || isAiOpponent) {
-    return scoring ? t('Resume') : t('Undo');
-  }
-  if (pendingUndoBy === null) {
-    return t('Request Undo');
-  }
-  if (pendingUndoBy === myColor) {
-    return t('Cancel Undo Request');
-  }
-  return t('Confirm Undo');
-}
-
-// Same immediate-vs-negotiate split as describeUndoAction, for reopening a
-// scoring-finished game to re-mark dead stones.
+// A local game (one account on both sides) or one against the computer has
+// nobody to ask, so reopening happens at once; between two people it is
+// asked for and confirmed.
 function describeReopenAction(myColor: MyColor, pendingReopenBy: Color | null, isAiOpponent: boolean): string {
   if (myColor === 'both' || isAiOpponent) {
     return t('Reopen Scoring');
@@ -225,6 +266,11 @@ function ReviewNavButton({
   );
 }
 
+// A score as the apps write it: whole, or to one decimal.
+function formatScore(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 // A player's name shown in the header/status text, linked to their profile.
 function PlayerLink({ username, userId }: { username: string | null; userId: string | null }) {
   if (!username || !userId) {
@@ -240,7 +286,9 @@ function Game() {
     return <p>{t('Game not found.')}</p>;
   }
 
-  return <GameView gameId={gameId} />;
+  // Keyed by the game, so that going from one board straight to another
+  // (Continue playing) starts afresh.
+  return <GameView key={gameId} gameId={gameId} />;
 }
 
 interface GameViewProps {
@@ -258,8 +306,8 @@ function GameView({ gameId }: GameViewProps) {
     setTitle,
     tags,
     setTags,
-    publicTags,
-    setPublicTags,
+    arena,
+    setArena,
     starred,
     setStarred,
     createdAt,
@@ -269,16 +317,15 @@ function GameView({ gameId }: GameViewProps) {
     blackUserId,
     whiteUserId,
     myColor,
-    pendingUndoBy,
     endReason,
     pendingReopenBy,
     scoringMarks,
     scoringConfirmedBy,
     isAiOpponent,
     aiStalled,
-    gnugoLevel,
     katagoRank,
-    aiCurrentLevel,
+    continuedFrom,
+    continuations,
     timeControl,
     mainTimeSeconds,
     byoyomiSeconds,
@@ -290,7 +337,6 @@ function GameView({ gameId }: GameViewProps) {
     turnStartedAt,
     lastMove,
     lastEvent,
-    canUndo,
     shortResult,
     resultBreakdown,
     notFound,
@@ -299,7 +345,6 @@ function GameView({ gameId }: GameViewProps) {
     pass,
     resign,
     endGame,
-    undo,
     finalizeScoring,
     markScoring,
     confirmScoring,
@@ -307,17 +352,18 @@ function GameView({ gameId }: GameViewProps) {
     clearError,
   } = useGame(gameId);
   const { history, error: historyError, load: loadHistory, clearError: clearHistoryError } = useGameHistory(gameId);
-  const { user, features } = useAuth();
-  // Resume from scoring goes through the undo endpoint too, so it goes with it.
-  const undoOn = features.undo !== false;
+  const { user } = useAuth();
   const { confirm: confirmDialog, alert: alertDialog } = useDialog();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
   const wasReviewing = useRef(false);
   const [showCoords, setShowCoords] = useState(() => localStorage.getItem(SHOW_COORDS_KEY) !== 'false');
-  const [showUndo, setShowUndo] = useState(() => localStorage.getItem(SHOW_UNDO_KEY) !== 'false');
   const [confirmMoves, setConfirmMoves] = useState(() => localStorage.getItem(CONFIRM_MOVES_KEY) === 'true');
+  // Which side of the turn button the cancel button sits on while a move
+  // awaits confirmation: where "previous" is in a finished game, rather than
+  // where "next" is.
+  const [cancelOnLeft, setCancelOnLeft] = useState(() => localStorage.getItem(CANCEL_ON_LEFT_KEY) === 'true');
   const [pendingMove, setPendingMove] = useState<Point | null>(null);
   const [invalidMoveError, setInvalidMoveError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -353,14 +399,6 @@ function GameView({ gameId }: GameViewProps) {
     });
   };
 
-  const toggleUndo = () => {
-    setShowUndo((prev) => {
-      const next = !prev;
-      localStorage.setItem(SHOW_UNDO_KEY, String(next));
-      return next;
-    });
-  };
-
   const toggleConfirmMoves = () => {
     setConfirmMoves((prev) => {
       const next = !prev;
@@ -368,6 +406,14 @@ function GameView({ gameId }: GameViewProps) {
       return next;
     });
     setPendingMove(null);
+  };
+
+  const toggleCancelOnLeft = () => {
+    setCancelOnLeft((prev) => {
+      const next = !prev;
+      localStorage.setItem(CANCEL_ON_LEFT_KEY, String(next));
+      return next;
+    });
   };
 
   // React Router sets location.key to 'default' only on the page's very
@@ -407,10 +453,10 @@ function GameView({ gameId }: GameViewProps) {
           starred={starred}
           canEdit={myColor !== null}
           onTitleChange={setTitle}
-          publicTags={publicTags}
-          onTagsChange={(updated, updatedPublic) => {
+          arena={arena}
+          onTagsChange={(updated, updatedArena) => {
             setTags(updated);
-            setPublicTags(updatedPublic);
+            setArena(updatedArena);
           }}
           onStarredChange={setStarred}
         />
@@ -429,16 +475,16 @@ function GameView({ gameId }: GameViewProps) {
           <input type="checkbox" checked={showCoords} onChange={toggleCoords} />
           {t('Show coordinates')}
         </label>
-        {undoOn && (
-          <label className="modal-checkbox-row">
-            <input type="checkbox" checked={showUndo} onChange={toggleUndo} />
-            {t('Show Undo button')}
-          </label>
-        )}
         <label className="modal-checkbox-row">
           <input type="checkbox" checked={confirmMoves} onChange={toggleConfirmMoves} />
           {t('Confirm moves before playing them')}
         </label>
+        {confirmMoves && (
+          <label className="modal-checkbox-row">
+            <input type="checkbox" checked={cancelOnLeft} onChange={toggleCancelOnLeft} />
+            {t('Cancel button on the left')}
+          </label>
+        )}
         <button type="button" className="modal-action" onClick={() => setSettingsOpen(false)}>
           {t('Close')}
         </button>
@@ -614,11 +660,16 @@ function GameView({ gameId }: GameViewProps) {
   const highlightedPoint = isReviewing ? (reviewEntry?.point ?? null) : lastMove;
   const displayedCaptures =
     isReviewing && history && reviewMoveNumber !== null ? sumCaptures(history, reviewMoveNumber) : captures;
-  const isParticipant = myColor !== null;
+  // A game played on a device is only stored here: whoever played it can
+  // look at it, delete it, and nothing else — moves, scoring and the rest
+  // are the app's. So for everything but deleting, its player is treated as
+  // one of the people looking on.
+  const ownsGame = myColor !== null;
+  const isParticipant = ownsGame;
   const isMyTurn = myColor === 'both' || myColor === currentColor;
   // status === 'in_progress' already rules out isReviewing being true.
   const canInteract = status === 'in_progress' && isMyTurn;
-  // Only while actually waiting on GNU Go: an AI game in progress whose
+  // Only while actually waiting on the computer: an AI game in progress whose
   // turn it currently is. Mirrors GameBoardView.swift's isAiTurn.
   const isAiTurn =
     isAiOpponent && status === 'in_progress' && myColor !== null && myColor !== 'both' && currentColor !== myColor;
@@ -637,21 +688,16 @@ function GameView({ gameId }: GameViewProps) {
   const opponentHasConfirmed =
     sharedScoring && myColor != null && (scoringConfirmedBy ?? []).some((color) => color !== myColor);
   const navDisabled = latestMoveNumber === null || reviewMoveNumber === null;
-  // Local games and AI games undo immediately (no negotiation) — same split
-  // describeUndoAction uses to pick a label.
   const plainResult = describeResult(shortResult);
-  // Per-player setup details, shown under that player's name: GNU Go's
-  // level under whichever side it played (it plays through one shared
-  // account literally named "gnugo"; KataGo's rank goes under the account
+  const winnerLine = describeWinner(shortResult, myColor, blackUsername, whiteUsername, katagoRank);
+  // Per-player setup details, shown under that player's name: KataGo's rank
+  // under whichever side it played (it plays through one shared account
   // named "katago"), the handicap stones under black, who receives them.
   const playerDetails = (color: Color): string[] => {
     const details: string[] = [];
     const username = color === 'black' ? blackUsername : whiteUsername;
-    if (isAiOpponent && gnugoLevel !== null && username === 'gnugo') {
-      details.push(t('level %lld', gnugoLevel));
-    }
     if (isAiOpponent && katagoRank && username === 'katago') {
-      details.push(t('rank %@', katagoRank));
+      details.push(t('rank %@', katagoRankName(katagoRank)));
     }
     if (color === 'black' && handicap > 0) {
       details.push(t('handicap %lld', handicap));
@@ -660,8 +706,10 @@ function GameView({ gameId }: GameViewProps) {
   };
   const resultSetupLine = [
     komi === 0 ? t('no komi') : t('komi %@', komi),
-    timeControl === null ? t('Unlimited') : timeControlLabel(timeControl),
+    t('time %@', timeControl === null ? t('∞') : timeControl === 'standard' ? t('10m') : t('24h/move')),
   ].join(' · ');
+  // One quiet line saying who is on the other side, as in the iOS app.
+  const gameKind = isAiOpponent ? t('Game vs computer') : myColor === 'both' ? t('Local game') : t('Remote game');
   const startedLine =
     createdAt === null
       ? null
@@ -673,42 +721,69 @@ function GameView({ gameId }: GameViewProps) {
           }),
         );
 
-  // Mirrors the iOS app's result sheet: the result sentence, each player's
-  // name over their setup details either side of their stone marker (with
-  // the final score inside it, or empty for a resignation/timeout, which
-  // has no score), the shared setup, when the game started, and the
-  // reopen-scoring action — which lives here rather than in the menu, since
-  // it only ever applies to the result this modal is about.
+  // The details are padded to the longer list with empty lines, so that
+  // both players' points land on the same row.
+  const resultDetailLines = Math.max(playerDetails('black').length, playerDetails('white').length);
+  // The colour as a bullet, and beside it a column: the name, the setup
+  // details, then the points, which a resignation or timeout doesn't have.
+  const resultPlayer = (color: Color) => {
+    const details = playerDetails(color);
+    const points = resultBreakdown?.[color];
+    return (
+      <div className="result-player">
+        <span className={`result-stone result-stone--${color}`} role="img" aria-label={colorLabel(color)} />
+        <div className="result-column">
+          <PlayerLink
+            username={color === 'black' ? blackUsername : whiteUsername}
+            userId={color === 'black' ? blackUserId : whiteUserId}
+          />
+          {Array.from({ length: resultDetailLines }, (_, i) => (
+            <span key={i} className="result-detail">
+              {details[i] ?? '\u00a0'}
+            </span>
+          ))}
+          {points !== undefined && <span className="result-points">{formatScore(points)}</span>}
+        </div>
+      </div>
+    );
+  };
+
+  // The move on the board, which is where Continue playing starts from.
+  // Not for a game against KataGo: the browser has none to play, so that is
+  // continued in the iOS app, where it runs.
+  const continueFrom = finished && isParticipant && !katagoRank ? (reviewMoveNumber ?? latestMoveNumber) : null;
+  const handleContinue = (moveNumber: number) => {
+    setResultOpen(false);
+    continueGame(gameId, moveNumber)
+      .then((next) => navigate(`/games/${next.id}`))
+      .catch((err: Error) => alertDialog(err.message));
+  };
+
+  // Mirrors the iOS app's result sheet: the kind of game, the result
+  // sentence, the two players either side of "vs", the shared setup, when
+  // the game started, and the reopen-scoring action — which lives here
+  // rather than in the menu, since it only ever applies to the result this
+  // modal is about.
   const resultModal = resultOpen && (
     <div className="modal-overlay" onClick={() => setResultOpen(false)}>
       <div className="modal result-modal" onClick={(e) => e.stopPropagation()}>
-        <h3>{plainResult}</h3>
-        <div className="result-players">
-          <div className="result-player">
-            <PlayerLink username={blackUsername} userId={blackUserId} />
-            {playerDetails('black').map((detail) => (
-              <span key={detail} className="result-detail">
-                {detail}
-              </span>
-            ))}
-          </div>
-          <span className="result-stone result-stone--black">{resultBreakdown?.black ?? ''}</span>
-          <span className="result-stone result-stone--white">{resultBreakdown?.white ?? ''}</span>
-          <div className="result-player">
-            <PlayerLink username={whiteUsername} userId={whiteUserId} />
-            {playerDetails('white').map((detail) => (
-              <span key={detail} className="result-detail">
-                {detail}
-              </span>
-            ))}
-          </div>
+        <div className="result-heading">
+          <p className="result-detail">{gameKind}</p>
+          <h3>{plainResult}</h3>
         </div>
-        <p className="result-detail result-setup">{resultSetupLine}</p>
-        {startedLine && <p className="result-detail result-setup">{startedLine}</p>}
+        <div className="result-players">
+          {resultPlayer('black')}
+          <span className="result-vs">{t('vs')}</span>
+          {resultPlayer('white')}
+        </div>
+        <div className="result-setup">
+          <p className="result-detail">{resultSetupLine}</p>
+          {startedLine && <p className="result-detail">{startedLine}</p>}
+        </div>
         {finished && endReason === 'scoring' && isParticipant && (
           <button
             type="button"
-            className="modal-action"
+            className="btn btn-secondary"
             onClick={() => {
               setResultOpen(false);
               reopenScoring();
@@ -717,21 +792,42 @@ function GameView({ gameId }: GameViewProps) {
             {describeReopenAction(myColor, pendingReopenBy, isAiOpponent)}
           </button>
         )}
-        {/* Where someone reviewing a finished game already is, which is
-            the same place the chart's links send them back to. */}
-        {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
-          <Link className="modal-action" to={`/games/${gameId}/performance`} onClick={() => setResultOpen(false)}>
-            GNU Go performance
-          </Link>
+        {finished && endReason === 'scoring' && isParticipant && pendingReopenBy && myColor !== 'both' && (
+          <p className="result-detail result-pending">
+            {pendingReopenBy === myColor
+              ? t('Waiting for the other player to confirm.')
+              : t('The other player requested to reopen scoring.')}
+          </p>
         )}
-        <button type="button" className="modal-action" onClick={() => setResultOpen(false)}>
+        {continueFrom !== null && (
+          <div className="result-continue">
+            <button type="button" className="btn btn-primary" autoFocus onClick={() => handleContinue(continueFrom)}>
+              {t('Continue playing')}
+            </button>
+            <p className="result-detail">
+              {myColor !== 'both' && !isAiOpponent
+                ? t(
+                    'Invites your opponent to a new game from the selected move, with the same settings and no clock. This game stays as it is.',
+                  )
+                : t(
+                    'Starts a new game from the selected move, with the same players and settings, and no clock. This game stays as it is.',
+                  )}
+            </p>
+          </div>
+        )}
+        {/* The primary only where there is nothing to continue. */}
+        <button
+          type="button"
+          className={`btn ${continueFrom === null ? 'btn-primary' : 'btn-ghost'}`}
+          autoFocus={continueFrom === null}
+          onClick={() => setResultOpen(false)}
+        >
           {t('Close')}
         </button>
       </div>
     </div>
   );
 
-  const isImmediateUndo = myColor === 'both' || isAiOpponent;
   // shortResult's leading letter names the winner regardless of how the
   // game ended (scored, resigned, or timed out) — reused here so the star
   // doesn't need its own separate parsing of `result`.
@@ -911,12 +1007,6 @@ function GameView({ gameId }: GameViewProps) {
     markScoring(mode, keys.map(parsePointKey), !unmark).catch(() => {});
   };
 
-  const resume = () => {
-    setPendingDead(new Set());
-    setPendingSeki(new Set());
-    undo();
-  };
-
   const finalize = () => {
     if (sharedScoring) {
       // Agreeing, not ending: the game ends when the other player has too,
@@ -941,7 +1031,7 @@ function GameView({ gameId }: GameViewProps) {
   };
 
   // Mirrors the iOS app's menu item of the same name: the server re-asks
-  // GNU Go for the move it owes, and the usual live refresh delivers it.
+  // the computer for the move it owes, and the usual live refresh delivers it.
   const handleRecomputeAiMove = () => {
     recomputeAiMove(gameId).catch((err: Error) => alertDialog(err.message));
   };
@@ -965,6 +1055,27 @@ function GameView({ gameId }: GameViewProps) {
   // against the server (rather than replicated client-side) so checks that
   // need the full position history — superko — are just as reliable as
   // occupied/turn/suicide, instead of only surfacing on the confirm step.
+  // With a move awaiting confirmation the turn button is that confirmation:
+  // a tick, as on Finalize scoring, with a small cancel button beside it.
+  const confirming = confirmMoves && pendingMove !== null && canInteract;
+  const confirmPendingMove = () => {
+    if (!pendingMove) {
+      return;
+    }
+    setPendingMove(null);
+    play(pendingMove.x, pendingMove.y);
+  };
+  const cancelButton = (
+    <button type="button" className="review-nav-button" aria-label={t('Cancel move')} onClick={() => setPendingMove(null)}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+  // As wide as the cancel button, on the other side, so that the turn button
+  // stays in the exact centre.
+  const cancelSlot = <span className="cancel-slot" />;
+
   const handlePointClick = (x: number, y: number) => {
     if (canMarkGroups) {
       toggleMarkedGroup(x, y);
@@ -1016,7 +1127,7 @@ function GameView({ gameId }: GameViewProps) {
           </button>
           {menuOpen && (
             <div className="go-menu-dropdown">
-              {/* Only meaningful while actually waiting on GNU Go — the
+              {/* Only meaningful while actually waiting on the computer — the
                   escape hatch for a request that died mid-thought. */}
               {isAiTurn && (
                 <button
@@ -1026,15 +1137,8 @@ function GameView({ gameId }: GameViewProps) {
                     handleRecomputeAiMove();
                   }}
                 >
-                  {katagoRank ? t("Recompute KataGo's move") : t("Recompute GNU Go's move")}
+                  {t("Recompute KataGo's move")}
                 </button>
-              )}
-              {/* Only where the server is measuring, and only for games
-                  against GNU Go — there is nothing to report otherwise. */}
-              {features.gnugoDebugPerformance && isAiOpponent && !katagoRank && (
-                <Link to={`/games/${gameId}/performance`} onClick={() => setMenuOpen(false)}>
-                  GNU Go performance
-                </Link>
               )}
               {/* Open to anyone logged in: a spectator can't edit the title
                   or tags (the modal shows them read-only, as does the
@@ -1070,7 +1174,7 @@ function GameView({ gameId }: GameViewProps) {
                   {t('End game')}
                 </button>
               )}
-              {isParticipant && (
+              {ownsGame && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1096,7 +1200,7 @@ function GameView({ gameId }: GameViewProps) {
           GameBoardView.swift's aiStalledNotice. */}
       {aiStalled && isAiTurn && (
         <div className="ai-stalled">
-          <p>{katagoRank ? t("KataGo didn't answer in time.") : t("GNU Go didn't answer in time.")}</p>
+          <p>{t("KataGo didn't answer in time.")}</p>
           <button type="button" onClick={handleRecomputeAiMove}>
             {t('Try again')}
           </button>
@@ -1223,13 +1327,6 @@ function GameView({ gameId }: GameViewProps) {
               : t('The other player agrees with the score. Confirm it if you do too.')}
           </p>
         )}
-        {!isReviewing && isParticipant && pendingUndoBy && myColor !== 'both' && (
-          <p>
-            {pendingUndoBy === myColor
-              ? t('Waiting for the other player to confirm your undo request.')
-              : t('%@ requested to undo the last move.', colorLabel(pendingUndoBy))}
-          </p>
-        )}
         {!isReviewing && isParticipant && pendingReopenBy && myColor !== 'both' && (
           <p>
             {pendingReopenBy === myColor
@@ -1237,7 +1334,7 @@ function GameView({ gameId }: GameViewProps) {
               : t('%@ requested to reopen scoring.', colorLabel(pendingReopenBy))}
           </p>
         )}
-        {status === 'in_progress' && isParticipant && !isMyTurn && !pendingUndoBy && (
+        {status === 'in_progress' && isParticipant && !isMyTurn && (
           <p>
             {t(
               'Waiting for %@ to move.',
@@ -1247,6 +1344,18 @@ function GameView({ gameId }: GameViewProps) {
         )}
         {!isParticipant && status !== 'finished' && (
           <p>{t("You're viewing as a spectator — log in as a player in this game to make moves.")}</p>
+        )}
+        {(continuedFrom || (continuations ?? []).length > 0) && (
+          <p className="go-game-links">
+            {continuedFrom && <Link to={`/games/${continuedFrom}`}>{t('Continued from another game')}</Link>}
+            {(continuations ?? []).map((game) => (
+              <Link key={game.id} to={`/games/${game.id}`}>
+                {game.title
+                  ? t('Continued: %@', game.title)
+                  : t('Continued on %@', new Date(game.createdAt).toLocaleDateString())}
+              </Link>
+            ))}
+          </p>
         )}
         {isReviewing && (
           <p>
@@ -1301,37 +1410,33 @@ function GameView({ gameId }: GameViewProps) {
             )}
           </span>
           <div className="footer-buttons">
+            {confirming && (cancelOnLeft ? cancelButton : cancelSlot)}
             {status === 'in_progress' && (
               <div className="go-turn-menu" ref={turnMenuRef} style={{ '--cell': '48px' } as React.CSSProperties}>
                 <button
                   type="button"
                   className="go-turn-toggle"
-                  aria-label={t('Game actions')}
+                  aria-label={confirming ? t('Confirm move') : t('Game actions')}
                   disabled={!isParticipant}
-                  onClick={() => setTurnMenuOpen((open) => !open)}
+                  onClick={() => {
+                    if (confirming) {
+                      setTurnMenuOpen(false);
+                      confirmPendingMove();
+                    } else {
+                      setTurnMenuOpen((open) => !open);
+                    }
+                  }}
                 >
                   <span className={`go-stone go-stone--${currentColor}`}>
-                    {isAiOpponent && !isMyTurn && aiCurrentLevel !== null && (
-                      <span className={`go-stone-level${aiCurrentLevel === 10 ? ' go-stone-level--ten' : ''}`}>
-                        {aiCurrentLevel === 10 ? 'X' : aiCurrentLevel}
-                      </span>
+                    {confirming && (
+                      <svg className="go-stone-confirm" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                        <path fill="currentColor" d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                      </svg>
                     )}
                   </span>
                 </button>
-                {isParticipant && turnMenuOpen && (
+                {isParticipant && turnMenuOpen && !confirming && (
                   <div className="go-turn-balloon">
-                    {undoOn && showUndo && (isImmediateUndo || canUndo) && (
-                      <button
-                        type="button"
-                        disabled={isImmediateUndo && !canUndo}
-                        onClick={() => {
-                          setTurnMenuOpen(false);
-                          undo();
-                        }}
-                      >
-                        {describeUndoAction(myColor, pendingUndoBy, false, isAiOpponent)}
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1357,23 +1462,6 @@ function GameView({ gameId }: GameViewProps) {
             )}
             {scoring && isParticipant && (
               <div className="go-actions">
-                {undoOn && (() => {
-                  const resumeLabel = describeUndoAction(myColor, pendingUndoBy, true, isAiOpponent);
-                  return resumeLabel === t('Resume') ? (
-                    <button type="button" className="icon-action-button" aria-label={t('Resume')} onClick={resume}>
-                      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                        <path
-                          fill="currentColor"
-                          d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-                        />
-                      </svg>
-                    </button>
-                  ) : (
-                    <button type="button" onClick={resume}>
-                      {resumeLabel}
-                    </button>
-                  );
-                })()}
                 <button
                   type="button"
                   className="icon-action-button"
@@ -1405,11 +1493,12 @@ function GameView({ gameId }: GameViewProps) {
                   <button
                     type="button"
                     className={`footer-result footer-result--${shortResult.startsWith('B') ? 'black' : 'white'}${
-                      shortResult.length > 5 ? ' footer-result--long' : ''
+                      shortResult.length > 6 ? ' footer-result--long' : ''
                     }`}
+                    aria-label={plainResult}
                     onClick={() => setResultOpen(true)}
                   >
-                    {shortResult}
+                    <ResultMark shortResult={shortResult} />
                   </button>
                 ) : (
                   endReason === 'ended' && <span className="footer-result--static">{t('No result')}</span>
@@ -1423,6 +1512,7 @@ function GameView({ gameId }: GameViewProps) {
                 />
               </div>
             )}
+            {confirming && (cancelOnLeft ? cancelSlot : cancelButton)}
           </div>
           <span className="capture-label">
             {!isReviewing && whiteClock && (
@@ -1436,6 +1526,11 @@ function GameView({ gameId }: GameViewProps) {
             </span>
           </span>
         </div>
+        {/* Who won, under the button that says by how much. It stays up
+            for the whole review — it is about the game, not about the move
+            you have stepped to, and a line that came and went as you
+            stepped would resize the board under your thumb. */}
+        {winnerLine && <span className="footer-winner">{winnerLine}</span>}
       </footer>
       {(error || historyError || invalidMoveError) && (
         <div className="error-toast">
@@ -1480,12 +1575,12 @@ interface TitleTagsEditorProps {
   gameId: string;
   title: string | null;
   tags: string[];
-  // Which of them are on the game for both players.
-  publicTags: string[];
+  // Which of them says what family of games this one belongs to, if any.
+  arena: string | null;
   starred: boolean;
   canEdit: boolean;
   onTitleChange: (title: string | null) => void;
-  onTagsChange: (tags: string[], publicTags: string[]) => void;
+  onTagsChange: (tags: string[], arena: string | null) => void;
   onStarredChange: (starred: boolean) => void;
 }
 
@@ -1493,7 +1588,7 @@ function TitleTagsEditor({
   gameId,
   title,
   tags,
-  publicTags,
+  arena,
   starred,
   canEdit,
   onTitleChange,
@@ -1528,6 +1623,20 @@ function TitleTagsEditor({
   const offered = suggestions.filter(
     (suggestion) => !tags.some((tag) => tag.toLowerCase() === suggestion.tag.toLowerCase()),
   );
+  // One row each, arenas above. A game is in one arena at a time, so once
+  // it has one there is nothing to offer on that row and no Arena button
+  // on the field: the way to another arena is to take this one off.
+  // The arena leads, then the rest in the order they were added — the same
+  // order a game card uses, so the sheet and the card agree.
+  const orderedTags =
+    arena === null
+      ? tags
+      : [
+          ...tags.filter((tag) => tag.toLowerCase() === arena.toLowerCase()),
+          ...tags.filter((tag) => tag.toLowerCase() !== arena.toLowerCase()),
+        ];
+  const offeredArenas = arena === null ? offered.filter((one) => one.kind === 'arena') : [];
+  const offeredOther = offered.filter((one) => one.kind === 'other');
 
   const saveTitle = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1556,14 +1665,14 @@ function TitleTagsEditor({
       .finally(() => setBusy(false));
   };
 
-  const add = (tag: string, isPublic: boolean) => {
+  const add = (tag: string, kind: TagKind) => {
     if (!tag || busy) {
       return;
     }
     setBusy(true);
-    addGameTag(gameId, tag, isPublic)
-      .then(({ tags: updated, publicTags: updatedPublic }) => {
-        onTagsChange(updated, updatedPublic ?? []);
+    addGameTag(gameId, tag, kind)
+      .then(({ tags: updated, arena: updatedArena }) => {
+        onTagsChange(updated, updatedArena ?? null);
         setDraft('');
         setAddingTag(false);
         setError(null);
@@ -1576,13 +1685,73 @@ function TitleTagsEditor({
   const remove = (tag: string) => {
     setBusy(true);
     removeGameTag(gameId, tag)
-      .then(({ tags: updated, publicTags: updatedPublic }) => {
-        onTagsChange(updated, updatedPublic ?? []);
+      .then(({ tags: updated, arena: updatedArena }) => {
+        onTagsChange(updated, updatedArena ?? null);
         setError(null);
+        // The server may have forgotten the tag with its last game.
+        loadSuggestions();
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(false));
   };
+
+  // Makes one of this game's tags its arena, or leaves it in none. The one
+  // in hand goes down before the new one comes up: a word cannot be
+  // promoted while this very game still holds another arena, which is
+  // exactly the clash the one-arena rule refuses. If the promotion is then
+  // refused anyway — some other game carrying the word has an arena of its
+  // own — the old one goes back up, so a refusal leaves the game as it was.
+  const chooseArena = async (next: string | null) => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    const previous = arena;
+    try {
+      if (previous && previous.toLowerCase() !== next?.toLowerCase()) {
+        await setTagKind(previous, 'other');
+      }
+      if (next) {
+        try {
+          await setTagKind(next, 'arena');
+        } catch (err) {
+          if (previous) {
+            await setTagKind(previous, 'arena').catch(() => {});
+          }
+          throw err;
+        }
+      }
+      onTagsChange(tags, next);
+      setError(null);
+      loadSuggestions();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // One row of the vocabulary. These only ever add: which of a game's tags
+  // is its arena is asked and answered by the Arena row above them.
+  const suggestionRow = (shown: TagSuggestion[], kind: TagKind, rowLabel: string) =>
+    shown.length === 0 ? null : (
+      <ul className="tag-suggestions" aria-label={rowLabel}>
+        {shown.map((suggestion) => (
+          <li key={suggestion.tag}>
+            <button
+              type="button"
+              className={`tag-chip tag-chip--suggestion${kind === 'arena' ? ' tag-chip--arena' : ''}`}
+              disabled={busy}
+              aria-label={t('Add tag %@', suggestion.tag)}
+              onClick={() => add(suggestion.tag, kind)}
+            >
+              {suggestion.tag}
+              <span aria-hidden="true">+</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <>
@@ -1641,21 +1810,27 @@ function TitleTagsEditor({
       )}
       {tags.length > 0 ? (
         <ul className="tag-chips">
-          {tags.map((tag) => {
-            const shared = publicTags.some((other) => other.toLowerCase() === tag.toLowerCase());
+          {orderedTags.map((tag) => {
+            const isArena = arena !== null && arena.toLowerCase() === tag.toLowerCase();
             return (
             <li
               key={tag}
-              className={`tag-chip${shared ? ' tag-chip--shared' : ''}`}
-              aria-label={shared ? t('Shared tag %@', tag) : t('Personal tag %@', tag)}
+              className={`tag-chip${isArena ? ' tag-chip--arena' : ''}`}
+              aria-label={isArena ? t('Arena %@', tag) : t('Tag %@', tag)}
             >
               {tag}
-              {/* The same mark the suggestion list uses for a shared tag,
-                  so there is one thing to learn rather than two. */}
-              {shared && (
-                <span className="tag-chip-shared" aria-hidden="true" title={t('Shared tag %@', tag)}>
-                  ⇄
-                </span>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="tag-chip-arena"
+                  aria-label={isArena ? t('No arena') : t('Make this the arena')}
+                  title={isArena ? t('No arena') : t('Make this the arena')}
+                  aria-pressed={isArena}
+                  disabled={busy}
+                  onClick={() => chooseArena(isArena ? null : tag)}
+                >
+                  {isArena ? '\u2605' : '\u2606'}
+                </button>
               )}
               {canEdit && (
                 <button type="button" aria-label={t('Remove tag %@', tag)} disabled={busy} onClick={() => remove(tag)}>
@@ -1670,47 +1845,33 @@ function TitleTagsEditor({
         <p className="tag-empty">{t('No tags yet.')}</p>
       )}
       {canEdit && (
-        <ul className="tag-suggestions">
-          {offered.map((suggestion) => (
-            <li key={suggestion.tag}>
+        <>
+          {suggestionRow(offeredArenas, 'arena', t('Arenas'))}
+          {suggestionRow(offeredOther, 'other', t('Other tags'))}
+          <ul className="tag-suggestions">
+            <li>
               <button
                 type="button"
-                className={`tag-chip tag-chip--suggestion${suggestion.isPublic ? ' tag-chip--shared' : ''}`}
+                className="tag-chip tag-chip--new"
                 disabled={busy}
-                aria-label={
-                  suggestion.isPublic
-                    ? t('Add shared tag %@', suggestion.tag)
-                    : t('Add personal tag %@', suggestion.tag)
-                }
-                onClick={() => add(suggestion.tag, suggestion.isPublic)}
+                onClick={() => setAddingTag(true)}
               >
-                {suggestion.tag}
-                {suggestion.isPublic && <span className="tag-chip-shared" aria-hidden="true">👥</span>}
-                <span aria-hidden="true">+</span>
+                + {t('New tag')}
               </button>
             </li>
-          ))}
-          <li>
-            <button
-              type="button"
-              className="tag-chip tag-chip--new"
-              disabled={busy}
-              onClick={() => setAddingTag(true)}
-            >
-              + {t('New tag')}
-            </button>
-          </li>
-        </ul>
+          </ul>
+        </>
       )}
       {canEdit && addingTag && (
-        // Share puts the tag on the game for both players; Add keeps it to
-        // this user. Two buttons rather than a switch, so which one was
-        // pressed is the whole answer.
+        // Arena makes the word the family this game belongs to; Add makes it
+        // an ordinary label. Two buttons rather than a switch, so which one
+        // was pressed is the whole answer. Arena is absent once the game has
+        // one, for the same reason its row above is.
         <form
           className="tag-form tag-form--new"
           onSubmit={(e) => {
             e.preventDefault();
-            add(draft.trim(), false);
+            add(draft.trim(), 'other');
           }}
         >
           <input
@@ -1723,14 +1884,16 @@ function TitleTagsEditor({
             autoFocus
           />
           <div className="tag-form-actions">
-            <button
-              type="button"
-              className="modal-action"
-              disabled={busy || !draft.trim()}
-              onClick={() => add(draft.trim(), true)}
-            >
-              ⤴ {t('Share')}
-            </button>
+            {arena === null && (
+              <button
+                type="button"
+                className="modal-action"
+                disabled={busy || !draft.trim()}
+                onClick={() => add(draft.trim(), 'arena')}
+              >
+                {t('Arena')}
+              </button>
+            )}
             <button type="submit" className="modal-action" disabled={busy || !draft.trim()}>
               + {t('Add')}
             </button>

@@ -36,6 +36,36 @@ enum Igo5 {
     /// a button's `role: .destructive` rather than set by hand.
     static let destructive = Color.red
 
+    /// The two poles the charts are drawn in, taken from the web client's
+    /// validated `--series-*` steps (client/src/index.css) so both clients
+    /// show one palette. A cool and a warm end with a neutral zero line
+    /// between them, and the dark pair is its own step rather than a
+    /// lightened flip of the light one.
+    ///
+    /// Chart series only. Not brand colours, and never the yellow: a chart
+    /// hue has to hold its own against its neighbour, which is a different
+    /// job from filling a button.
+    static let seriesAhead = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.224, green: 0.529, blue: 0.898, alpha: 1) // #3987e5
+            : UIColor(red: 0.165, green: 0.471, blue: 0.839, alpha: 1) // #2a78d6
+    })
+    static let seriesBehind = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.851, green: 0.349, blue: 0.149, alpha: 1) // #d95926
+            : UIColor(red: 0.922, green: 0.408, blue: 0.204, alpha: 1) // #eb6834
+    })
+
+    /// The palette's third step (`--series-3`), for a chart that is one
+    /// series rather than one pole of a pair: points given away a move has
+    /// no opposite to be drawn against, and borrowing either colour above
+    /// would say it was winning or losing, which it is not.
+    static let seriesThird = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.098, green: 0.620, blue: 0.439, alpha: 1) // #199e70
+            : UIColor(red: 0.106, green: 0.686, blue: 0.478, alpha: 1) // #1baf7a
+    })
+
     /// Circular icon buttons, which keep their circle rather than the
     /// radius below. The system's glass styles pad their label by about
     /// 7pt a side; these styles do not, so the frame a call site gives is
@@ -47,6 +77,11 @@ enum Igo5 {
     /// 80% of it.
     static let heroCircleDiameter: CGFloat = 58
     static let compactCircleDiameter: CGFloat = 46
+    /// A glyph button beside a text field, sized to the field rather than
+    /// to the two above: a rounded-border field is about 34pt tall, and a
+    /// 46pt circle next to one reads as the field's junior partner having
+    /// grown larger than the field.
+    static let fieldCircleDiameter: CGFloat = 34
 
     /// One radius for every button, so two sitting side by side are the
     /// same shape. Circular icon buttons are their own thing and keep
@@ -67,16 +102,38 @@ enum Igo5 {
     static let pressedOpacity: Double = 0.75
 }
 
+private struct Igo5ButtonsFillWidthKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var igo5ButtonsFillWidth: Bool {
+        get { self[Igo5ButtonsFillWidthKey.self] }
+        set { self[Igo5ButtonsFillWidthKey.self] = newValue }
+    }
+}
+
+extension View {
+    // A sheet's content: its margin, and the one width every button in it
+    // takes. Left to each button, one that forgot to stretch came out
+    // narrower than its neighbours.
+    func igo5Sheet() -> some View {
+        padding().environment(\.igo5ButtonsFillWidth, true)
+    }
+}
+
 // Shared so the three variants cannot drift apart in anything but their
 // fill and their border.
 private struct Igo5ButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let foreground: Color
+    @Environment(\.igo5ButtonsFillWidth) private var fillsWidth
 
     var body: some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(foreground)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
             .padding(.vertical, Igo5.buttonPaddingVertical)
             .padding(.horizontal, Igo5.buttonPaddingHorizontal)
     }
@@ -87,6 +144,29 @@ private struct Igo5ButtonBody: View {
 private func igo5Dimming(_ configuration: ButtonStyleConfiguration, isEnabled: Bool) -> Double {
     guard isEnabled else { return Igo5.disabledOpacity }
     return configuration.isPressed ? Igo5.pressedOpacity : 1
+}
+
+// The description under a sheet's title, or the note under a button: centred
+// while it fits on one line, leading and as wide as the buttons once it takes
+// two or more. Which of the two it is depends on the language and the text
+// size, so it is measured rather than decided at the call site. The font is
+// the call site's.
+private struct Igo5ExplainerModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        ViewThatFits(in: .horizontal) {
+            content.lineLimit(1)
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
+extension View {
+    func igo5Explainer() -> some View {
+        modifier(Igo5ExplainerModifier())
+    }
 }
 
 // The affirmative action on a screen: Log in, Add, Pass, Accept, Done.
@@ -101,13 +181,14 @@ struct Igo5PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-// The alternative that still deserves an edge: Copy, Share, Register,
+// The alternative that still deserves an edge: Share, Register,
 // Reopen scoring. Outlined, so it never competes with the yellow.
 struct Igo5SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         Igo5ButtonBody(configuration: configuration, foreground: Igo5.outline)
+            .contentShape(RoundedRectangle(cornerRadius: Igo5.cornerRadius))
             .background(
                 RoundedRectangle(cornerRadius: Igo5.cornerRadius)
                     .stroke(Igo5.outline, lineWidth: Igo5.borderWidth)

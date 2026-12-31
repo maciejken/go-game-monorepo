@@ -11,9 +11,9 @@ import {
   reopenScoring as reopenScoringRequest,
   resignGame,
   setScoringMarks as setScoringMarksRequest,
-  undoMove,
   type Captures,
   type EndReason,
+  type GameStateResponse,
   type LastEvent,
   type MyColor,
   type StoredTimeControl,
@@ -29,8 +29,8 @@ export function useGame(gameId: string) {
   const [komi, setKomi] = useState(6.5);
   const [title, setTitle] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
-  // The subset shown as shared; the rest are the viewer's own.
-  const [publicTags, setPublicTags] = useState<string[]>([]);
+  // Which of the tags names the family of games this one is in, if any.
+  const [arena, setArena] = useState<string | null>(null);
   const [starred, setStarred] = useState(false);
   const [createdAt, setCreatedAt] = useState<number | null>(null);
   const [captures, setCaptures] = useState<Captures>({ black: 0, white: 0 });
@@ -39,15 +39,16 @@ export function useGame(gameId: string) {
   const [blackUserId, setBlackUserId] = useState<string | null>(null);
   const [whiteUserId, setWhiteUserId] = useState<string | null>(null);
   const [myColor, setMyColor] = useState<MyColor>(null);
-  const [pendingUndoBy, setPendingUndoBy] = useState<Color | null>(null);
   const [endReason, setEndReason] = useState<EndReason>(null);
   const [pendingReopenBy, setPendingReopenBy] = useState<Color | null>(null);
   const [scoringMarks, setScoringMarks] = useState<{ dead: Point[]; seki: Point[] } | null>(null);
   const [scoringConfirmedBy, setScoringConfirmedBy] = useState<Color[] | null>(null);
   const [isAiOpponent, setIsAiOpponent] = useState(false);
-  const [gnugoLevel, setGnugoLevel] = useState<number | null>(null);
   const [katagoRank, setKatagoRank] = useState<string | null>(null);
-  const [aiCurrentLevel, setAiCurrentLevel] = useState<number | null>(null);
+  // Where this game sits among its relatives: the one it was continued
+  // from, and the ones continued from it.
+  const [continuedFrom, setContinuedFrom] = useState<string | null>(null);
+  const [continuations, setContinuations] = useState<GameStateResponse['continuations']>([]);
   const [aiStalled, setAiStalled] = useState(false);
   const [timeControl, setTimeControl] = useState<StoredTimeControl>(null);
   const [mainTimeSeconds, setMainTimeSeconds] = useState<number | null>(null);
@@ -60,7 +61,6 @@ export function useGame(gameId: string) {
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
   const [lastMove, setLastMove] = useState<Point | null>(null);
   const [lastEvent, setLastEvent] = useState<LastEvent | null>(null);
-  const [canUndo, setCanUndo] = useState(false);
   const [shortResult, setShortResult] = useState<string | null>(null);
   const [resultBreakdown, setResultBreakdown] = useState<{ black: number; white: number } | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -77,7 +77,7 @@ export function useGame(gameId: string) {
         setKomi(game.komi);
         setTitle(game.title);
         setTags(game.tags);
-        setPublicTags(game.publicTags ?? []);
+        setArena(game.arena ?? null);
         setStarred(game.starred);
         setCreatedAt(game.createdAt);
         setCaptures(game.captures);
@@ -86,15 +86,14 @@ export function useGame(gameId: string) {
         setBlackUserId(game.blackUserId);
         setWhiteUserId(game.whiteUserId);
         setMyColor(game.myColor);
-        setPendingUndoBy(game.pendingUndoBy);
         setEndReason(game.endReason);
         setPendingReopenBy(game.pendingReopenBy);
         setScoringMarks(game.scoringMarks ?? null);
         setScoringConfirmedBy(game.scoringConfirmedBy ?? null);
         setIsAiOpponent(game.isAiOpponent);
-        setGnugoLevel(game.gnugoLevel);
         setKatagoRank(game.katagoRank ?? null);
-        setAiCurrentLevel(game.aiCurrentLevel);
+        setContinuedFrom(game.continuedFrom ?? null);
+        setContinuations(game.continuations ?? []);
         setAiStalled(game.aiStalled === true);
         setTimeControl(game.timeControl);
         setMainTimeSeconds(game.mainTimeSeconds);
@@ -107,7 +106,6 @@ export function useGame(gameId: string) {
         setTurnStartedAt(game.turnStartedAt);
         setLastMove(game.lastMove);
         setLastEvent(game.lastEvent);
-        setCanUndo(game.canUndo);
         setShortResult(game.shortResult);
         setResultBreakdown(game.resultBreakdown);
       })
@@ -124,7 +122,7 @@ export function useGame(gameId: string) {
     refresh();
   }, [refresh]);
 
-  // Live updates: the opponent's move/pass/undo request lands here without
+  // Live updates: the opponent's move or pass lands here without
   // needing a manual reload.
   useLiveSocket(`/ws/games/${gameId}`, refresh);
 
@@ -183,24 +181,6 @@ export function useGame(gameId: string) {
         setResult(res.result);
         setEndReason('ended');
         return refresh();
-      })
-      .catch((err: Error) => setError(err.message));
-  }, [gameId, refresh]);
-
-  const undo = useCallback(() => {
-    setError(null);
-    undoMove(gameId)
-      .then((res) => {
-        setPendingUndoBy(res.pendingUndoBy);
-        if (res.action === 'confirmed') {
-          setBoard(res.board);
-          setCurrentColor(res.currentColor);
-          setStatus(res.status);
-          setResult(res.result);
-          setCaptures(res.captures);
-          // Undo resets turnStartedAt server-side — pick that up.
-          return refresh();
-        }
       })
       .catch((err: Error) => setError(err.message));
   }, [gameId, refresh]);
@@ -284,8 +264,8 @@ export function useGame(gameId: string) {
     setTitle,
     tags,
     setTags,
-    publicTags,
-    setPublicTags,
+    arena,
+    setArena,
     starred,
     setStarred,
     createdAt,
@@ -295,7 +275,6 @@ export function useGame(gameId: string) {
     blackUserId,
     whiteUserId,
     myColor,
-    pendingUndoBy,
     endReason,
     pendingReopenBy,
     scoringMarks,
@@ -303,9 +282,9 @@ export function useGame(gameId: string) {
     markScoring,
     confirmScoring,
     isAiOpponent,
-    gnugoLevel,
     katagoRank,
-    aiCurrentLevel,
+    continuedFrom,
+    continuations,
     aiStalled,
     timeControl,
     mainTimeSeconds,
@@ -318,7 +297,6 @@ export function useGame(gameId: string) {
     turnStartedAt,
     lastMove,
     lastEvent,
-    canUndo,
     shortResult,
     resultBreakdown,
     notFound,
@@ -327,7 +305,6 @@ export function useGame(gameId: string) {
     pass,
     resign,
     endGame,
-    undo,
     finalizeScoring,
     reopenScoring,
     clearError,

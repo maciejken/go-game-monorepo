@@ -81,10 +81,11 @@ if (resigned.body?.id) {
     Array.isArray(state.tags) && state.tags.includes('offline'),
     `resignation: tags ${JSON.stringify(state.tags)}, expected to include offline`,
   );
-  // A published game's tags are the publisher's own, not shared.
+  // A published game's tags are the publisher's own, and none of them was
+  // named as an arena, so the game is in none.
   expect(
-    Array.isArray(state.publicTags) && state.publicTags.length === 0,
-    `resignation: publicTags ${JSON.stringify(state.publicTags)}, expected none`,
+    state.arena === null,
+    `resignation: arena ${JSON.stringify(state.arena)}, expected none`,
   );
   // The log is what everything else is derived from, so it has to be there
   // move for move — review mode steps through exactly these.
@@ -212,6 +213,138 @@ const finalList = (await call('GET', '/api/games?scope=mine')).body;
 expect(
   finalList.length === 3,
   `after the refusals: ${finalList.length} games in the list, expected the 3 that were accepted`,
+);
+
+// A game against the computer on the device. Its seat goes to the engine's
+// account and the game reads back as the computer game it was; the old
+// kind of publish, without an opponent, is the cases above and unchanged.
+const features = (await call('GET', '/api/auth/me')).body?.features;
+expect(features?.importOpponent === true, `features: importOpponent is ${features?.importOpponent}, expected true`);
+expect(features?.computerPreset === true, `features: computerPreset is ${features?.computerPreset}, expected true`);
+
+const computerEvents = [move('black', 2, 2), move('white', 6, 6), pass('black'), pass('white')];
+// The arena is named alongside the tags, so a game published from a phone
+// keeps the family it belonged to there: without it the word would arrive
+// as an ordinary tag and reach no chart.
+const publishVsComputer = (opponent, tags = [], startedAt = undefined, arena = tags[0]) =>
+  call('POST', '/api/games/import', {
+    size: 9,
+    handicap: 0,
+    komi: 6.5,
+    events: computerEvents,
+    deadPoints: [],
+    sekiPoints: [],
+    tags,
+    arena,
+    opponent,
+    startedAt,
+  });
+
+// Published into the arena the preset would have put it in: that arena is
+// how it reaches the progress chart, below.
+const asBlack = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k']);
+expect(asBlack.status === 201, `vs computer, person black: got ${asBlack.status} (${asBlack.body?.error})`);
+if (asBlack.body?.id) {
+  const state = (await call('GET', `/api/games/${asBlack.body.id}`)).body;
+  expect(state.isAiOpponent === true, 'vs computer, person black: not marked as a computer game');
+  expect(state.katagoRank === '5k', `vs computer, person black: rank ${state.katagoRank}`);
+  expect(state.whiteUsername === 'katago', `vs computer, person black: white is ${state.whiteUsername}`);
+  expect(state.blackUsername === username, `vs computer, person black: black is ${state.blackUsername}`);
+  expect(state.myColor === 'black', `vs computer, person black: myColor ${state.myColor}`);
+  expect(state.status === 'finished' && state.shortResult === 'W+6.5', `vs computer, person black: ${state.status} ${state.shortResult}`);
+}
+
+const asWhite = await publishVsComputer({ engine: 'katago', rank: '1d', colour: 'black' }, ['katago1d']);
+expect(asWhite.status === 201, `vs computer, person white: got ${asWhite.status} (${asWhite.body?.error})`);
+if (asWhite.body?.id) {
+  const state = (await call('GET', `/api/games/${asWhite.body.id}`)).body;
+  expect(state.blackUsername === 'katago' && state.whiteUsername === username, `vs computer, person white: seats ${state.blackUsername}/${state.whiteUsername}`);
+  expect(state.myColor === 'white' && state.katagoRank === '1d', `vs computer, person white: ${state.myColor}/${state.katagoRank}`);
+}
+
+const otherRank = await publishVsComputer({ engine: 'katago', rank: '12k', colour: 'white' });
+expect(otherRank.status === 201, `vs computer, 12k: got ${otherRank.status}`);
+
+// The progress chart counts a published game by the tag it was published
+// with. Nothing about the settings is consulted: the preset that played it
+// lives on the phone and this server never saw it, so the tag is the only
+// thing the two agree on.
+const progress = (await call('GET', '/api/progress?arena=katago5k')).body;
+const counted5k = (progress?.games ?? []).map((entry) => entry.gameId);
+expect(
+  asBlack.body?.id && counted5k.includes(asBlack.body.id),
+  'progress: the published game is not in the series for its own arena',
+);
+expect(
+  !counted5k.includes(asWhite.body?.id) && !counted5k.includes(otherRank.body?.id),
+  'progress: a game published under another arena is in this series',
+);
+const first = (progress?.games ?? []).find((entry) => entry.gameId === asBlack.body?.id);
+expect(first?.margin === -6.5 && first?.opponent === 'katago', `progress: margin ${first?.margin}, opponent ${first?.opponent}`);
+expect(first?.katagoRank === '5k', `progress: the opponent's rank is ${first?.katagoRank}`);
+// A tag published with the game is the publisher's own, and it is the
+// publisher's chart it has to reach.
+// The arena is left out of the game's own tags — every game in the series
+// carries it, so it divides nothing — and the series echoes it instead.
+expect(!first?.tags?.includes('katago5k'), `progress: the arena is among the game's tags ${JSON.stringify(first?.tags)}`);
+expect(progress?.arena === 'katago5k', `progress: the series echoes arena ${JSON.stringify(progress?.arena)}`);
+
+// The app keeps a "computer" preset (KataGo played on the device): the server
+// stores it as it is, even though nothing about the chart depends on it.
+const computerSaved = await call('PUT', '/api/quick-game-preset', {
+  mode: 'computer', size: 9, handicap: 0, komi: 6.5, timeControl: 'unlimited', color: 'black', katagoRank: '5k',
+});
+expect(computerSaved.status === 200 && computerSaved.body?.mode === 'computer', `computer preset: ${JSON.stringify(computerSaved.body)}`);
+expect(computerSaved.body?.katagoRank === '5k', `computer preset rank: ${computerSaved.body?.katagoRank}`);
+
+const opponentRefusals = [
+  { what: 'an engine the server does not have', opponent: { engine: 'gnugo', rank: '5k', colour: 'white' } },
+  { what: 'a rank that does not exist', opponent: { engine: 'katago', rank: '30k', colour: 'white' } },
+  { what: 'a colour that is neither', opponent: { engine: 'katago', rank: '5k', colour: 'green' } },
+  { what: 'an opponent with no colour', opponent: { engine: 'katago', rank: '5k' } },
+  { what: 'an opponent that is not an object', opponent: 'katago' },
+];
+for (const refusal of opponentRefusals) {
+  const response = await publishVsComputer(refusal.opponent);
+  expect(response.status === 400, `${refusal.what}: got ${response.status}, expected a refusal`);
+}
+const afterRefusals = (await call('GET', '/api/games?scope=mine')).body;
+expect(afterRefusals.length === 6, `after the opponent refusals: ${afterRefusals.length} games, expected the 6 accepted`);
+
+// A game played on a device is dated when it was played, not when it
+// reached here. The two can be days apart — a game played with no signal
+// is published when there is one — and the progress screen now compares
+// games by the hour of the day they were played at, which would otherwise
+// be the hour they were synced at.
+const playedAt = Date.now() - 3 * 24 * 60 * 60 * 1000;
+const backdated = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k'], playedAt);
+expect(backdated.status === 201, `backdated publish: got ${backdated.status} (${backdated.body?.error})`);
+const dated = (await call('GET', '/api/progress?arena=katago5k')).body?.games ?? [];
+const kept = dated.find((entry) => entry.gameId === backdated.body?.id);
+expect(kept?.startedAt === playedAt, `backdated publish: startedAt ${kept?.startedAt}, expected ${playedAt}`);
+expect(kept?.finishedAt > playedAt, `backdated publish: finishedAt ${kept?.finishedAt} should be when it arrived`);
+// And the series is in the order the games were played, so a game
+// published late sits where it belongs rather than at the end.
+expect(dated[0]?.gameId === backdated.body?.id, 'backdated publish: the series is not in the order the games were played');
+
+// A clock that is wrong the other way is not believed: a game cannot have
+// been played after it was sent.
+const ahead = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k'], Date.now() + 86_400_000);
+expect(ahead.status === 201, `publish dated in the future: got ${ahead.status}`);
+const futureEntry = ((await call('GET', '/api/progress?arena=katago5k')).body?.games ?? [])
+  .find((entry) => entry.gameId === ahead.body?.id);
+expect(
+  futureEntry && futureEntry.startedAt <= Date.now(),
+  `publish dated in the future: kept ${futureEntry?.startedAt}, expected it to fall back to arrival`,
+);
+// Nonsense in the field is nonsense, not a date.
+const nonsense = await publishVsComputer({ engine: 'katago', rank: '5k', colour: 'white' }, ['katago5k'], 'yesterday');
+expect(nonsense.status === 201, `publish dated with nonsense: got ${nonsense.status}, expected it to be accepted anyway`);
+const nonsenseEntry = ((await call('GET', '/api/progress?arena=katago5k')).body?.games ?? [])
+  .find((entry) => entry.gameId === nonsense.body?.id);
+expect(
+  nonsenseEntry && nonsenseEntry.startedAt > Date.now() - 60_000,
+  `publish dated with nonsense: kept ${nonsenseEntry?.startedAt}, expected arrival`,
 );
 
 if (failures.length === 0) {

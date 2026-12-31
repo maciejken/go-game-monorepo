@@ -48,12 +48,19 @@ Yellow with an ink label, in both themes: tinted glass on iOS 26
 the ghost does, and a flat fill below that. The tint holds the colour in both
 themes — checked, because tinted glass is translucent and could have washed
 out against a dark sheet. One per screen as a rule. Where it is
-the main action of a form or a sheet, give the label `.frame(maxWidth:
-.infinity)` so it spans; a primary button that wraps only its own word reads as
-a chip dropped into the row.
+the main action of a form, give the label `.frame(maxWidth: .infinity)` so it
+spans (a sheet does that for all its buttons, see Sheet anatomy); a primary
+button that wraps only its own word reads as a chip dropped into the row.
 
-**Secondary** — the alternative that still deserves an edge: Copy, Share,
-Register, Reopen scoring, Try again. Transparent background, so the page's own
+**The primary is always the default**: where a screen or dialog has one, it is
+what Enter does, even when it is the safe choice (Cancel in a destructive
+confirm) rather than the action that was asked for. On the web that means the
+form's submit button, or `autoFocus` where there is no form. On the recovery
+code screen Copy is the primary and Done the secondary, so that the default
+keeps a code that is shown only once instead of leaving it.
+
+**Secondary** — the alternative that still deserves an edge: Share, Register,
+Reopen scoring, Try again. Transparent background, so the page's own
 colour shows through, with a 1.5pt border and a label in `outline`.
 
 **Ghost** — glass: no colour of its own, just the surface behind it blurred and
@@ -91,7 +98,7 @@ Defined in `ios-app/GoGame/Views/DesignSystem.swift`:
 Button { … } label: { Text("Pass").frame(maxWidth: .infinity) }
     .buttonStyle(.igo5Primary)
 
-Button("Copy") { … }
+Button("Share") { … }
     .buttonStyle(.igo5Secondary)
 
 Button(role: .destructive) { … } label: { Text("Resign") }
@@ -137,9 +144,38 @@ Button(action: step) { icon }.buttonStyle(.igo5GhostCircle)
   own rule — one primary per screen, the affirmative action — it has the better
   claim to primary than anything else on the game list.
 
-The turn marker and the result button keep their own treatment: both are
-indicators that happen to be tappable, not actions, and the turn marker's fill
-carries the colour whose turn it is.
+### The centre button
+
+The circle in the middle of the footer is one slot that says whatever the game
+needs it to say. At rest it is an indicator that happens to be tappable — the
+turn marker, whose fill carries the colour whose turn it is, or the short
+result, which opens the result sheet — and in those states it takes neither of
+the circle styles.
+
+But when the game enters a state with one obvious thing to do, that slot
+becomes the action, in `.igo5PrimaryCircle`, and whatever shared the row with
+it stands down. It is a contextual dispatcher: what it does depends on the
+temporary state the game is in, and that is deliberate rather than a lapse in
+the one-primary-per-screen rule. In such a state it *is* the one primary, by
+being the only action offered.
+
+The first of these is the review hint. With a hint up, the board shows the
+position before the move played with the suggestion on it instead, so the
+prev/next arrows have nothing truthful to step through; they are hidden, and
+the centre button starts the variation that plays the suggestion out
+(`arrow.turn.down.right`, the same glyph the links to continued games use).
+Dismissing the hint restores the arrows and the result.
+
+Two things this costs, both accepted. The result sheet is unreachable while a
+hint is up — one tap of the hint's own dismiss brings it back. And the rule
+above has to be read as "indicators at rest", not "indicators always".
+
+Why it is worth it: the centre of the footer is the easiest place on the
+screen for a thumb, and an action put anywhere else competes with whatever is
+near it. The first attempt put *Try it* in the verdict row, where it was
+pressed by mistake; moving it to its own line below helped only until the eye
+noticed both were still on the same centre line. Giving the action the slot
+the thumb is already going to solves what moving it around could not.
 
 `Color.accentColor` is still the system blue — there is no `AccentColor` asset in
 the catalogue, and there should not be one. Setting it to the yellow would tint
@@ -148,12 +184,149 @@ every link, toggle and selected glyph in the app yellow, which is the failing
 
 ### Web
 
-**Not yet applied.** The web client still uses default buttons plus a `.danger`
-class. When it is done, mirror the tokens above as CSS custom properties beside
-the existing `--series-*` tokens in `client/src/index.css`, and add `.btn-primary`
-and `.btn-secondary` so both clients stay one system. The `--series-*` palette
-used by the charts is separate and validated for its own purpose; do not reuse
-the yellow as a chart series colour.
+The tokens above are CSS custom properties in `client/src/index.css`
+(`--igo5-yellow`, `--igo5-ink`, `--igo5-outline`, `--igo5-destructive`), with the
+outline and the destructive red redefined under `prefers-color-scheme: dark`. The
+buttons are in `client/src/App.css`:
+
+```tsx
+<button className="btn btn-primary">…</button>
+<button className="btn btn-secondary">…</button>
+<button className="btn btn-ghost">…</button>
+<button className="btn btn-ghost btn-destructive">…</button>
+```
+
+`.btn` is full width by default. `.btn-stack` is a column of them that stops
+growing on a wide screen. As on iOS, a ghost that is not destructive takes the
+outline colour. There is no role to turn the label red, so add
+`.btn-destructive` by hand.
+
+- **Log in and register:** the submit is primary, the switch to the other form is
+  secondary and says only "Register" or "Log in", and "Forgot password?" is a
+  link (`.auth-link`), the web's version of the plain list row.
+- **Dialogs** (`DialogProvider.tsx`): an alert's OK is primary. A confirm is two
+  equal buttons side by side: Cancel is primary, because backing out is the safe
+  choice, and the action is a destructive ghost. Everything the web asks to have
+  confirmed destroys or cuts off something; a confirm for a harmless action
+  would need the dialog to learn the difference first. Cancel also takes the
+  focus when the dialog opens, so Enter backs out. The message is
+  left-aligned, its first line level with the icon.
+
+- **Result modal** (`Game.tsx`): laid out like the iOS result sheet, with
+  Reopen scoring (in all its wordings) secondary and, under it, Continue
+  playing the primary, with the focus, explained in a caption beneath. Close
+  is a ghost. Where there is nothing to continue (a
+  spectator), Close is the primary. The iOS sheet has the same two buttons
+  and no Close.
+
+- **A move awaiting confirmation** (both clients): the turn button shows
+  Finalize's tick on the player's stone and plays the move, and a compact ghost
+  cancel button sits beside it, spaced like the review arrows around the result:
+  on the right, or on the left by a setting. The turn button stays centred.
+
+Not converted yet: the new game, settings and tags modals
+(`.modal-action`), New game on the home page, the header buttons, and anything
+still in the purple `--accent` (sliders, the selected stone's ring, "+ New
+tag"). The `--series-*` palette used by the charts is separate and validated for
+its own purpose; do not reuse the yellow as a chart series colour.
+
+## Sheet anatomy
+
+A sheet that asks something reads top to bottom as **title, description,
+buttons**:
+
+1. **Title** — what is being asked or shown, in a few words: `.headline`,
+   centred.
+2. **Summary or description** — what follows from it: `.subheadline`, regular
+   weight, secondary colour, aligned by its length (below). Close under the
+   title, 8pt, so the two read as one block.
+3. **Buttons** — a column, 16pt below the text, in the variants above.
+
+**The sheet decides how wide its buttons are**, not each button: every one
+takes the sheet's width less its margin, whatever its variant or label. Two
+side by side share that width equally. On iOS end the sheet's content with
+`.igo5Sheet()` instead of `.padding()`, and leave `.frame(maxWidth:
+.infinity)` off the labels. On the web the modal is a flex column, which
+stretches its buttons already. Buttons that belong to a field, like Share and
+Add under the new-tag field, are not the sheet's actions and keep their own
+width.
+
+The title and the description are two strings in the catalogue, not one with
+both sentences:
+
+```swift
+VStack(spacing: 16) {
+    VStack(spacing: 8) {
+        Text("Resign this game?")
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        Text("This cannot be undone.")
+            .font(.subheadline)
+            .igo5Explainer()
+    }
+    Button(role: .destructive) { … } label: { … }
+        .buttonStyle(.igo5Ghost)
+    Button { … } label: { … }
+        .buttonStyle(.igo5Primary)
+}
+.igo5Sheet()
+```
+
+The delete and resign confirmations are the models.
+
+## Column width
+
+On the web, cards and full-width buttons share one width,
+`--column-width` (320px, in `client/src/index.css`), less on a screen too
+narrow for it. It holds for every card whatever it shows (a game, a report, a
+user) and for what sits in the column with them, like the game search. A card
+is never as wide as its own text: give a list of cards `width: 100%`, since a
+parent that centres its children would shrink it, and cap it or its page with
+the token rather than a number. On iOS a list row spans the list already.
+
+## Text alignment
+
+Length decides. Text that fits on **one line is centred**; text that takes
+**two lines or more is aligned to the leading edge**, level with the controls
+around it, because a centred paragraph gives the eye a new starting point on
+every line. A short line pushed to the leading edge looks just as wrong, as if
+it had come loose from the title above it. A sheet's title stays centred
+whatever its length.
+
+- **iOS:** `.igo5Explainer()` (in `DesignSystem.swift`) measures which case it
+  is, so the same string can be centred in English and leading in German. Use it
+  for a sheet's description and for the note under a button (the caption under
+  Continue playing).
+- **Web:** there is no equivalent; `#root` centres everything by inheritance,
+  so a paragraph long enough to wrap needs its own `text-align: left`. A dialog
+  message is the exception: it sits beside an icon and is leading at any length.
+
+Not following this yet: on iOS the invitation and the notes shown during scoring
+(centred paragraphs) and the delete account sheet (a leading title); on the web
+the explanations on the forgot password and recovery code screens (centred).
+Fix them when you are next changing them.
+
+## Text fields (web)
+
+One rule in `client/src/App.css` styles every text, password and search input and
+every textarea, so a new field needs no class. It is the buttons' box: the same
+12px radius and 1.5px border, about the same height, 12px by 14px padding.
+
+- **Zero specificity.** The rule is wrapped in `:where()`, so a class that needs
+  something of its own (the room for the password's eye, the search's width) wins
+  without a fight. Don't restate the border, radius, font or colours per field.
+- **16px text.** iOS Safari zooms the page into a field with anything smaller.
+  Watch for a parent rule that sets `font: inherit` on an input and undoes it.
+- **Focus** is a thicker border in the outline colour: ink in light, yellow in
+  dark. Never yellow on white.
+- **Labels** sit above their field, aligned to its left edge (`.auth-form`).
+- **In a flex row**, a field's wrapper needs `min-width: 0` too, or the input's
+  natural width pushes it past the edge, as the new game form's Opponent field
+  did.
+
+Dropdowns (`select`) are still the browser's own. The iOS app uses the system's
+text fields, which this does not change.
 
 ## The tab bar's selection pill
 
@@ -253,3 +426,7 @@ xcrun simctl io booted screenshot out.png
 
 This is how the buttons above were checked, and it is faster than logging into
 the real app to reach the screen a control lives on.
+
+On the web, run the server against a scratch database (`DB_PATH`) with Vite in
+front of it, and screenshot each screen at phone width with Playwright, once with
+`colorScheme: 'light'` and once with `'dark'`.

@@ -41,8 +41,8 @@ export interface UserProfile {
   // Whether *you* block this person. Never the other way round: a block is
   // meant to be invisible to whoever it is aimed at.
   blocked: boolean;
-  // GNU Go's own account, which is nobody's doing and so offers neither
-  // blocking nor reporting. Optional, so an older server still decodes.
+  // A computer opponent's account, which is nobody's doing and so offers
+  // neither blocking nor reporting. Optional, so an older server still decodes.
   isAi?: boolean;
   // Only in the admin's view of somebody else: when they were suspended.
   suspendedAt?: number | null;
@@ -57,9 +57,10 @@ export interface GameResponse {
   handicap: number;
   title: string | null;
   tags: string[];
-  // The subset of `tags` that is on the game for both players; the rest
-  // are the viewer's own. Optional for a server that predates it.
-  publicTags?: string[];
+  // Which of `tags` says what family of games this one belongs to — one at
+  // most, and the viewer's own like the rest of them. Optional for a server
+  // that predates it.
+  arena?: string | null;
   starred: boolean;
   status: string;
   board: Board;
@@ -90,7 +91,6 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   result: string | null;
   captures: Captures;
   myColor: MyColor;
-  pendingUndoBy: Color | null;
   endReason: EndReason;
   pendingReopenBy: Color | null;
   // While two players score together, the dead and seki marks they both see
@@ -100,17 +100,18 @@ export interface GameStateResponse extends GameResponse, ClockFields {
   scoringMarks?: { dead: Point[]; seki: Point[] } | null;
   scoringConfirmedBy?: Color[] | null;
   isAiOpponent: boolean;
-  gnugoLevel: number | null;
   // Optional: a server that predates KataGo games never sends it.
   katagoRank?: string | null;
-  aiCurrentLevel: number | null;
-  // GNU Go ran out of time on this position and the server stopped
+  // The game this one was continued from, and the games continued from it.
+  // Both optional: a server that predates them says nothing either way.
+  continuedFrom?: string | null;
+  continuations?: { id: string; title: string | null; createdAt: number }[];
+  // The computer ran out of time on this position and the server stopped
   // waiting. Optional: a server that predates the field simply never
   // says so, and a stalled game looks like a thinking one, as before.
   aiStalled?: boolean;
   lastMove: Point | null;
   lastEvent: LastEvent | null;
-  canUndo: boolean;
   shortResult: string | null;
   resultBreakdown: { black: number; white: number } | null;
 }
@@ -122,7 +123,7 @@ export interface GameSummary {
   komi: number;
   title: string | null;
   tags: string[];
-  publicTags?: string[];
+  arena?: string | null;
   status: string;
   result: string | null;
   shortResult: string | null;
@@ -134,7 +135,6 @@ export interface GameSummary {
   whiteUserId: string | null;
   myColor: MyColor;
   isAiOpponent: boolean;
-  gnugoLevel: number | null;
   katagoRank?: string | null;
   timeControl: StoredTimeControl;
   starred: boolean;
@@ -163,23 +163,6 @@ export interface EndGameResponse {
   status: string;
   result: null;
 }
-
-// A local game (one account playing both colors) always undoes immediately
-// ('confirmed'). A remote game negotiates: the first call from either
-// player 'requested's it, and only the other player's call can 'confirmed'
-// it — calling again as the original requester 'cancelled's it instead.
-export type UndoResponse =
-  | { action: 'requested'; pendingUndoBy: Color }
-  | { action: 'cancelled'; pendingUndoBy: null }
-  | {
-      action: 'confirmed';
-      pendingUndoBy: null;
-      board: Board;
-      status: string;
-      result: string | null;
-      currentColor: Color;
-      captures: Captures;
-    };
 
 export interface FinalizeScoringResponse {
   status: string;
@@ -219,8 +202,8 @@ export function confirmScoring(id: string, confirmed: boolean): Promise<ConfirmS
   }).then((res) => handle<ConfirmScoringResponse>(res));
 }
 
-// Same request/confirm negotiation shape as UndoResponse, for reopening a
-// scoring-finished game so dead stones can be re-marked.
+// One player asks to reopen a scoring-finished game so dead stones can be
+// re-marked, and the other confirms; a game with nobody to ask reopens at once.
 export type ReopenScoringResponse =
   | { action: 'requested'; pendingReopenBy: Color }
   | { action: 'cancelled'; pendingReopenBy: null }
@@ -308,21 +291,32 @@ export async function listGames(
   return { games: rows, hasMore: false };
 }
 
-export interface RecentGameVsOpponent {
+// The account's one saved new-game configuration — what the iOS app starts
+// from a shake, and what the new-game form here opens with. The server
+// answers with its own defaults for an account that never saved one, so
+// there is always a preset to open with.
+//
+// `mode` can name a game this client cannot play: the modes are the phone's
+// as well, and a preset saved there may be a game against the computer or
+// one passed around a single device. The form reads what it recognises and
+// leaves the rest.
+export interface QuickGamePreset {
+  mode: string;
+  size: number;
   handicap: number;
-  gnugoLevel: number | null;
+  komi: number;
+  // null is "unlimited" — the same null a game without a clock is stored
+  // with, rather than a third name to keep in step.
+  timeControl: 'standard' | 'correspondence' | null;
   katagoRank?: string | null;
+  color: Color | 'random';
+  opponentUsername?: string | null;
+  tags: string[];
+  shakeToPlay: boolean;
 }
 
-// Backs the new-game form's handicap/level auto-fill — the most recent
-// past game against this opponent (a human by username, or the computer
-// via `ai: 'gnugo' | 'katago'`), or null if there isn't one.
-export function recentGameVs(
-  opponent: { username: string } | { ai: 'gnugo' | 'katago' },
-): Promise<RecentGameVsOpponent | null> {
-  const params =
-    'ai' in opponent ? new URLSearchParams({ ai: opponent.ai }) : new URLSearchParams({ opponentUsername: opponent.username });
-  return fetch(`${API_BASE}/games/recent-vs?${params}`).then((res) => handle<RecentGameVsOpponent | null>(res));
+export function getQuickGamePreset(): Promise<QuickGamePreset> {
+  return fetch(`${API_BASE}/quick-game-preset`).then((res) => handle<QuickGamePreset>(res));
 }
 
 export interface UsernameSearchResult {
@@ -366,13 +360,10 @@ export interface CreateGameOptions {
   handicap?: number;
   komi?: number;
   title?: string;
-  mode?: 'local' | 'remote' | 'gnugo' | 'katago';
+  mode?: 'local' | 'remote';
   timeControl?: TimeControlName;
   color?: Color | 'random';
   opponentUsername?: string;
-  level?: number;
-  // One of the ranks KataGo can play like ('5k', '1d'), for mode 'katago'.
-  rank?: string;
 }
 
 export function createGame(options: CreateGameOptions = {}): Promise<GameResponse> {
@@ -395,26 +386,31 @@ export function updateGameTitle(id: string, title: string): Promise<{ title: str
   }).then((res) => handle<{ title: string | null }>(res));
 }
 
+// What sort of tag a word is: 'arena' names the family of games a game is
+// one of, and a game has at most one; 'other' is any other label.
+export type TagKind = 'arena' | 'other';
+
 // Both tag routes answer with the game's whole tag list, so the caller
 // replaces its copy rather than patching it.
-// isPublic is the difference between Share and Add: a public tag is
-// visible to anyone who can see the game, a personal one only to whoever
-// added it.
+//
+// kind is which button was pressed, Arena or Add, and it only decides a
+// word the vocabulary doesn't hold yet: one it does keeps the kind it has
+// there, since a word is one sort of tag everywhere.
 export function addGameTag(
   id: string,
   tag: string,
-  isPublic: boolean,
-): Promise<{ tags: string[]; publicTags?: string[] }> {
+  kind: TagKind,
+): Promise<{ tags: string[]; arena?: string | null }> {
   return fetch(`${API_BASE}/games/${id}/tags`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tag, isPublic }),
-  }).then((res) => handle<{ tags: string[]; publicTags?: string[] }>(res));
+    body: JSON.stringify({ tag, kind }),
+  }).then((res) => handle<{ tags: string[]; arena?: string | null }>(res));
 }
 
 export interface TagSuggestion {
   tag: string;
-  isPublic: boolean;
+  kind: TagKind;
   count: number;
 }
 
@@ -423,13 +419,23 @@ export function listTagSuggestions(): Promise<{ tags: TagSuggestion[] }> {
   return fetch(`${API_BASE}/tags`).then((res) => handle<{ tags: TagSuggestion[] }>(res));
 }
 
-export function removeGameTag(id: string, tag: string): Promise<{ tags: string[]; publicTags?: string[] }> {
-  return fetch(`${API_BASE}/games/${id}/tags/${encodeURIComponent(tag)}`, {
-    method: 'DELETE',
-  }).then((res) => handle<{ tags: string[]; publicTags?: string[] }>(res));
+// Moves a word between the two rows, for every game that carries it at
+// once. Refused with 409 when some game would then be in two arenas.
+export function setTagKind(tag: string, kind: TagKind): Promise<{ tag: string; kind: TagKind }> {
+  return fetch(`${API_BASE}/tags/${encodeURIComponent(tag)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind }),
+  }).then((res) => handle<{ tag: string; kind: TagKind }>(res));
 }
 
-// Asks the server to have GNU Go think again about the move it owes —
+export function removeGameTag(id: string, tag: string): Promise<{ tags: string[]; arena?: string | null }> {
+  return fetch(`${API_BASE}/games/${id}/tags/${encodeURIComponent(tag)}`, {
+    method: 'DELETE',
+  }).then((res) => handle<{ tags: string[]; arena?: string | null }>(res));
+}
+
+// Asks the server to have the computer think again about the move it owes —
 // the escape hatch for a request that died mid-thought (see the same
 // endpoint's use from the iOS app).
 export function recomputeAiMove(id: string): Promise<void> {
@@ -490,12 +496,17 @@ export function resignGame(id: string, color: Color): Promise<ResignResponse> {
   }).then((res) => handle<ResignResponse>(res));
 }
 
-export function endGame(id: string): Promise<EndGameResponse> {
-  return fetch(`${API_BASE}/games/${id}/end`, { method: 'POST' }).then((res) => handle<EndGameResponse>(res));
+// A new game from the first `moveNumber` moves of a finished one.
+export function continueGame(id: string, moveNumber: number): Promise<{ id: string }> {
+  return fetch(`${API_BASE}/games/${id}/continue`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ moveNumber }),
+  }).then((res) => handle<{ id: string }>(res));
 }
 
-export function undoMove(id: string): Promise<UndoResponse> {
-  return fetch(`${API_BASE}/games/${id}/undo`, { method: 'POST' }).then((res) => handle<UndoResponse>(res));
+export function endGame(id: string): Promise<EndGameResponse> {
+  return fetch(`${API_BASE}/games/${id}/end`, { method: 'POST' }).then((res) => handle<EndGameResponse>(res));
 }
 
 export function reopenScoring(id: string): Promise<ReopenScoringResponse> {
@@ -562,25 +573,20 @@ export async function logout(): Promise<void> {
   await fetch(`${API_BASE}/auth/logout`, { method: 'POST' });
 }
 
-// What the server this client is talking to can do. A server either plays
-// GNU Go games or it doesn't, and that doesn't change while it runs, so it
-// rides along with the launch call that asks who is signed in.
+// What the server this client is talking to can do. It doesn't change while
+// the server runs, so it rides along with the launch call that asks who is
+// signed in.
 export interface ServerFeatures {
-  gnugo: boolean;
   // Whether this server can reach a KataGo to play against right now.
   // Optional: a server that predates it has none.
   katago?: boolean;
-  // Whether this server times GNU Go moves — if it doesn't, there is no
-  // report to offer and the link stays hidden.
-  gnugoDebugPerformance?: boolean;
   // Whether this server lets players take moves back. Optional: a server
   // that predates the switch simply does, so absent means yes.
-  undo?: boolean;
 }
 
 // True for a server old enough not to say, which is how every server
 // behaved before there was anything to ask.
-export const DEFAULT_FEATURES: ServerFeatures = { gnugo: true, gnugoDebugPerformance: false };
+export const DEFAULT_FEATURES: ServerFeatures = {};
 
 export function getMe(): Promise<{ user: AuthUser | null; features: ServerFeatures; isAdmin: boolean }> {
   return fetch(`${API_BASE}/auth/me`)
@@ -647,8 +653,6 @@ export interface Report {
   game_tags: string[];
   // When the person reported was suspended, if they are.
   target_suspended_at: number | null;
-  // The report is about the signed-in admin, who cannot be suspended.
-  target_is_me: boolean;
   created_at: number;
   handled_at: number | null;
 }
@@ -726,24 +730,4 @@ async function patchSetting(body: Record<string, unknown>): Promise<void> {
     const data = await res.json().catch(() => null);
     throw new Error(data?.error ?? 'Failed to update setting');
   }
-}
-
-// What one GNU Go move cost, split into the phases it is made of. Only
-// collected on a server running with GNUGO_DEBUG_PERFORMANCE.
-export interface GnugoTiming {
-  moveNumber: number;
-  level: number;
-  boardSize: number;
-  movesReplayed: number;
-  queueWaitMs: number;
-  setupMs: number;
-  replayMs: number;
-  genmoveMs: number;
-  totalMs: number;
-  // Linux only — null where /proc isn't there to read.
-  cpuMs: number | null;
-}
-
-export function listGnugoTimings(gameId: string): Promise<GnugoTiming[]> {
-  return fetch(`${API_BASE}/games/${gameId}/gnugo-timings`).then((res) => handle<GnugoTiming[]>(res));
 }

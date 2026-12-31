@@ -58,6 +58,13 @@ enum APIClient {
             if isCancellation(error) {
                 throw error
             }
+            // Nothing to wait for: the pause is there to let a waking radio
+            // catch up, and a phone with no path at all has nothing to
+            // catch up to. The screen falls back now rather than in two
+            // seconds' time.
+            if await !Connectivity.shared.hasNetwork {
+                throw error
+            }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             return try await operation()
         }
@@ -93,6 +100,9 @@ enum APIClient {
                 // failed attempt, and trying again would only be cancelled too.
                 if Task.isCancelled || isCancellation(error) { throw error }
                 lastError = error
+                // As above: with no path, further attempts are the same
+                // refusal three times over.
+                if await !Connectivity.shared.hasNetwork { throw error }
                 if attempt < attempts { try? await Task.sleep(nanoseconds: 500_000_000) }
             }
         }
@@ -113,24 +123,60 @@ enum APIClient {
     // The server couldn't be reached at all. That's the offline case, which
     // the app carries on through on what the device already holds, rather
     // than an error worth interrupting anyone with.
+    //
+    // The TLS failures count too, and that is the case this list was
+    // missing: when the test server's certificate expired, every refresh
+    // raised serverCertificateHasBadDate, which fell through to "anything
+    // else the server says" — an alert each time, no offline banner, and
+    // published device games hidden, since the list only shows those while
+    // offline. A certificate the phone won't accept is a server it cannot
+    // talk to, which is what this question asks.
+    //
+    // Nothing here weakens TLS: URLSession still refuses the connection and
+    // the app still never sees the data. This only decides whether the
+    // refusal is reported as a fault or carried through as absence.
     static func isUnreachable(_ error: Error) -> Bool {
         switch (error as? URLError)?.code {
         case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
              .cannotFindHost, .dnsLookupFailed, .timedOut, .internationalRoamingOff,
-             .dataNotAllowed:
+             .dataNotAllowed,
+             .secureConnectionFailed, .serverCertificateHasBadDate,
+             .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid:
             return true
         default:
             return false
         }
     }
 
+    // Every request this client makes goes through here, which is what
+    // lets one request's answer serve the whole app: the screens no longer
+    // each discover the server's absence for themselves, they read what
+    // was discovered here. See Connectivity.
+    private static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await Connectivity.shared.checkBeforeRequest()
+        do {
+            let result = try await session.data(for: request)
+            await Connectivity.shared.noteReachable()
+            return result
+        } catch {
+            // A cancelled request says nothing about the server — whatever
+            // owned it went away, which is this app's doing, not the
+            // network's.
+            if isUnreachable(error), !isCancellation(error) {
+                await Connectivity.shared.noteUnreachable()
+            }
+            throw error
+        }
+    }
+
     private static func send(_ request: URLRequest) async throws {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await data(for: request)
         try checkStatus(data: data, response: response)
     }
 
     private static func send<Response: Decodable>(_ request: URLRequest) async throws -> Response {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await data(for: request)
         try checkStatus(data: data, response: response)
         return try JSONDecoder().decode(Response.self, from: data)
     }
@@ -164,7 +210,7 @@ enum APIClient {
     // (the SGF export) — reuses checkStatus for the same error handling,
     // decoding the success body as UTF-8 text instead of JSON.
     private static func getText(_ path: String) async throws -> String {
-        let (data, response) = try await session.data(for: URLRequest(url: url(path)))
+        let (data, response) = try await data(for: URLRequest(url: url(path)))
         try checkStatus(data: data, response: response)
         guard let text = String(data: data, encoding: .utf8) else {
             throw APIError(message: "Invalid response", status: 0)
@@ -395,12 +441,22 @@ enum APIClient {
 
     // Both tag calls answer with the game's whole tag list, so the caller
     // replaces its copy rather than patching it.
-    // isPublic is the difference between Share and Add in the tags sheet:
-    // a public tag is visible to anyone who can see the game, a personal
-    // one only to whoever added it.
-    static func addTag(gameId: String, tag: String, isPublic: Bool) async throws -> GameTags {
-        struct Body: Encodable { let tag: String; let isPublic: Bool }
-        return try await post("api/games/\(gameId)/tags", body: Body(tag: tag, isPublic: isPublic))
+    //
+    // kind is which button was pressed, Arena or Add, and it only decides a
+    // word the vocabulary doesn't hold yet: one it already holds keeps the
+    // kind it has there, since a word is one sort of tag everywhere.
+    static func addTag(gameId: String, tag: String, kind: TagKind) async throws -> GameTags {
+        struct Body: Encodable { let tag: String; let kind: TagKind }
+        return try await post("api/games/\(gameId)/tags", body: Body(tag: tag, kind: kind))
+    }
+
+    // Moves a word between the picker's two rows, for every game carrying
+    // it at once. Refused when some game would then be in two arenas, and
+    // the refusal names the one standing in the way.
+    static func setTagKind(tag: String, kind: TagKind) async throws {
+        struct Body: Encodable { let kind: TagKind }
+        let path = "api/tags/\(tag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? tag)"
+        try await patch(path, body: Body(kind: kind))
     }
 
     // Every tag this user has used before, most-used first.
@@ -419,9 +475,9 @@ enum APIClient {
         try await getText("api/games/\(id)/sgf")
     }
 
-    // Mirrors client/src/pages/Home.tsx's createGame call. `color`,
-    // `opponentUsername`, and `level` are only meaningful for "remote"/
-    // "gnugo" modes; Swift's synthesized Encodable calls encodeIfPresent
+    // Mirrors client/src/pages/Home.tsx's createGame call. `color` and
+    // `opponentUsername` are only meaningful for "remote" mode; Swift's
+    // synthesized Encodable calls encodeIfPresent
     // for Optional properties, so passing nil here omits the key from the
     // JSON entirely rather than sending `null` — matching Home.tsx's
     // conditional object-spread.
@@ -429,40 +485,8 @@ enum APIClient {
     // it is replayed and checked before being kept. The result isn't sent:
     // the server counts the game itself, from the moves.
     static func publishGame(_ record: OfflineGameRecord, tags: [String] = []) async throws -> String {
-        struct EventBody: Encodable {
-            let type: String
-            let color: String?
-            let x: Int?
-            let y: Int?
-        }
-        struct Body: Encodable {
-            let size: Int
-            let handicap: Int
-            let komi: Double
-            let title: String?
-            let events: [EventBody]
-            let deadPoints: [Point]
-            let sekiPoints: [Point]
-            let tags: [String]
-        }
         struct Response: Decodable { let id: String }
-
-        let events = record.events.map { event in
-            EventBody(type: event.type, color: event.color?.rawValue, x: event.point?.x, y: event.point?.y)
-        }
-        let response: Response = try await post(
-            "api/games/import",
-            body: Body(
-                size: record.size,
-                handicap: record.handicap,
-                komi: record.komi,
-                title: record.title,
-                events: events,
-                deadPoints: record.deadPoints,
-                sekiPoints: record.sekiPoints,
-                tags: tags
-            )
-        )
+        let response: Response = try await post("api/games/import", body: record.publishedBody(tags: tags))
         return response.id
     }
 
@@ -475,11 +499,14 @@ enum APIClient {
         timeControl: String,
         color: String?,
         opponentUsername: String?,
-        level: Int?,
-        rank: String? = nil,
         // Applied by the create endpoint itself, so a preset's tags land
         // with the game rather than in a follow-up request per tag.
-        tags: [String] = []
+        tags: [String] = [],
+        // Which of those tags is the arena. Named separately because it may
+        // be a word the vocabulary has never seen — the new-game form is
+        // one of the places an arena gets written for the first time, and
+        // the server has no other way to know it is one.
+        arena: String? = nil
     ) async throws -> String {
         struct Body: Encodable {
             let size: Int
@@ -490,9 +517,8 @@ enum APIClient {
             let timeControl: String
             let color: String?
             let opponentUsername: String?
-            let level: Int?
-            let rank: String?
             let tags: [String]
+            let arena: String?
         }
         struct CreatedGame: Decodable { let id: String }
         let created: CreatedGame = try await post(
@@ -500,31 +526,11 @@ enum APIClient {
             body: Body(
                 size: size, handicap: handicap, komi: komi, title: title,
                 mode: mode, timeControl: timeControl,
-                color: color, opponentUsername: opponentUsername, level: level, rank: rank,
-                tags: tags
+                color: color, opponentUsername: opponentUsername,
+                tags: tags, arena: arena
             )
         )
         return created.id
-    }
-
-    // Backs the new-game form's handicap/level auto-fill. Mirrors
-    // client/src/services/api.ts's recentGameVs — null means no prior game
-    // exists against this opponent (or the computer), not an error.
-    struct RecentGameVsOpponent: Decodable {
-        let handicap: Int
-        let gnugoLevel: Int?
-        let katagoRank: String?
-    }
-
-    static func recentGameVs(username: String) async throws -> RecentGameVsOpponent? {
-        let encoded = username.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? username
-        return try await get("api/games/recent-vs?opponentUsername=\(encoded)")
-    }
-
-    // `engine` is "gnugo" or "katago": each computer opponent has its own
-    // account, and so its own history.
-    static func recentGameVsAI(engine: String) async throws -> RecentGameVsOpponent? {
-        try await get("api/games/recent-vs?ai=\(engine)")
     }
 
     // Backs the new-game form's opponent autocomplete. Mirrors
@@ -533,8 +539,9 @@ enum APIClient {
     struct UsernameSearchResult: Decodable {
         let username: String
         let isAi: Bool
-        // "gnugo" or "katago" for a computer opponent; nil for a person, and
-        // from a server that predates KataGo.
+        // "gnugo" (retired, still listed for the games it played) or "katago"
+        // for a computer opponent; nil for a person, and from a server that
+        // predates KataGo.
         let engine: String?
     }
 
@@ -562,13 +569,20 @@ enum APIClient {
         return try await post("api/games/\(gameId)/pass", body: Body(color: color))
     }
 
+    static func continueGame(gameId: String, moveNumber: Int) async throws -> String {
+        struct Body: Encodable { let moveNumber: Int }
+        struct CreatedGame: Decodable { let id: String }
+        let created: CreatedGame = try await post("api/games/\(gameId)/continue", body: Body(moveNumber: moveNumber))
+        return created.id
+    }
+
     static func resign(gameId: String, color: StoneColor) async throws -> ResignResponse {
         struct Body: Encodable { let color: StoneColor }
         return try await post("api/games/\(gameId)/resign", body: Body(color: color))
     }
 
-    // For when GNU Go's move seems stuck rather than just slow — most
-    // plausibly a server restart killed its search mid-thought, since
+    // For when the computer's move seems stuck rather than just slow — most
+    // plausibly the machine running KataGo was off when it was asked, since
     // nothing else re-triggers it once the human's own turn-ending action
     // has already happened. Fire-and-forget on the server; the eventual
     // move (if any) arrives the normal way, via the live socket.
@@ -620,22 +634,28 @@ enum APIClient {
         }
     }
 
-    // Scored games under the current quick game preset, oldest first —
-    // the preset filtering happens server-side, where the games are.
-    static func progress() async throws -> ProgressSeries {
-        try await get("api/progress")
+    // The scored games of one arena, oldest first, optionally narrowed to
+    // those that also carry some other tag. The narrowing happens
+    // server-side, where the games are; without an arena the server has no
+    // series to answer with and sends none.
+    static func progress(arena: String, filter: String?) async throws -> ProgressSeries {
+        func escaped(_ value: String) -> String {
+            value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        }
+        let narrowing = filter.map { "&filter=\(escaped($0))" } ?? ""
+        return try await get("api/progress?arena=\(escaped(arena))\(narrowing)")
     }
 
     // The shake-to-play configuration, shared across this user's devices.
     static func getQuickGamePreset() async throws -> QuickGamePreset {
-        try await get("api/quick-game-preset")
+        try await (get("api/quick-game-preset") as QuickGamePreset).readingRetiredModes()
     }
 
     // Answers with the stored preset, which is the request normalized (an
     // out-of-range value falls back rather than failing), so the caller
     // should adopt what comes back instead of what it sent.
     static func setQuickGamePreset(_ preset: QuickGamePreset) async throws -> QuickGamePreset {
-        try await put("api/quick-game-preset", body: preset)
+        try await (put("api/quick-game-preset", body: preset) as QuickGamePreset).readingRetiredModes()
     }
 
     static func createGame(from preset: QuickGamePreset) async throws -> String {
@@ -648,9 +668,8 @@ enum APIClient {
             timeControl: preset.timeControlName,
             color: preset.mode == "local" ? nil : preset.color,
             opponentUsername: preset.mode == "remote" ? preset.opponentUsername : nil,
-            level: preset.mode == "gnugo" ? preset.gnugoLevel : nil,
-            rank: preset.mode == "katago" ? preset.katagoRank : nil,
-            tags: preset.tags
+            tags: preset.arena.map { [$0] } ?? [],
+            arena: preset.arena
         )
     }
 

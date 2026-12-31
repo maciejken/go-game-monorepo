@@ -60,13 +60,24 @@ enum TabSelectionTint {
     static func configureAppearance() {
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
+        // Ink only works on the yellow pill, which is an iOS 26 thing. Before
+        // that the bar has no pill, and ink on a dark bar is invisible: the
+        // selected tab disappears and only the grey ones are left. The
+        // outline token is ink in light and yellow in dark, both readable
+        // on the bar.
+        let selectedColor: UIColor
+        if #available(iOS 26.0, *) {
+            selectedColor = UIColor(Igo5.ink)
+        } else {
+            selectedColor = Igo5.outlineUIColor
+        }
         for layout in [
             appearance.stackedLayoutAppearance,
             appearance.inlineLayoutAppearance,
             appearance.compactInlineLayoutAppearance,
         ] {
-            layout.selected.iconColor = UIColor(Igo5.ink)
-            layout.selected.titleTextAttributes = [.foregroundColor: UIColor(Igo5.ink)]
+            layout.selected.iconColor = selectedColor
+            layout.selected.titleTextAttributes = [.foregroundColor: selectedColor]
             // `layout.normal.iconColor` and `UITabBar.unselectedItemTintColor`
             // are both set here in spirit and both ignored in fact — the
             // unselected glyph stays the system's own colour. Measured, not

@@ -27,6 +27,10 @@ struct ServerTransport: GameTransport {
         try await APIClient.resign(gameId: gameId, color: color)
     }
 
+    func continueGame(gameId: String, moveNumber: Int) async throws -> String {
+        try await APIClient.continueGame(gameId: gameId, moveNumber: moveNumber)
+    }
+
     func finalizeScoring(
         gameId: String,
         deadPoints: [Point],
@@ -54,6 +58,9 @@ struct ServerTransport: GameTransport {
     func recomputeAiMove(gameId: String) async throws {
         try await APIClient.recomputeAiMove(gameId: gameId)
     }
+
+    // The server's computer opponents move on their own.
+    func playComputerTurn(gameId: String) async throws {}
 }
 
 // Which transport a given game needs. Offline games carry a recognisable

@@ -1,4 +1,7 @@
 {
+  "engines": {
+    "node": ">=20"
+  },
   "workspaces": [
     "client",
     "server",
@@ -14,6 +17,7 @@
     "db:stats": "node scripts/db-stats.mjs",
     "db:verify-replay": "node scripts/verify-replay.mjs",
     "db:prune": "node scripts/prune-snapshots.mjs",
+    "db:prune-users": "node scripts/prune-deleted-users.mjs",
     "locales": "node scripts/build-locales.mjs",
     "locales:check": "node scripts/build-locales.mjs --check",
     "fixtures": "node scripts/generate-rule-fixtures.mjs",

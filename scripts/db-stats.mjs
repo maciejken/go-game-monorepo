@@ -89,4 +89,41 @@ if (snapshots.count > 0) {
   );
 }
 
+// A deleted account leaves its row behind rather than disappearing, so
+// that a game it played still names an opponent. Counting those as users
+// makes a server look busier than it is: the test database reads as 51
+// users, of which 6 are accounts.
+const users = db
+  .prepare(
+    `SELECT COUNT(*) AS total,
+            SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS markers
+       FROM users`,
+  )
+  .get();
+if (users.markers > 0) {
+  console.log(
+    `\nusers: ${users.total - users.markers} accounts, ` +
+      `${users.markers} markers left by deleted ones`,
+  );
+  // What prune-deleted-users would remove: a marker no game and no report
+  // names, which is holding nothing up and says nothing about anybody.
+  const spent = db
+    .prepare(
+      `SELECT COUNT(*) AS count FROM users u
+        WHERE u.deleted_at IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM games g
+             WHERE g.black_user_id = u.id OR g.white_user_id = u.id OR g.invited_user_id = u.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM reports r
+             WHERE r.reporter_user_id = u.id OR r.target_user_id = u.id)`,
+    )
+    .get();
+  console.log(
+    spent.count > 0
+      ? `  of which ${spent.count} are named by no game and no report, and can be pruned`
+      : '  each of them is named by a game or a report',
+  );
+}
+
 db.close();

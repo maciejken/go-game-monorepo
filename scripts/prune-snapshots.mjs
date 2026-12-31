@@ -67,7 +67,36 @@ const removed = db
 
 console.log(`removed ${removed} rows; vacuuming…`);
 db.exec('VACUUM');
-db.close();
 
+// A VACUUM rewrites the whole database through the write-ahead log, and
+// the log keeps whatever size it reached — on the test server that left
+// 13 MB of WAL beside a 10 MB database, which is this script's mess and
+// not the server's. Truncating is what gives the space back; an ordinary
+// checkpoint only makes it reusable.
+//
+// It wants a moment with no other reader, and a running server is one. A
+// busy answer means the log stayed as it is, which is untidy rather than
+// wrong: nothing is lost and the space is reused rather than added to.
+const walPath = `${dbPath}-wal`;
+const walBefore = fs.existsSync(walPath) ? fs.statSync(walPath).size : 0;
+const [checkpoint] = db.pragma('wal_checkpoint(TRUNCATE)');
+db.close();
+const walAfter = fs.existsSync(walPath) ? fs.statSync(walPath).size : 0;
+if (walBefore > 0) {
+  console.log(
+    checkpoint?.busy
+      ? `the write-ahead log was in use and was left at ${mb(walBefore)}; it will be reused, not added to`
+      : `write-ahead log: ${mb(walBefore)} → ${mb(walAfter)}`,
+  );
+}
+
+// With the log still in use the vacuum's result is in it rather than in
+// the file, so the file is the size it always was and saying "0.0 MB
+// returned" would be the one thing that is not true: the rows are gone
+// either way.
 const after = fs.statSync(dbPath).size;
-console.log(`${dbPath}: ${mb(before)} → ${mb(after)} (${mb(before - after)} returned)`);
+console.log(
+  checkpoint?.busy
+    ? `${dbPath}: still ${mb(after)} on disk — the rows are gone, and the space comes back at the next checkpoint`
+    : `${dbPath}: ${mb(before)} → ${mb(after)} (${mb(before - after)} returned)`,
+);

@@ -57,6 +57,9 @@ struct AuthView: View {
                     }
                     .buttonStyle(.igo5Primary)
                     .disabled(isSubmitting || username.isEmpty || password.isEmpty)
+                    // The first row of the card, so the extra room sits above
+                    // the buttons rather than between them.
+                    .listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 5, trailing: 16))
 
                     Button {
                         Task {
@@ -105,6 +108,15 @@ struct AuthView: View {
                         Text("Sign in to play other people, and to keep your games on the server.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+                    // The phone's own: what a shake starts for a game that
+                    // stays on it.
+                    Section {
+                        NavigationLink {
+                            QuickGamePresetView()
+                        } label: {
+                            Text("Quick game preset")
+                        }
                     }
                 }
             }

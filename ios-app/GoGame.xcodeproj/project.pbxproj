@@ -58,6 +58,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4B31695154222F0A4D8EA695 /* Build configuration list for PBXNativeTarget "GoGame" */;
 			buildPhases = (
+				9C3E5A10B7D24F6A8E1D0B42 /* Check KataGo models */,
 				21BA82CA90038C4EBBD3581A /* Sources */,
 				670CE628CB033B12A0E9BB2F /* Frameworks */,
 				0C1B734F04EC935ADD6837DE /* Resources */,
@@ -120,6 +121,28 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		9C3E5A10B7D24F6A8E1D0B42 /* Check KataGo models */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check KataGo models";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# The computer opponent's networks are not in git (scripts/fetch-katago-models.sh\n# puts them in GoGame/KataGoModels). Without them the app still builds and\n# simply cannot play against the computer, which is fine for development but\n# not for something that goes to the store, so an archive refuses.\nfor m in human19 main19; do\n  if [ ! -d \"$SRCROOT/GoGame/KataGoModels/$m.mlpackage\" ]; then\n    if [ \"$ACTION\" = \"install\" ]; then\n      echo \"error: $m.mlpackage is missing from ios-app/GoGame/KataGoModels. Run scripts/fetch-katago-models.sh before archiving.\"\n      exit 1\n    fi\n    echo \"warning: $m.mlpackage is missing, so this build cannot play against the computer. Run scripts/fetch-katago-models.sh.\"\n  fi\ndone\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		21BA82CA90038C4EBBD3581A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -169,6 +192,7 @@
 				CODE_SIGN_ENTITLEMENTS = GoGame/GoGame.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
+				COREML_CODEGEN_LANGUAGE = None;
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_TEAM = H36M3YGDVV;
 				DISPLAY_NAME = "Igo5 Test";
@@ -222,6 +246,7 @@
 				CODE_SIGN_ENTITLEMENTS = GoGame/GoGameRelease.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
+				COREML_CODEGEN_LANGUAGE = None;
 				CURRENT_PROJECT_VERSION = 7;
 				DEVELOPMENT_TEAM = H36M3YGDVV;
 				DISPLAY_NAME = Igo5;
