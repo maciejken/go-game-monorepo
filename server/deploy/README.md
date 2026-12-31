@@ -25,7 +25,11 @@ ways still starts and still serves — it is simply missing something, and
 says so to nobody.
 
 The test server is a Raspberry Pi on Node 20.19.2 with pm2; production is a
-Mikrus VPS of the same shape. The paths below are the Pi's.
+Mikrus VPS of the same shape on Node 22.23.3. The paths below are the
+Pi's. That the two run different majors is worth knowing rather than
+relying on: better-sqlite3 is rebuilt per host by the npm install in the
+deploy hook, but the machine the work is tested on is then not the runtime
+it will meet, and 20.x has been out of maintenance since April 2026.
 
 1. **Node and pm2.** Node 20 — `better-sqlite3` is a native module built
    against one Node ABI, so changing the major breaks both the server and
