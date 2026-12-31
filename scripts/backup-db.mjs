@@ -69,6 +69,12 @@ const source = new Database(dbPath, { readonly: true });
 await source.backup(destination);
 source.close();
 
+// A snapshot holds every session token in plain text, so it is nobody's
+// business but this user's. SQLite makes the file itself, and a write
+// stream would take the mode from the umask — on the Pi that is 002, which
+// leaves these readable by everyone on the machine.
+fs.chmodSync(destination, 0o600);
+
 // A backup nobody checked is a file, not a backup.
 const copy = new Database(destination, { readonly: true });
 const integrity = copy.pragma('integrity_check', { simple: true });
@@ -93,7 +99,7 @@ const plainSize = fs.statSync(destination).size;
 await pipeline(
   fs.createReadStream(destination),
   zlib.createGzip({ level: 9 }),
-  fs.createWriteStream(partial),
+  fs.createWriteStream(partial, { mode: 0o600 }),
 );
 fs.renameSync(partial, `${destination}.gz`);
 fs.rmSync(destination);

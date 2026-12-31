@@ -191,7 +191,8 @@ What notices is the far end — alert if the newest pulled snapshot is more
 than about 36 hours old. Freshness is the thing to watch, not success.
 
 A snapshot holds `sessions.token` in plain text for everyone signed in, as
-well as APNs device tokens, so treat the pulled copies as credentials:
+well as APNs device tokens. They are written `600` for that reason, and
+`rsync -a` keeps the mode, so treat the pulled copies as credentials too:
 somewhere outside any cloud-synced folder, mode 700. On a host that isn't
 yours, consider having the script encrypt to a public key whose private
 half never goes near the server, so it can write backups it cannot read.
