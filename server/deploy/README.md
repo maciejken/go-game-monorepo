@@ -154,7 +154,10 @@ it will meet, and 20.x has been out of maintenance since April 2026.
 A snapshot is a whole database rather than a diff or a dump: there is
 nothing to replay, which is also why the two files beside the live database
 have to go rather than be kept — they belong to the database that was there
-before.
+before. Expect them to be there: the server does not close SQLite when it
+is stopped, so the `-wal` and `-shm` outlive it, and leaving them next to a
+restored file hands the new database the old one's journal. That step is
+the load-bearing one here.
 
 ```sh
 pm2 stop go-server
@@ -178,7 +181,15 @@ it. The reverse does not hold: restore onto the same version of the server
 or a later one, never an older one.
 
 Rehearse this on a machine nobody is playing on, before the day you have to
-do it on one they are.
+do it on one they are. Rehearsed on 31 Dec 2026 against both ends of the
+archive: last night's snapshot and one from two months earlier, each
+restored into a scratch directory and served by a server on a spare port
+over plain HTTP. Both came up, served every game and replayed history; the
+older one had the four indexes created for it on first open, as migrating
+forward is meant to do, and verified `ok` afterwards. Registering,
+logging in, starting a game and playing a move all worked against the
+restored file, so the read and the write halves are both covered. The
+whole thing takes about a minute.
 
 ## crontab
 
