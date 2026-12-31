@@ -1,0 +1,23 @@
+# The test server's crontab, for pi. This file is the one that is
+# installed, not a copy of it:
+#
+#   crontab server/deploy/crontab     # install, from the checkout on the Pi
+#   crontab -l                        # show what is installed
+#
+# Cron gives a job no login shell and next to no PATH, so node is named in
+# full and everything the script needs is set on the line itself.
+#
+# 04:00 as this machine keeps time (Europe/Warsaw); the stamps in the
+# snapshot filenames are UTC, so they read an hour earlier.
+#
+# BACKUP_DIR is the directory backup-db.mjs would work out for itself from
+# DB_PATH. It is named anyway so that moving the database cannot quietly
+# move the backups with it.
+#
+# Nothing here reports a failure: there is no MTA on this machine, so
+# cron's mail goes nowhere, and stderr joins stdout in the log. What
+# notices a backup that has stopped happening is the pull onto the Mac —
+# see README.md.
+#
+# m h  dom mon dow   command
+0 4 * * * cd /home/pi/projects/go-server && DB_PATH=/mnt/sqlite3/go-db/go.db BACKUP_DIR=/mnt/sqlite3/go-db/backups KEEP=60 /usr/bin/node scripts/backup-db.mjs >> /home/pi/backup.log 2>&1

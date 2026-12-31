@@ -1,0 +1,30 @@
+#!/bin/bash
+set -e
+TARGET="/home/pi/projects/go-server"
+GIT_DIR="/home/pi/projects/go-server.git"
+
+DEPLOY_BRANCH=develop   # "main" in the prod hook
+
+deploy=no
+while read -r old new ref; do
+  # a deleted branch arrives with an all-zero new revision
+  if [ "$ref" = "refs/heads/$DEPLOY_BRANCH" ] && [ -n "${new//0/}" ]; then
+    deploy=yes
+  fi
+done
+
+if [ "$deploy" = no ]; then
+  echo "Not deployed: only $DEPLOY_BRANCH deploys on this server."
+  exit 0
+fi
+
+git --work-tree="$TARGET" --git-dir="$GIT_DIR" checkout -f $DEPLOY_BRANCH
+
+cd "$TARGET"
+
+npm install # avoid better-sqlite3 rebuild for pi on each run
+npm run build
+pm2 startOrRestart /home/pi/pm2.config.js --update-env
+pm2 save
+
+echo "Deployed to $TARGET"

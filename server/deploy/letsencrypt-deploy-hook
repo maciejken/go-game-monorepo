@@ -1,0 +1,30 @@
+#!/bin/sh
+#
+# -rwxr-xr-x 1 root root /etc/letsencrypt/renewal-hooks/deploy/renewed-lineage-copy-and-restart.sh
+#
+# The Node server runs as pi and can't read /etc/letsencrypt, so it reads a
+# copy in /etc/node-app-certs. Renewal updates the original; this puts the new
+# one where the server looks and restarts it, since the process reads both
+# files once at startup (see the createHttpsServer call in server/src/server.ts).
+#
+# Matched on the domain rather than on $RENEWED_LINEAGE: a certificate that is
+# re-created rather than renewed lands in a lineage called
+# test.igo5.online-0001, and comparing the path would then quietly copy
+# nothing until the old copy expired.
+#
+# Copied with cat rather than cp or install: the files in /etc/node-app-certs
+# are readable by pi, and cat truncates them in place and leaves their
+# ownership and mode alone. cp -p or install -m would stamp root-only
+# permissions on them, and the server would fail to read its own key at the
+# next restart.
+set -e
+
+case " $RENEWED_DOMAINS " in
+  *" test.igo5.online "*) ;;
+  *) exit 0 ;;
+esac
+
+cat "$RENEWED_LINEAGE/fullchain.pem" > /etc/node-app-certs/fullchain.pem
+cat "$RENEWED_LINEAGE/privkey.pem"   > /etc/node-app-certs/privkey.pem
+
+su - pi -c "pm2 restart go-server"
