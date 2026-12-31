@@ -1,15 +1,24 @@
-#!/bin/bash
+#!/bin/sh
+# The test server's copy. Production's differs in four things and nothing
+# else: DEPLOY_BRANCH is main, the two paths and the pm2 config are under
+# /home/igo5, and it installs with `npm ci` rather than `npm install`.
 set -e
 TARGET="/home/pi/projects/go-server"
 GIT_DIR="/home/pi/projects/go-server.git"
+PM2_CONFIG="/home/pi/pm2.config.js"
 
-DEPLOY_BRANCH=develop   # "main" in the prod hook
+DEPLOY_BRANCH=develop
 
 deploy=no
 while read -r old new ref; do
-  # a deleted branch arrives with an all-zero new revision
-  if [ "$ref" = "refs/heads/$DEPLOY_BRANCH" ] && [ -n "${new//0/}" ]; then
-    deploy=yes
+  # A deleted branch arrives with an all-zero revision. Tested with `case`
+  # and not ${new//0/}: that is bash pattern substitution, /bin/sh on
+  # Debian is dash, and dash answers "Bad substitution" and — under set -e
+  # — deploys nothing while the push itself reports success. Production's
+  # hook did exactly that, for one push, in December 2026. `case` is POSIX
+  # and does not care how long a revision is.
+  if [ "$ref" = "refs/heads/$DEPLOY_BRANCH" ]; then
+    case "$new" in *[!0]*) deploy=yes ;; esac
   fi
 done
 
@@ -24,7 +33,7 @@ cd "$TARGET"
 
 npm install # avoid better-sqlite3 rebuild for pi on each run
 npm run build
-pm2 startOrRestart /home/pi/pm2.config.js --update-env
+pm2 startOrRestart "$PM2_CONFIG" --update-env
 pm2 save
 
 echo "Deployed to $TARGET"
