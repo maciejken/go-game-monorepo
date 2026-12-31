@@ -37,11 +37,49 @@ it will meet, and 20.x has been out of maintenance since April 2026.
    without saying so.
    *Check:* `node -v && pm2 -v`
 
-2. **The disk the database lives on,** mounted at `/mnt/sqlite3` from an
-   `/etc/fstab` entry so that it comes back after a reboot, holding a
-   `go-db` directory owned by `pi`. The database and its snapshots both
-   live there.
-   *Check:* `findmnt /mnt/sqlite3` and write a file into `go-db` as `pi`.
+2. **Where the database lives:** `/mnt/sqlite3/go-db`, owned by `pi`,
+   holding the database and its nightly snapshots. `/mnt/sqlite3` is an
+   ext4 partition on a USB disk, labelled `sqlite3` and mounted from
+   `/etc/fstab`:
+
+   ```
+   LABEL=sqlite3  /mnt/sqlite3  ext4  defaults,nofail,noatime  0  2
+   ```
+
+   Ownership comes from the filesystem — `chown pi:pi` once, on the
+   mounted disk — and not from `uid=`/`gid=` mount options. Those belong to
+   the FAT family, where ownership has to be synthesised; ext4 stores its
+   own and the kernel rejects them, so a line carrying them fails at every
+   boot. This one did, for eight months.
+
+   `nofail` stops a dead disk from holding up the boot of a headless
+   machine, and is also how such a failure goes unremarked. Two things
+   follow from that, and both have already happened here:
+
+   - **Leave nothing in the mount point.** systemd mounts over a non-empty
+     directory regardless, noting it only in the journal, and whatever was
+     underneath becomes invisible to anything that opens it afterwards. A
+     server already running keeps writing through the descriptor it holds,
+     so neither end of the split complains.
+   - **The server must not start without the disk.** A mount that failed
+     otherwise leaves it writing a fresh database into the empty mount
+     point and taking games into that, while the real one sits unmounted.
+     A drop-in on the pm2 unit is what prevents it, and lets `nofail` stay:
+
+     ```
+     # /etc/systemd/system/pm2-pi.service.d/require-sqlite3-mount.conf
+     [Unit]
+     RequiresMountsFor=/mnt/sqlite3
+     ```
+
+     Written as that file and followed by `systemctl daemon-reload`;
+     `systemctl edit pm2-pi.service` does the same thing interactively but
+     calls it `override.conf`. Either way `systemctl cat pm2-pi.service`
+     shows it appended to the unit, which is how to tell it took.
+
+   *Check:* `findmnt /mnt/sqlite3` names `/dev/sda1` and `lsblk -f` shows
+   the label; `journalctl -b | grep -i mnt-sqlite3` is where a mount that
+   failed says so, and a reboot is the only real test of the line.
 
 3. **The bare repository and its hook,** which is what a deploy pushes to:
 
