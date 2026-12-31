@@ -15,6 +15,128 @@ below — prefer it to trusting this directory.
 | `crontab` | the `pi` user's crontab | `pi` |
 | `post-receive` | `/home/pi/projects/go-server.git/hooks/post-receive` | `pi`, mode 755 |
 | `letsencrypt-deploy-hook` | `/etc/letsencrypt/renewal-hooks/deploy/renewed-lineage-copy-and-restart.sh` | `root`, mode 755 |
+| `pm2.config.example.cjs` | the shape of `/home/pi/pm2.config.js`, which holds secrets and is not kept here | `pi` |
+
+## Rebuilding from nothing
+
+Everything that had to be true before a push could deploy anything. Each
+step says how to check it, because a host that is wrong in most of these
+ways still starts and still serves — it is simply missing something, and
+says so to nobody.
+
+The test server is a Raspberry Pi on Node 20.19.2 with pm2; production is a
+Mikrus VPS of the same shape. The paths below are the Pi's.
+
+1. **Node and pm2.** Node 20 — `better-sqlite3` is a native module built
+   against one Node ABI, so changing the major breaks both the server and
+   the nightly backup until `npm install` runs again, and the backup breaks
+   without saying so.
+   *Check:* `node -v && pm2 -v`
+
+2. **The disk the database lives on,** mounted at `/mnt/sqlite3` from an
+   `/etc/fstab` entry so that it comes back after a reboot, holding a
+   `go-db` directory owned by `pi`. The database and its snapshots both
+   live there.
+   *Check:* `findmnt /mnt/sqlite3` and write a file into `go-db` as `pi`.
+
+3. **The bare repository and its hook,** which is what a deploy pushes to:
+
+   ```sh
+   git init --bare /home/pi/projects/go-server.git
+   install -m 755 post-receive /home/pi/projects/go-server.git/hooks/post-receive
+   mkdir -p /home/pi/projects/go-server
+   ```
+
+   The branch it answers to is named at the top of the hook — `develop`
+   here, `main` on production — and that is the only difference between the
+   two copies of it.
+   *Check:* push to it; the hook's output streams back and ends with
+   `Deployed to /home/pi/projects/go-server`.
+
+4. **The certificate.** Issued with certbot for the host's name, which
+   needs port 80 reachable from outside for the challenge. How this one was
+   issued is recorded in `/etc/letsencrypt/renewal/test.igo5.online.conf` —
+   read that rather than reconstructing the command. Then the copy the
+   server reads, because it runs as `pi` and cannot read
+   `/etc/letsencrypt`:
+
+   ```sh
+   mkdir -p /etc/node-app-certs
+   install -m 755 letsencrypt-deploy-hook \
+     /etc/letsencrypt/renewal-hooks/deploy/renewed-lineage-copy-and-restart.sh
+   ```
+
+   Make the first copies by hand, with the permissions the hook will go on
+   reproducing: readable by `pi` is the entire reason the copy exists.
+   *Check:* `sudo -u pi head -1 /etc/node-app-certs/privkey.pem`
+
+5. **The settings.** `pm2.config.example.cjs` → `/home/pi/pm2.config.js`,
+   every `CHANGE` filled in, and the APNs `.p8` put where
+   `APNS_KEY_PATH` points. None of that is in this repository, and none of
+   it should be.
+   *Check:* `grep -n CHANGE /home/pi/pm2.config.js` finds nothing.
+
+6. **The database** — empty or restored, see below. An empty one needs
+   nothing done to it: `db.ts` creates every table and index at first
+   start.
+
+7. **Start it, and make it survive a reboot.**
+
+   ```sh
+   pm2 startOrRestart /home/pi/pm2.config.js --update-env
+   pm2 save
+   pm2 startup        # prints a command to run as root; run it
+   ```
+
+   *Check:* `pm2 list` shows `go-server` online, and from another machine
+   `curl -sI https://<host>/` answers 200.
+
+8. **The nightly backup:** `crontab server/deploy/crontab`.
+   *Check:* `crontab -l`, then run the command from that line once by hand
+   and look for the snapshot it names.
+
+9. **The things that are not on the machine,** and are therefore the easy
+   ones to forget: a DNS A record for the hostname, and ports 80 and 443
+   forwarded to it. Renewal needs 80 as much as the redirect does, so a
+   host that serves perfectly on 443 can still fail to renew sixty days
+   later, with nothing wrong in the meantime to notice.
+   *Check:* from somewhere else, `curl -sI http://<host>/` and
+   `openssl s_client -connect <host>:443 -servername <host> </dev/null`.
+
+10. **A copy of the snapshots on another machine** — the pull described
+    below. Until that is running, the backups and the database they protect
+    are on one disk, which is not a backup.
+
+## Restoring the database
+
+A snapshot is a whole database rather than a diff or a dump: there is
+nothing to replay, which is also why the two files beside the live database
+have to go rather than be kept — they belong to the database that was there
+before.
+
+```sh
+pm2 stop go-server
+gunzip -c go-20261231T030002.db.gz > /mnt/sqlite3/go-db/go.db
+rm -f /mnt/sqlite3/go-db/go.db-wal /mnt/sqlite3/go-db/go.db-shm
+chown pi:pi /mnt/sqlite3/go-db/go.db
+pm2 start go-server
+```
+
+Look at it before trusting it — the difference between a backup and a file
+is that somebody checked:
+
+```sh
+sqlite3 /mnt/sqlite3/go-db/go.db 'PRAGMA integrity_check;'
+DB_PATH=/mnt/sqlite3/go-db/go.db node scripts/db-stats.mjs   # no sqlite3 needed
+```
+
+Schema migrations run forward at startup, so a snapshot taken before a
+column existed is restored and brought up to date by the server that opens
+it. The reverse does not hold: restore onto the same version of the server
+or a later one, never an older one.
+
+Rehearse this on a machine nobody is playing on, before the day you have to
+do it on one they are.
 
 ## crontab
 
@@ -26,7 +148,11 @@ crontab server/deploy/crontab     # install, from the checkout on the host
 crontab -l                        # what is installed now
 ```
 
-It runs `scripts/backup-db.mjs` nightly. Two settings are deliberate and
+It does two things nightly: takes a snapshot with
+`scripts/backup-db.mjs`, and copies `/home/pi/pm2.config.js` in beside the
+snapshots, so that one directory holds everything a rebuild needs and a
+single pull fetches all of it — a key restricted to that directory
+included. Two settings are deliberate and
 should be decided again per host rather than inherited:
 
 - `KEEP` — how many snapshots stay on the server. 60 suits a machine whose
@@ -44,8 +170,15 @@ another machine, never a push from this one — a server that can write to
 your computer is a server whose compromise reaches your computer:
 
 ```sh
-rsync -a --ignore-existing pi@<host>:/mnt/sqlite3/go-db/backups/ ~/igo5-backups/
+rsync -a pi@<host>:/mnt/sqlite3/go-db/backups/ ~/igo5-backups/
 ```
+
+Plain `-a`, deliberately, and no `--ignore-existing`: snapshots never
+change, so they are skipped on size and mtime without being read again,
+while `pm2.config.js` is rewritten nightly and has to be allowed to update
+— told to ignore what it already has, the pull would keep the first copy
+of it for ever. And no `--delete`, so what the server's own pruning drops
+is still held at this end.
 
 A backup that stops happening does so quietly: there is no MTA on the Pi,
 so cron's mail goes nowhere, and the job's own output is redirected to
