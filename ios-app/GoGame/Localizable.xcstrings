@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "0" : {
+
+    },
     " (captured %lld)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1905,9 +1908,6 @@
           }
         }
       }
-    },
-    "0" : {
-
     },
     "00:00" : {
       "comment" : "A placeholder for a clock that's not being used.",
