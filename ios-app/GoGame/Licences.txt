@@ -1,0 +1,38 @@
+Igo5's computer opponent is KataGo.
+
+Two things in this app come from the KataGo project, and they are covered by two different licences:
+
+  1. The two neural networks the opponent and the review run on — KataGo's b10c384h6nbt and b18c384nbt-humanv0, converted to Core ML. These are covered by the KataGo Neural Network License below.
+
+  2. The code that prepares a board position for those networks — a port of NNInputs::fillRowV7 and SGFMetadata::fillMetadataRow from KataGo's source. This is covered by the KataGo licence below.
+
+KataGo: https://github.com/lightvector/KataGo
+Networks: https://katagotraining.org/
+
+
+================================================================
+KataGo Neural Network License
+— for the two neural networks bundled in this app
+================================================================
+
+Copyright 2026 David J Wu ("lightvector").
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of the neural net files or training weight files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+================================================================
+KataGo
+— for the code ported from KataGo's source
+================================================================
+
+Copyright 2025 David J Wu ("lightvector") and/or other authors of the content in the KataGo repository. (See its 'CONTRIBUTORS' file for a list of authors as well as other indirect contributors.)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

@@ -117,6 +117,15 @@ struct AuthView: View {
                         } label: {
                             Text("Quick game preset")
                         }
+                        // Here as well as on the profile, because without
+                        // an account the profile is never shown — and it
+                        // is exactly the player with no account who is
+                        // running KataGo's networks and nothing else.
+                        NavigationLink {
+                            LicencesView()
+                        } label: {
+                            Text("Licences")
+                        }
                     }
                 }
             }

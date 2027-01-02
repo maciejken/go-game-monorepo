@@ -73,6 +73,15 @@ struct ProfileView: View {
                 "Contact support",
                 destination: URL(string: "mailto:\(Config.supportEmail)")!
             )
+            // Beside support because it belongs to the same pair of rows
+            // that must work with the server out of reach: the licences
+            // are a condition on what the app already carries, so they
+            // cannot be a link to somewhere else.
+            NavigationLink {
+                LicencesView()
+            } label: {
+                Text("Licences")
+            }
         } footer: {
             Text(verbatim: Config.supportEmail)
         }
