@@ -73,17 +73,27 @@ struct ProfileView: View {
                 "Contact support",
                 destination: URL(string: "mailto:\(Config.supportEmail)")!
             )
-            // Beside support because it belongs to the same pair of rows
-            // that must work with the server out of reach: the licences
-            // are a condition on what the app already carries, so they
-            // cannot be a link to somewhere else.
+        } footer: {
+            Text(verbatim: Config.supportEmail)
+        }
+    }
+
+    // Its own section rather than a second row beside support, because the
+    // address under that row is the section's footer: another row below it
+    // makes the address look like a caption for whatever came last.
+    //
+    // Here with support, rather than only on the account's part of the
+    // profile, for the same reason support is — the notices belong to what
+    // the app already carries, so they have to be readable with the server
+    // out of reach.
+    @ViewBuilder
+    private var licencesSection: some View {
+        Section {
             NavigationLink {
                 LicencesView()
             } label: {
                 Text("Licences")
             }
-        } footer: {
-            Text(verbatim: Config.supportEmail)
         }
     }
 
@@ -106,6 +116,7 @@ struct ProfileView: View {
             }
             deviceSections
             supportSection
+            licencesSection
         }
         // As on the games list: pulling the offline profile down is a way
         // of asking whether the server is back, and the load is keyed on
@@ -277,6 +288,7 @@ struct ProfileView: View {
                             Text("A code that sets a new password when you've forgotten yours. A new one replaces the last.")
                         }
                         supportSection
+                        licencesSection
                         Section {
                             Button("Log out", role: .destructive) {
                                 Task { await session.logout() }
