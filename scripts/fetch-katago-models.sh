@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 REPO="maciejken/go-game-monorepo"
 TAG="katago-models-v1"
 ASSET="katago-models-v1.zip"
-SHA256="6b2f6eee457f2c496c2ddc8d275a98f4cb10986f81e8a40df92e953ec320e4df"
+SHA256="9a47f922e049f6ce83f5558172c02f83b8953ffddd785aec9faf1ebbfb64f49e"
 DEST="ios-app/GoGame/KataGoModels"
 # Kept beside the folder, not in it: whatever is in it goes into the app.
 STAMP="ios-app/.katago-models.sha256"
