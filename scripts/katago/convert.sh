@@ -25,4 +25,10 @@ cmake --build "$WORK/build" -j8
 
 "$WORK/build/convert" "$MAIN" "$OUT/main19.mlpackage" 19 FLOAT16
 "$WORK/build/convert" "$HUMAN" "$OUT/human19.mlpackage" 19 FLOAT16
+
+# The licence goes out with them, every time, rather than being something
+# to remember when the zip is made. The networks landed in the app once
+# without it.
+cp NETWORK-LICENSE.txt "$OUT/KataGo-Neural-Network-License.txt"
+
 echo "Models are in $OUT"

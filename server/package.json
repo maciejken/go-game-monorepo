@@ -1,6 +1,6 @@
 {
   "name": "go-web-server",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Go game server",
   "main": "dist/server.js",
   "type": "module",

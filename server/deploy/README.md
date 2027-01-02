@@ -250,8 +250,23 @@ half never goes near the server, so it can write backups it cannot read.
 
 A push to this repository's `develop` (or `main`, on production) checks
 the work tree out, installs, builds and restarts under pm2. The branch it
-answers to is set at the top of the file, and it is the one difference
-between the test and production copies.
+answers to is set at the top of the file. It is **not** the only difference
+between the test and production copies, which this document claimed until a
+deploy proved otherwise: production also keeps its paths and its pm2 config
+under `/home/igo5`, and installs with `npm ci` rather than `npm install`.
+
+That last one is worth knowing before a release. `npm ci` refuses to run at
+all when `package-lock.json` disagrees with any `package.json`, so a version
+bump committed without regenerating the lockfile fails the production deploy
+while passing on the test server.
+
+Both copies are `#!/bin/sh`, so nothing in them may be a bash-ism — and the
+failure that taught us this is the shape to watch for. The hook died on its
+ninth line, the push reported `3a4b275..e41c613  main -> main` and read as a
+success, and production went on serving the old code with its bare
+repository already advanced. Re-pushing could not re-trigger anything,
+because there was nothing left to push: a deploy has to be run by hand from
+that point.
 
 ```sh
 cat /home/pi/projects/go-server.git/hooks/post-receive    # the live one

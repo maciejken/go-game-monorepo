@@ -58,11 +58,25 @@ module.exports = {
         // recorded — they just wait to be read.
         ADMIN_USERNAME: 'CHANGE-admin-username',
 
-        // Push notifications. All four must be set before anything sends;
+        // Push notifications. All five must be set before anything sends;
         // until then device tokens are accepted and stored and sending
-        // no-ops. api.sandbox.push.apple.com for a development build. The
-        // .p8 is a secret: it belongs on the host, never in here.
-        APNS_HOST: 'api.push.apple.com',
+        // no-ops. The .p8 is a secret: it belongs on the host, never in here.
+        //
+        // The host and the bundle id have to agree with how the build that
+        // registered the token was signed, because a device token is only
+        // valid for one app in one APNs environment:
+        //
+        //   development-signed (Debug, or any build installed from Xcode or
+        //   devicectl)  -> https://api.sandbox.push.apple.com
+        //                  com.maciejkedra.igo5.test
+        //   distribution-signed (TestFlight, App Store)
+        //               -> https://api.push.apple.com
+        //                  com.maciejkedra.igo5
+        //
+        // This is the test host, so it is the first pair. Getting it wrong
+        // is silent: Apple answers DeviceTokenNotForTopic or BadDeviceToken
+        // and nothing reaches the phone.
+        APNS_HOST: 'https://api.sandbox.push.apple.com',
         APNS_KEY_PATH: '/home/pi/secrets/AuthKey_CHANGE.p8',
         APNS_KEY_ID: 'CHANGE',
         APNS_TEAM_ID: 'CHANGE',
